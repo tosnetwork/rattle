@@ -19,6 +19,7 @@ ProofInfo = provider(
     fields = {
         "all_contracts": "A depset of its contracts and those of all the crates below it, for type checks.",
         "all_records": "A depset of what the contracts steps of it and of all the crates below it read, for trials.",
+        "artifacts": "The contracts, proof and optional typing result of just this crate.",
         "checks": "A depset of its theorem, its tests' and those of all the crates below it, which a proved build needs.",
         "contracts": "The File that its direct dependents' proofs read.",
         "is_sliced": "Whether a verdict takes only what it reaches of the crate.",
@@ -254,6 +255,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
         alone = options + if_io_tests(ctx, interfaces) + _antt_files(ctx, "--spec", "specs", specs)
         theorem = _run_crate_step(ctx, "theorem", interfaces, codegen_interfaces, direct, alone, passed + specs + proofs)
         linked = theorem
+        artifacts = [contracts, theorem]
 
         # A harness reads the contracts, so its verdict needs a theorem that has their records.
         if ctx.attr.keeps_tests:
@@ -267,6 +269,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
 
         # A verdict type checks its own slice, so it needn't wait for the whole crate's check.
         linked = untyped if ctx.attr.sliced else theorem
+        artifacts = [contracts, untyped, theorem]
 
     if is_library(ctx):
         library[crate_name(ctx)] = struct(contracts = contracts, passed_on = passed_on)
@@ -274,6 +277,7 @@ def prove_crate(ctx, interfaces, codegen_interfaces, is_shared):
     return ProofInfo(
         all_contracts = depset([contracts], transitive = [dep.all_contracts for dep in deps]),
         all_records = depset([records], transitive = [dep.all_records for dep in deps]),
+        artifacts = depset(artifacts),
         checks = depset([theorem] if ctx.attr.proves_on_build else [], transitive = [it.checks for it in deps + tests]),
         contracts = contracts,
         is_sliced = ctx.attr.sliced,
