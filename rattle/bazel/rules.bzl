@@ -217,13 +217,17 @@ def _library_impl(ctx):
     crate = _compile(ctx)
     beside = [crate.bodies, crate.dev_objects, crate.exports, crate.objects]
     code = depset([crate.interface, crate.codegen_interface], transitive = beside)
-    common = [crate, foreign_info(ctx), OutputGroupInfo(code = code)]
+    common = [crate, foreign_info(ctx)]
     if not ctx.attr.proved:
-        return common + [DefaultInfo(files = code)]
+        return common + [DefaultInfo(files = code), OutputGroupInfo(code = code)]
 
     # These can't be validations, which Bazel would run for an unproved dependent too.
     proof = _prove(ctx, is_program = False)
-    return common + [proof, DefaultInfo(files = depset(transitive = [code, proof.checks]))]
+    return common + [
+        proof,
+        DefaultInfo(files = depset(transitive = [code, proof.checks])),
+        OutputGroupInfo(code = code, proof_artifacts = proof.artifacts),
+    ]
 
 def _build_whole(ctx, crate):
     """Compiles every crate's bodies in one step, as a verdict would."""
@@ -327,7 +331,7 @@ _ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | FOREIGN_ATTRIBUTES | PROOF_ATTRIBUTES |
     "debug_assertions": attr.bool(doc = "Whether its `.rs` files have them.", default = True),
     "deps": attr.label_list(doc = "The crates that it names.", providers = [CrateInfo]),
     "keeps_tests": attr.bool(doc = "Whether it is another target's NAME.tests."),
-    "proves_on_build": attr.bool(doc = "If False, only a theorem_test or a verdict checks its proofs.", default = True),
+    "proves_on_build": attr.bool(doc = "If False, the default build skips its proofs. A theorem_test, a verdict or an explicit request for proof_artifacts can still check them.", default = True),
     "root": attr.label(doc = "The file of its root module.", allow_single_file = [".rs", ".rt"], mandatory = True),
     "srcs": attr.label_list(doc = "All its source files, and those that they include.", allow_files = True),
     "with_tests": attr.label(doc = "Its NAME.tests, which is proved with it."),
