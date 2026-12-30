@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What `/etc/resolv.conf` says.
 
@@ -7,7 +9,7 @@ use core::str;
 use core::time::Duration;
 use crate::fs;
 use crate::io::{self, ErrorKind};
-use crate::net::{IpAddr, Ipv4Addr, SocketAddr, parse};
+use crate::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV6, parse};
 use crate::slice::ToVec;
 use crate::vec::Vec;
 
@@ -33,20 +35,38 @@ impl Resolver {
     #[unconfined]
     pub fn of_system() -> io::Result<Resolver> {
         match fs::read("/etc/resolv.conf") {
-            Ok(text) => Ok(Resolver::parse(text.as_slice())),
+            Ok(text) => {
+                if text.contains(&b'%') {
+                    if let Ok(table) = fs::read("/proc/net/if_inet6")
+                        && let Ok(interfaces) = str::from_utf8(&table)
+                    {
+                        return Ok(Resolver::parse_with_interfaces(text.as_slice(), interfaces));
+                    }
+                }
+                Ok(Resolver::parse(text.as_slice()))
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Resolver::parse(&[])),
             Err(error) => Err(error),
         }
     }
 
+    /// Accepts numeric zones. For named zones use parse_with_interfaces or of_system.
     /// It skips a line that it doesn't know. With no server, it asks this machine.
     #[partial]
     #[never_panics]
     pub fn parse(text: &[u8]) -> Resolver {
+        Resolver::parse_with_interfaces(text, "")
+    }
+
+    /// As in parse, with named IPv6 zones resolved from Linux if_inet6 rows.
+    /// Numeric scope identifiers need no table. Unknown zones are skipped.
+    #[partial]
+    #[never_panics]
+    pub fn parse_with_interfaces(text: &[u8], interfaces: &str) -> Resolver {
         let timeout = Duration::from_secs(5);
         let mut resolver = Resolver { servers: Vec::new(), search: Vec::new(), dots: 1, timeout, attempts: 2 };
         for line in text.split(|byte| *byte == b'\n') {
-            resolver.read_line(line);
+            resolver.read_line(line, interfaces);
         }
         if resolver.servers.is_empty() {
             resolver.servers.push(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), PORT));
@@ -56,18 +76,18 @@ impl Resolver {
 
     #[partial]
     #[never_panics]
-    fn read_line(&mut self, line: &[u8]) {
+    fn read_line(&mut self, line: &[u8], interfaces: &str) {
         let mut words = line.split(|byte| byte.is_ascii_whitespace()).filter(|word| !word.is_empty());
         let Some(keyword) = words.next() else { return };
         if keyword == "nameserver".as_bytes() {
-            self.add_server(words.next());
+            self.add_server(words.next(), interfaces);
         } else if keyword == "search".as_bytes() || keyword == "domain".as_bytes() {
             self.search.clear();
             while let Some(word) = words.next() && !is_comment(word) {
                 self.search.push(word.to_vec());
             }
         } else if keyword == "options".as_bytes() {
-            for word in words {
+            while let Some(word) = words.next() && !is_comment(word) {
                 self.read_option(word);
             }
         }
@@ -75,8 +95,8 @@ impl Resolver {
 
     #[partial]
     #[never_panics]
-    fn add_server(&mut self, word: Option<&[u8]>) {
-        if let Some(word) = word && let Some(server) = server(word) && self.servers.len() < MAX_SERVERS {
+    fn add_server(&mut self, word: Option<&[u8]>, interfaces: &str) {
+        if let Some(word) = word && let Some(server) = server(word, interfaces) && self.servers.len() < MAX_SERVERS {
             self.servers.push(server);
         }
     }
@@ -96,8 +116,21 @@ impl Resolver {
 
 #[partial]
 #[never_panics]
-fn server(word: &[u8]) -> Option<SocketAddr> {
-    Some(SocketAddr::new(parse::ip(str::from_utf8(word).ok()?)?, PORT))
+fn server(word: &[u8], interfaces: &str) -> Option<SocketAddr> {
+    let text = str::from_utf8(word).ok()?;
+    let Some((address, zone)) = text.split_once('%') else {
+        return Some(SocketAddr::new(parse::ip(text)?, PORT));
+    };
+    let IpAddr::V6(ip) = parse::ip(address)? else { return None };
+    if zone.is_empty() || zone.contains('%') {
+        return None;
+    }
+    let scope = if zone.bytes().all(|byte| byte.is_ascii_digit()) {
+        zone.parse::<u32>().ok()?
+    } else {
+        index_in_inet6(interfaces, zone)?
+    };
+    Some(SocketAddr::V6(SocketAddrV6::new(ip, PORT, 0, scope)))
 }
 
 fn is_comment(word: &[u8]) -> bool {
@@ -108,4 +141,44 @@ fn is_comment(word: &[u8]) -> bool {
 #[never_panics]
 fn number_after(name: &[u8], word: &[u8]) -> Option<u32> {
     str::from_utf8(word.strip_prefix(name)?).ok()?.parse().ok()
+}
+
+/// Each line has the address, the index in hex, then the flags and the name.
+#[partial]
+#[never_panics]
+fn index_in_inet6(text: &str, name: &str) -> Option<u32> {
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        if words.next().is_none() {
+            continue;
+        }
+        let Some(index) = words.next() else { continue };
+        if words.next().is_none() || words.next().is_none() || words.next().is_none() {
+            continue;
+        }
+        let Some(device) = words.next() else { continue };
+        if device == name {
+            return parse_hex(index);
+        }
+    }
+    None
+}
+
+#[partial]
+#[never_panics]
+fn parse_hex(text: &str) -> Option<u32> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut value = 0u32;
+    for byte in text.bytes() {
+        let digit = match byte {
+            b'0'..=b'9' => byte.wrapping_sub(b'0'),
+            b'a'..=b'f' => byte.wrapping_sub(b'a').wrapping_add(10),
+            b'A'..=b'F' => byte.wrapping_sub(b'A').wrapping_add(10),
+            _ => return None,
+        };
+        value = value.checked_mul(16)?.checked_add(digit as u32)?;
+    }
+    Some(value)
 }
