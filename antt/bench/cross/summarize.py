@@ -15,7 +15,8 @@ start-up, library loading and prelude checking cancel. run.sh names that case "b
 run_negpath.sh names it "<system>_base" and its cases "<system>_<form>_<n>", and each case is
 matched to the base of its own kind, so the two runners' files may be summarized together. A row
 where every repetition failed says why instead of giving a number; a row where some failed gives
-the median of the rest and counts the failures. If the matching baseline has no successful runs,
+the median of the rest and counts the failures. The real.sh cases report raw medians.
+If a required baseline has no successful runs,
 the adjusted time says "no baseline"; the case's raw range and run counts are still shown.
 Output: a markdown table per quantity on stdout.
 """
@@ -92,7 +93,7 @@ def main():
         return "/".join(sorted(kinds))
 
     print(
-        "### Wall time per test definition, seconds: median(case) − median(base); [min–max of case] over n runs\n"
+        "### Wall time per test definition, seconds: median(case) − median(base) for synthetic cases, raw median for real.sh and baselines, [min–max of case] over n runs\n"
     )
     print("| case | " + " | ".join(systems) + " |")
     print("|---|" + "---|" * len(systems))
@@ -100,6 +101,8 @@ def main():
     # run.sh's cases subtract the case "base"; run_negpath.sh's ("<family>_<form>_<n>") subtract
     # "<family>_base", family being the case's own prefix (antt_nf_1000 → antt_base)
     negpath_case = re.compile(r"^([a-z]+)_(base|nf|conv|elab)(_|$)")
+
+    real_cases = {"real-lib", "real-cubical-S1Base", "real-collections-Finset"}
 
     def base_of(s, c):
         m = negpath_case.match(c)
@@ -116,7 +119,7 @@ def main():
             else:
                 bs = base_of(s, c)
                 is_base = c == "base" or c.endswith("_base")
-                if is_base:
+                if is_base or c in real_cases:
                     adjusted = f"{st['med']:.3f}"
                 elif bs is None or bs["med"] is None:
                     adjusted = "no baseline"

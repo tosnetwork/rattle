@@ -37,6 +37,14 @@ class SummaryTests(unittest.TestCase):
                 summarize.main()
             return output.getvalue()
 
+    def test_real_cases_keep_raw_medians(self):
+        for case in ("real-lib", "real-cubical-S1Base", "real-collections-Finset"):
+            for extra in ([], [("base", 0.5, 0)]):
+                with self.subTest(case=case, extra=extra):
+                    rows = [(case, wall, 0) for wall in (1.0, 2.0, 9.0)]
+                    output = self.summary(rows + extra)
+                    self.assertIn(f"| {case} | 2.000 [1.00–9.00] n=3 |", output)
+
     def test_failed_baseline(self):
         output = self.summary([("base", 0.5, 1), ("big", 2.0, 0)])
         self.assertIn("| base | failed (exit 1) |", output)
