@@ -8,3 +8,12 @@ pub fn next(n: u8) -> u8
 {
     n + 1
 }
+
+#[total]
+pub fn twice(n: u8) -> u8
+    requires { n < 254 }
+    ensures { result ≡ n + 2 }
+{
+    let first = next(n);
+    next(first)
+}
