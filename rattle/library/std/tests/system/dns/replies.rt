@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What a made-up name server says.
 
@@ -42,6 +44,23 @@ pub fn replies(question: &[u8], is_stream: bool) -> Vec<Vec<u8>> {
         b"alias" => {
             let alias = record(&ASKED, ALIAS, b"\x01X\x00");
             let records = [alias, record(b"\x01y\x00", kind, address), record(b"\x01x\x00", kind, address)];
+            vec![message(question, [0x81, 0x80], &records)]
+        }
+        b"shortalias" => {
+            let alias = record(&ASKED, ALIAS, b"\x01X");
+            let records = [alias, record(b"\x01x\x00", kind, address)];
+            vec![message(question, [0x81, 0x80], &records)]
+        }
+        b"compressed" => {
+            let target = b"\x01X\xc0\x0c";
+            let alias = record(&ASKED, ALIAS, target);
+            let records = [alias, record(b"\x01x\xc0\x0c", kind, address)];
+            vec![message(question, [0x81, 0x80], &records)]
+        }
+        b"badalias" => {
+            // A valid target name followed by a stray byte within CNAME RDATA.
+            let alias = record(&ASKED, ALIAS, b"\x01X\x00\xff");
+            let records = [alias, record(b"\x01x\x00", kind, address)];
             vec![message(question, [0x81, 0x80], &records)]
         }
         b"mixed" => {

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Each reply, each of its starts, and each with one byte changed.
 
@@ -48,6 +50,25 @@ fn main() {
                     }
                 }
             }
+        }
+    }
+    for kind in [IPV4, IPV6] {
+        for name in ["alias", "compressed"] {
+            let question = Name::new(name.as_bytes(), b"").unwrap().question(7, kind);
+            let reply = replies(&question, false).remove(0);
+            let expected = if kind == IPV4 { "[10.0.0.1]" } else { "[fd00::1]" };
+            assert_eq!(describe(answer_to(&question, &reply)), expected);
+        }
+        for name in ["badalias", "shortalias"] {
+            let question = Name::new(name.as_bytes(), b"").unwrap().question(7, kind);
+            let reply = replies(&question, false).remove(0);
+            assert!(matches!(answer_to(&question, &reply), Some(Answer::Failed)));
+        }
+        let question = Name::new(b"both", b"").unwrap().question(7, kind);
+        for reserved in [0x40u8, 0x7f, 0x80, 0xbf] {
+            let mut reply = replies(&question, false).remove(0);
+            reply[question.len()] = reserved;
+            assert!(matches!(answer_to(&question, &reply), Some(Answer::Failed)));
         }
     }
     println!("{}", accepted > 0);
