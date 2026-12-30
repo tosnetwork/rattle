@@ -23,3 +23,8 @@ files proof_artifacts //tests/programs/separate/b:b.tests | diff -u "$expected" 
 defaults=$(files default //tests/programs/separate/b)
 printf '%s\n' "$defaults" b.contracts b.theorem | sort > "$expected"
 files +proof_artifacts //tests/programs/separate/b | diff -u "$expected" -
+
+# format defers proofs on a normal build. Requesting them must add all three files.
+defaults=$(files default //tools/format:format)
+printf '%s\n' "$defaults" format.{contracts,theorem,typing} | sort > "$expected"
+files +proof_artifacts //tools/format:format | diff -u "$expected" -

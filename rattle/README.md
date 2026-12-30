@@ -49,6 +49,11 @@ bazel build --output_groups=+proof_artifacts //examples/rounding
 bazel cquery --output=files --output_groups=proof_artifacts //examples/rounding
 ```
 
+For CI jobs that archive these files locally, use `--remote_download_outputs=toplevel` with the build
+command above. With `--remote_download_outputs=minimal`, a remote cache hit can leave selected
+files in the cache unless a local action needs them. The query lists declared outputs without
+downloading them.
+
 The `+` keeps the usual build outputs and checks. The group lists only this target's files. Request
 `//examples/rounding:rounding.tests` separately for the crate with its tests. A cached result carries
 the same [trust assumptions](docs/THREAT_MODEL.md) as in a normal build.
