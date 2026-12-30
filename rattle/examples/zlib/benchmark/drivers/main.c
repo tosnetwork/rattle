@@ -1,10 +1,13 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 // The driver for a library in C. Its state and buffers are made once, outside the timing.
 #include "codec.h"
 #include <fcntl.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
@@ -28,15 +31,31 @@ static long now(void) {
     return time.tv_sec * 1000000000 + time.tv_nsec;
 }
 
-static size_t read_file(const char *path, byte *input) {
+// The caller names the size it expects (codecs.js): a file that does not fit, or is not that
+// size, fails here instead of being silently truncated to ROOM or short-read.
+static size_t read_file(const char *path, byte *input, size_t expected, bool compressing) {
+    CHECK(expected <= ROOM);
     int file = open(path, O_RDONLY);
-    ssize_t length = read(file, input, ROOM);
-    CHECK(length >= 0 && close(file) == 0);
+    CHECK(file >= 0);
+    // SIZE is the original length even for decompression. Measure the encoded input separately.
+    if (!compressing) {
+        struct stat info;
+        CHECK(fstat(file, &info) == 0 && info.st_size >= 0 && info.st_size <= ROOM);
+        expected = (size_t)info.st_size;
+    }
+    size_t length = 0;
+    while (length < expected) {
+        ssize_t got = read(file, input + length, expected - length);
+        CHECK(got > 0);
+        length += got;
+    }
+    byte extra;
+    CHECK(read(file, &extra, 1) == 0 && close(file) == 0);
     return length;
 }
 
 int main(int count, char **arguments) {
-    CHECK(count >= 5);
+    CHECK(count >= 5 && count % 2 == 1);
     char *task = arguments[1], **files = arguments + 3;
     int level = atoi(arguments[2]);
     bool is_compressing = !strstr(task, "decompress"), is_zlib = strstr(task, "zlib");
@@ -55,11 +74,16 @@ int main(int count, char **arguments) {
 
     // time-batch.js puts files to warm up on first, and repeats the whole process.
     for (char **file = files; *file; file += 2) {
-        size_t length = read_file(file[1], input);
+        char *end;
+        CHECK(file[0][0] >= '0' && file[0][0] <= '9');
+        unsigned long long original = strtoull(file[0], &end, 10);
+        CHECK(end != file[0] && !*end && original <= ROOM);
+        size_t length = read_file(file[1], input, original, is_compressing);
         long start = now();
         size_t written = code(input, length, output, ROOM);
         long time = now() - start;
-        CHECK(write(1, output, written) == written);
+        CHECK(is_compressing || written == original);
+        CHECK(write(1, output, written) == (ssize_t)written);
         fprintf(stderr, "%ld %zu\n", time, written);
     }
 }

@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 // Makes corpus/SET/FILE from sources, and checks it against corpus.sha256.
 import { ok } from "assert";
@@ -81,10 +83,14 @@ const heldOut = {
 };
 
 async function writeWithPieces(set, name, data) {
+  ok(data.length >= 32768, `${name} is shorter than a 32k piece`);
   await Bun.write(`${set}/${name}`, data);
   for (const [suffix, size, count] of [["4k", 4096, 4], ["32k", 32768, 2]]) {
     for (let piece = 0; piece < count; piece++) {
-      const start = Math.floor(((piece + 0.5) * data.length) / count - size / 2);
+      // Centred on its share of the file, but kept inside it: a negative start would wrap
+      // round from the end in subarray and write a short or empty piece at the wrong offset.
+      const centred = Math.floor(((piece + 0.5) * data.length) / count - size / 2);
+      const start = Math.min(Math.max(centred, 0), data.length - size);
       await Bun.write(`${set}-${suffix}/${name}@${piece}`, data.subarray(start, start + size));
     }
   }
