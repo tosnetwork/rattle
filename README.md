@@ -1,9 +1,6 @@
-# Rattle
+# Rattle — TOS Network Edition
 
-Research preview. Not maintained and not accepting contributions.
-
-> [!WARNING]
-> Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
+[TOS Network](https://github.com/tosnetwork) independently maintains this fork of [Rattle](https://github.com/anthropics/rattle), originally developed by Anthropic PBC.
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 
@@ -107,5 +104,7 @@ See [Rattle's related work](rattle/RELATED_WORK.md), [AnTT's sources](antt/docs/
 ## License
 
 Copyright 2026 Anthropic PBC
+
+This README was modified by TOS Network in 2026.
 
 The code is under the [Apache License 2.0](LICENSE), except where a folder's `NOTICE` or license file says otherwise. [`NOTICE`](NOTICE) lists the notices for the work of others.
