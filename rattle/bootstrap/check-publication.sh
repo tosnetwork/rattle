@@ -60,9 +60,17 @@ expect 2 nonexec
 expect 2 build
 expect 2 ''
 expect 2 indirect
+cp build/rattle build/stage2
+expect 2 build/stage2
+[[ -x build/stage2 ]]
 expect 0 --help
 mv build/rattle saved
 ln -s stage1/seed build/rattle
+expect 2
+[[ $(build/rattle) == old ]]
+# Even when the final target is outside the stages, an intermediate link can disappear.
+mv build/stage1/seed build/safe
+ln -s ../safe build/stage1/seed
 expect 2
 [[ $(build/rattle) == old ]]
 mv -fT saved build/rattle

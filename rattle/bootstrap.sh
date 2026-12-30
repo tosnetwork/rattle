@@ -41,18 +41,17 @@ if (( $# == 1 )); then
 fi
 
 cd "$(dirname "$0")"
-# Neither the seed nor the installed compiler may be lost in stage cleanup.
-check_location() {
-  case "$1" in
-    "$(realpath -m build)"/stage[1-5]/*)
-      echo "Keep the compiler outside build/stage1 through build/stage5." >&2
-      exit 2 ;;
-  esac
-}
-check_location "$given"
-if [[ -L build/rattle && -f build/rattle ]]; then
-  check_location "$(realpath build/rattle)"
+# A link can pass through a stage directory even when its final target is elsewhere.
+if [[ -L build/rattle ]]; then
+  echo "Replace the build/rattle symlink with a regular file before bootstrapping." >&2
+  exit 2
 fi
+build_dir=$(realpath -m build)
+case "$given" in
+  "$build_dir"/stage[1-5]|"$build_dir"/stage[1-5]/*)
+    echo "Keep the compiler outside build/stage1 through build/stage5." >&2
+    exit 2 ;;
+esac
 source bootstrap/steps.sh
 # Reject a bad limit before clearing the stages or starting Cargo.
 bootstrap_job_limit >/dev/null
