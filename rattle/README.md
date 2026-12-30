@@ -121,6 +121,7 @@ in a Cargo configuration file visible from `../antt/`.
 Without an explicit limit the compiler stages use `nproc`. The reference stage also accounts for
 available memory when choosing its default. These limits count jobs, and one job can use several threads.
 Run `bash bootstrap/check-parallelism.sh` with Python 3 to exercise the scheduler using stand-ins.
+Run `bash bootstrap/check-crates.sh` to check dependency order and optimization arguments without compiling.
 
 For a separate measurement we rebuilt from an existing compiler on the Linux host above with
 both variables set to four. Stages 4 and 5 matched byte for byte. The run took 34 minutes and
