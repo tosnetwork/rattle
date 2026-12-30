@@ -274,6 +274,11 @@ fn cyclic_constants() {
 
 #[test]
 fn type_names_do_not_create_constant_cycles() {
+    assert_accepted("struct S<level l>(u8); const max: u8 = S::<{max(0, 0)}>(1).0;");
+    assert_refused(
+        "struct S<level l, const N: usize>(u8); const A: usize = S::<{max(0, 0)}, {A}>(1).0;",
+        Error::CyclicConstant,
+    );
     assert_accepted("struct S<T>(T); const u8: u8 = S::<u8>(1).0;");
     assert_accepted(
         "struct S<level l, T, const N: usize>(T); type A = u8; const A: u8 = S::<0, A, 0>(1).0;",

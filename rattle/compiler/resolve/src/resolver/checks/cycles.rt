@@ -25,6 +25,8 @@ enum Part<'a> {
     Path(Path<'a>),
     /// A bare argument, its owning path and segment when known, and its parameter position.
     Argument(Path<'a>, Option<(Path<'a>, usize, Namespace)>, usize),
+    /// A block can be a level expression, where max is a built-in, or a const argument.
+    BlockArgument(Expr<'a>, Option<(Path<'a>, usize, Namespace)>, usize),
     /// A type, which names no constant itself, though its arguments and array lengths may.
     Type(Type<'a>),
     /// A trait's path, which likewise names no constant, though its arguments may.
@@ -53,13 +55,21 @@ pub(crate) fn named_constants<'a>(
             Part::Argument(path, owner, position) => {
                 let mut types = Inference::new();
                 if let Some(mut scope) = BodyScope::new(definitions, id, &mut types)
-                    && scope.argument_may_name_constant(path, owner, position)
+                    && scope.argument_may_name_constant(Some(path), owner, position)
                 {
                     found.extend(constant_at(definitions, id, path));
                 }
                 let mut children = SmallVec::new();
                 push_path(path, Namespace::Types, &mut children);
                 walk.enter(children.as_slice());
+            }
+            Part::BlockArgument(expr, owner, position) => {
+                let mut types = Inference::new();
+                if let Some(mut scope) = BodyScope::new(definitions, id, &mut types)
+                    && scope.argument_may_name_constant(None, owner, position)
+                {
+                    walk.push(Part::Expr(expr));
+                }
             }
             Part::Type(ty) => {
                 let mut children = SmallVec::new();
@@ -311,16 +321,8 @@ fn push_segment_arguments<'a>(
     match arguments {
         SegmentArguments::None => {}
         SegmentArguments::Angle(written) => push_arguments(written, owner, inner),
-        SegmentArguments::Fn { inputs, output } => {
-            push_types(inputs, inner);
-            push_optional_type(output, inner);
-        }
-        SegmentArguments::LevelFn {
-            levels,
-            inputs,
-            output,
-        } => {
-            push_arguments(levels, owner, inner);
+        SegmentArguments::Fn { inputs, output }
+        | SegmentArguments::LevelFn { inputs, output, .. } => {
             push_types(inputs, inner);
             push_optional_type(output, inner);
         }
@@ -357,9 +359,8 @@ fn push_argument<'a>(
             TypeKind::Path(path) => inner.push(Part::Argument(path, owner, position)),
             _ => inner.push(Part::Type(ty)),
         },
-        GenericArgument::Literal(expr) | GenericArgument::Const(expr) => {
-            inner.push(Part::Expr(expr));
-        }
+        GenericArgument::Literal(_) => {}
+        GenericArgument::Const(expr) => inner.push(Part::BlockArgument(expr, owner, position)),
         GenericArgument::AssociatedType { ty, .. } => inner.push(Part::Type(ty)),
         GenericArgument::GenericAssociatedType { left, ty } => {
             inner.push(Part::Type(left));
@@ -388,13 +389,7 @@ fn push_type<'a>(ty: Type<'a>, inner: &mut Inner<'a>) {
             }
         }
         TypeKind::Tuple(parts) => push_types(parts, inner),
-        TypeKind::Fn {
-            levels,
-            inputs,
-            output,
-            ..
-        } => {
-            push_arguments(levels, None, inner);
+        TypeKind::Fn { inputs, output, .. } => {
             push_types(inputs, inner);
             push_optional_type(output, inner);
         }

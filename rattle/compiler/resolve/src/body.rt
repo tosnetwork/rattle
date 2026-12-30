@@ -469,20 +469,23 @@ impl<'a> BodyScope<'a> {
         value
     }
 
-    /// Classify a bare argument during the constant cycle walk. A type and a constant can
+    /// Classify a bare name or braced argument during the constant cycle walk. A type and a constant can
     /// share a spelling. Use the declared parameter when the segment resolves here.
     pub(crate) fn argument_may_name_constant(
         &mut self,
-        argument: Path<'a>,
+        argument: Option<Path<'a>>,
         owner: Option<(Path<'a>, usize, Namespace)>,
         position: usize,
     ) -> bool
         ensures { self.new ≡ self.old }
     {
         // Only fall back to the argument's spelling if we cannot look up the owner.
-        let unambiguous = self.scope.whole_path(argument, Namespace::Types).is_err()
-            && !(argument.segments().len() == 1
-                && crate::scope::primitive(argument.segments().element(0).name().as_str()).is_some());
+        let unambiguous = match argument {
+            None => true,
+            Some(path) => self.scope.whole_path(path, Namespace::Types).is_err()
+                && !(path.segments().len() == 1
+                    && crate::scope::primitive(path.segments().element(0).name().as_str()).is_some()),
+        };
         // A method selected by type checking has no known parameter list at this point.
         let Some((path, segment, namespace)) = owner else { return unambiguous };
         if path.qualifier().is_some() {
