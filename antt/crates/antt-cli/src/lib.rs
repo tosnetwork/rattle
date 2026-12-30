@@ -3588,7 +3588,7 @@ fn front_ends<'a>(
 }
 
 /// The text of `file` for a check or a report. A surface file reached through a symbolic link is read as a module's file is
-/// ([`antt_elab::project::module_text`]): if its text does not parse, it is refused with none of it quoted (issue #1517).
+/// ([`antt_elab::project::module_text`]): if its text does not parse, it is refused with none of it quoted.
 fn read_source(file: &str) -> std::io::Result<String> {
     match antt_elab::ide::is_surface(file) {
         true => antt_elab::project::module_text(std::path::Path::new(file)),

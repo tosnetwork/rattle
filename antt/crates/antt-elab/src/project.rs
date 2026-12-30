@@ -245,7 +245,7 @@ pub(crate) fn what_is_at(p: &Path) -> Option<std::fs::FileType> {
 /// The text of a module's file at `path`, as a check reads it. A module's file may be a symbolic link to a regular file anywhere
 /// (`docs/packaging.md`), and an error in a text quotes the text. So a file reached through a link whose text does not read as AnTT
 /// is refused here, in words that hold none of it: else a link to a secret (a key, a token) would have its first word printed in the
-/// error, and in `antt report`'s `"begins"` (issue #1517). A link to AnTT text, as the libraries' links into `third_party` are, is read as before.
+/// error, and in `antt report`'s `"begins"`. A link to AnTT text, as the libraries' links into `third_party` are, is read as before.
 pub fn module_text(path: &Path) -> std::io::Result<String> {
     let text = std::fs::read_to_string(path)?;
     let through_a_link = what_is_at(path).is_some_and(|it| it.is_symlink());
