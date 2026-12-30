@@ -6,6 +6,11 @@ license: Apache-2.0
 
 # AnTT
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Paths here are relative to the AnTT folder, written `ANTT`. Build the checker there with `cargo build --release -p antt`.
 
 ## Project and loop
@@ -195,7 +200,7 @@ Each takes a list `(lemma, h x)`. `omega`, `grind`, `grind_qf`, `cc`, `search` a
 | several tries | `first_of (assumption, omega)`, cheap calls first |
 | ring, field, linarith | functions of `lib/solver`; see the last section of `lib/README.md` |
 
-Try `omega`, then `grind`, before a proof by hand. In an induction, split by clauses and list the recursive call. "The goal does not follow" comes with values that break it: look there for the missing fact. `omega` treats `f (i + 1)` and `f (suc i)` as two unknowns; `grind` or `ap f omega` joins them. If `simp` rewrites too much in an induction step, use `rw` with the same list and leave out commutativity. To rewrite one occurrence, write `ap (λ x. …) p`.
+Try `omega`, then `grind`, before a proof by hand. In an induction, split by clauses and list the recursive call. "The goal does not follow" comes with values that break it: look there for the missing fact. `omega` treats `f (i + 1)` and `f (suc i)` as two unknowns; try `grind` or `let e : i + 1 ≡ suc i = omega in ap f e`. A shut call such as `drop n xs` can leave the endpoints of `ap` undetermined. Give the equality a type or supply `{x = …} {y = …}` after the function (see the checked example in §6.3 of the primer). If `simp` rewrites too much in an induction step, use `rw` with the same list and leave out commutativity. To rewrite one occurrence, write `ap (λ x. …) p`.
 
 ## Finding a lemma
 
