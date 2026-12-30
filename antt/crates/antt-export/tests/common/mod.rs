@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What the tests share: the accept fixtures' sessions, one at a time, and a reader of the file.
 #![allow(dead_code)] // (each test file uses its part)
@@ -35,4 +37,5 @@ pub const HEADER: antt_export::file::Header<'static> = antt_export::file::Header
 /// The file of a session that the judge has checked.
 pub fn written(g: &Globals) -> Vec<u8> {
     antt_export::file::write_under::<antt_elab::session::kernel::Decides>(g, &HEADER)
+        .expect("the session has every definition's body")
 }

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Small items with their messages and digests written out, and one whole file, for whoever writes a
 //! reader (`docs/export-format.md`, "Vectors").
@@ -82,12 +84,13 @@ fn the_messages_are_as_pinned() {
     let prelude = lister::list(&antt_terms::Globals::on(antt_terms::StackBudget::UNLIMITED)).len();
     let lines: Vec<String> = (lister::list(&g).iter().skip(prelude))
         .flat_map(|l| {
-            (l.digests
+            let messages = file::messages::<Vec<u8>>(&g, l.item).expect("every body is there");
+            l.digests
                 .iter()
-                .zip(file::messages::<Vec<u8>>(&g, l.item))
-                .enumerate())
-            .map(|(k, (d, m))| format!("{} {k} {} {}\n", l.name, d.to_hex(), hex(&m)))
-            .collect::<Vec<_>>()
+                .zip(messages)
+                .enumerate()
+                .map(|(k, (d, m))| format!("{} {k} {} {}\n", l.name, d.to_hex(), hex(&m)))
+                .collect::<Vec<_>>()
         })
         .collect();
     assert_eq!(
