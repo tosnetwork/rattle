@@ -19,6 +19,10 @@ sha256sum ../downloads/sample.deb > packages
 cat > "$tmp/bin/ar" <<'EOF'
 #!/bin/sh
 "$REAL_AR" "$@" || exit 1
+if [ "${AR_STATUS:-0}" = interrupt ]; then
+  kill -TERM "$PPID"
+  exit 1
+fi
 exit "${AR_STATUS:-0}"
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/lake"
@@ -36,6 +40,10 @@ if extract; then
   echo "Ignored ar failure" >&2
   exit 1
 fi
+test ! -e work/root/unpacked
+test -z "$(find work -name 'package.*' -print)"
+AR_STATUS=interrupt
+if extract; then echo "Ignored interruption" >&2; exit 1; fi
 test ! -e work/root/unpacked
 test -z "$(find work -name 'package.*' -print)"
 unset AR_STATUS

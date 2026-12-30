@@ -52,6 +52,7 @@ unpack() {
         (
           archive=$(mktemp "$work/package.XXXXXXXX") || exit 1
           trap 'rm -f "$archive"' EXIT
+          trap 'exit 1' HUP INT TERM
           ar p "$file" data.tar.zst > "$archive" || exit 1
           tar -xof "$archive" --zstd -C "$root" || exit 1
         ) || exit 1
