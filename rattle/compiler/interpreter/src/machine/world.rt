@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What threads share: memory, its history, futexes and the platform. See `World.antt`.
 
@@ -195,6 +197,18 @@ impl World {
     ) -> Result<(), Fault> {
         self.memory.store(pointer, align, bytes)?;
         self.record_plain(pointer, bytes.len() as u64, true)
+    }
+
+    /// Like store, keeping an eligible fresh static's complete buffer rather than copying it.
+    pub(crate) fn store_owned_static(
+        &mut self,
+        pointer: Pointer,
+        align: u64,
+        bytes: Vec<Byte>,
+    ) -> Result<(), Fault> {
+        let size = bytes.len() as u64;
+        self.memory.store_owned_static(pointer, align, bytes)?;
+        self.record_plain(pointer, size, true)
     }
 
     /// Making a block on the stack or by mapping counts as writing all of it.

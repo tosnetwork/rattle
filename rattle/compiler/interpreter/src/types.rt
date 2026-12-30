@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `layout`'s `Types`, and what keeps its handles from one step to the next.
 
@@ -238,6 +240,13 @@ impl<'a> Types<'a> {
         let found = self.known.layout(ty);
         self.known.show();
         found
+    }
+
+    #[inline]
+    pub(crate) fn note_scalar_layouts(&mut self, requests: u64)
+        ensures { self.new ≡ self.old }
+    {
+        self.known.note_scalar_layouts(requests);
     }
 
     pub(crate) fn instantiate<level l>(
