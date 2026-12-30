@@ -133,7 +133,17 @@ const heading = cells => (report += `\n| ${cells.join(" | ")} |\n${"|---".repeat
 for (const set in SETS) {
   for (const [kind, format] of EXPERIMENTS) {
     const rows = timings[`${set} ${kind} ${format}`];
-    if (!rows) continue;
+    const compression = `results/compress-${kind}-${format}-${set}.svg`;
+    const decompression = `results/decompress-${kind}-${format}-${set}.svg`;
+    // run.sh reuses the results directory. Retire charts from an earlier run of this group.
+    const discardCharts = () => {
+      fs.rmSync(compression, { force: true });
+      fs.rmSync(decompression, { force: true });
+    };
+    if (!rows) {
+      discardCharts();
+      continue;
+    }
 
     // Compare the same inputs and repeats. Exclude the whole group if a build is incomplete.
     const builds = Object.values(rows).flatMap(row => Object.values(row));
@@ -156,6 +166,7 @@ for (const set in SETS) {
       return false;
     });
     if (incomplete || missing) {
+      discardCharts();
       const reason = incomplete ? `missing or invalid repeats for ${incomplete.file}` : "missing files";
       report += `\nExcluded ${set} ${kind} ${format} (${inputs.length} inputs across builds, ${repeats} expected repeats) due to ${reason}.\n`;
       continue;
@@ -172,8 +183,8 @@ for (const set in SETS) {
 
     const title = `${Object.keys(encoders[0].inputs).length} ${SETS[set]}, ${format} format, ${kind} process`;
     report += `\n## ${title}\n\n${repeats} repeats per input.\n`;
-    plotCompression(`results/compress-${kind}-${format}-${set}.svg`, `${title}, ${processor}`, encoders);
-    plotDecompression(`results/decompress-${kind}-${format}-${set}.svg`, `${title}, ${processor}`, decoders);
+    plotCompression(compression, `${title}, ${processor}`, encoders);
+    plotDecompression(decompression, `${title}, ${processor}`, decoders);
 
     heading(["Encoder", "Level", "Size, %", "Total", "Speed", "Total", "Beaten"]);
     for (const it of encoders) {

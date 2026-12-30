@@ -26,22 +26,49 @@ function timings(files) {
 }
 
 function report(rows) {
+  return withResults(cwd => generate(cwd, rows));
+}
+
+function withResults(run) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "zlib-report-"));
   try {
-    const results = path.join(cwd, "results");
-    fs.mkdirSync(results);
-    fs.writeFileSync(path.join(results, "machine.txt"), "Model name: synthetic\n");
-    const csv = ["repeat,core,kind,format,action,codec,build,setting,file,size,coded,times", ...rows.map(row => row.join(","))];
-    fs.writeFileSync(path.join(results, "timings.csv"), csv.join("\n"));
-    const output = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "report.js")], { cwd });
-    if (!output.success) throw new Error(output.stderr.toString());
-    const text = fs.readFileSync(path.join(results, "report.md"), "utf8");
-    expect(text).not.toMatch(/NaN|Infinity/);
-    return text;
+    fs.mkdirSync(path.join(cwd, "results"));
+    return run(cwd);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 }
+
+function generate(cwd, rows) {
+  const results = path.join(cwd, "results");
+  fs.writeFileSync(path.join(results, "machine.txt"), "Model name: synthetic\n");
+  const csv = ["repeat,core,kind,format,action,codec,build,setting,file,size,coded,times", ...rows.map(row => row.join(","))];
+  fs.writeFileSync(path.join(results, "timings.csv"), csv.join("\n"));
+  const output = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "report.js")], { cwd });
+  if (!output.success) throw new Error(output.stderr.toString());
+  const text = fs.readFileSync(path.join(results, "report.md"), "utf8");
+  expect(text).not.toMatch(/NaN|Infinity/);
+  return text;
+}
+
+test("reruns retire only charts for excluded and absent groups", () => {
+  withResults(cwd => {
+    const rows = timings(["corpus/silesia/xml", "corpus/silesia/samba"]);
+    const keep = timings(["corpus/canterbury/alice29.txt"]);
+    const charts = set => ["compress", "decompress"].map(action =>
+      path.join(cwd, "results", `${action}-warm-zlib-${set}.svg`));
+    const note = path.join(cwd, "results", "personal.svg");
+    fs.writeFileSync(note, "keep");
+    for (const partial of [rows.slice(1), []]) {
+      generate(cwd, [...rows, ...keep]);
+      for (const file of charts("silesia")) expect(fs.existsSync(file)).toBe(true);
+      generate(cwd, [...partial, ...keep]);
+      for (const file of charts("silesia")) expect(fs.existsSync(file)).toBe(false);
+      for (const file of charts("canterbury")) expect(fs.existsSync(file)).toBe(true);
+      expect(fs.readFileSync(note, "utf8")).toBe("keep");
+    }
+  });
+});
 
 function leads(text) {
   return text.split("\n").filter(line => line.startsWith("| rattle-faster |") && line.split("|").length === 4);
