@@ -1,6 +1,27 @@
+<!--
+Copyright 2026 Anthropic PBC
+Copyright 2026 TOS Network
+SPDX-License-Identifier: Apache-2.0
+Modified by TOS Network in 2026.
+-->
+
 # Bootstrapping
 
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
+
+Run `./bootstrap.sh` from the compiler directory to start from source. To
+use a trusted executable for stage 1, pass its path as the only argument,
+for example `./bootstrap.sh build/rattle`. Keep it outside the five stage
+directories, which the script clears. A separate seed path may be a symlink.
+If `build/rattle` exists, use a regular file there. The script rejects a
+symlink at the installation path because an intermediate link could disappear
+during stage cleanup. Invalid arguments stop the script
+before it clears those directories or starts Cargo.
+
+The installed `build/rattle` stays in place while the stages run. Once
+stages 4 and 5 match, the script installs the new executable under a temporary
+name in `build` and renames it over the previous one. Allow space for both
+executables during installation.
 
 ## Stages
 

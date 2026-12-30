@@ -18,14 +18,45 @@
 
 set -euo pipefail
 
-given=${1:+$(realpath "$1")}
+usage() {
+  printf 'Usage: %s [EXISTING_COMPILER]\n' "$0"
+}
+
+if [[ $# -eq 1 && ( $1 == -h || $1 == --help ) ]]; then
+  usage
+  exit 0
+fi
+if (( $# > 1 )); then
+  usage >&2
+  exit 2
+fi
+
+given=
+if (( $# == 1 )); then
+  if [[ ! -f $1 || ! -x $1 ]]; then
+    printf 'Error: not an executable compiler file: %s\n' "$1" >&2
+    exit 2
+  fi
+  given=$(realpath -- "$1")
+fi
+
 cd "$(dirname "$0")"
+# A link can pass through a stage directory even when its final target is elsewhere.
+if [[ -L build/rattle ]]; then
+  echo "Replace the build/rattle symlink with a regular file before bootstrapping." >&2
+  exit 2
+fi
+build_dir=$(realpath -m build)
+case "$given" in
+  "$build_dir"/stage[1-5]|"$build_dir"/stage[1-5]/*)
+    echo "Keep the compiler outside build/stage1 through build/stage5." >&2
+    exit 2 ;;
+esac
 source bootstrap/steps.sh
 # Reject a bad limit before clearing the stages or starting Cargo.
 bootstrap_job_limit >/dev/null
 
 rm -rf build/stage{1..5}
-[ "$given" ] || rm -f build/rattle
 mkdir -p build/stage{1..5}
 
 # antt trusts its cache, and two builds that share one overwrite each other's modules.
@@ -61,6 +92,10 @@ for stage in 4 5; do
 done
 
 diff --recursive --brief build/stage4 build/stage5
-install build/stage5/rattle build/rattle
+# Publish only a fully installed executable, even if installation is interrupted.
+candidate=$(mktemp build/.rattle.XXXXXXXX)
+trap 'rm -f "$candidate"' EXIT
+install build/stage5/rattle "$candidate"
+mv -fT "$candidate" build/rattle
 echo "Stages 4 and 5 are equal. The compiler is build/rattle, and no theorem covers it."
 sha256sum build/rattle
