@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `extern "C" fn`, and the attribute that exports one.
 
@@ -60,7 +62,7 @@ pub(super) fn with_abi<'s>(
 
 pub(crate) fn check_abi(abi: LiteralToken<'_>) -> Outcome<()> {
     match abi.value() {
-        Ok(Literal::String("C")) => Ok(()),
+        Ok(Literal::String("C") | Literal::RawString("C")) => Ok(()),
         _ => Err((abi.span(), Error::Unsupported(Feature::FunctionAbi))),
     }
 }

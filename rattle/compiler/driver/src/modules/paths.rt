@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Where a file's submodules are. Only a `.rs` file may say so with `#[path]`.
 
@@ -189,7 +191,7 @@ fn named_by(top: &str, start: &str, item: Item<'_>) -> Result<Option<(String, St
         }
         if let Some(value) = attribute.value()
             && let ExprKind::Literal(token) = value.kind()
-            && let Ok(Literal::String(written)) = token.value()
+            && let Ok(Literal::String(written) | Literal::RawString(written)) = token.value()
             && let Some(path) = plainly_within(top, start, written)
         {
             return Ok(Some((String::from(written), path)));
