@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `antt interface`, and the commands that check a file over what it wrote.
 
@@ -25,8 +27,8 @@ struct Room(std::path::PathBuf);
 
 impl Room {
     fn new(test: &str) -> Room {
-        let root = std::env::temp_dir().join(format!("antt-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = std::env::temp_dir().join(format!("antt-{test}-{}", common::unique()));
+        std::fs::create_dir(&root).expect("fresh test directory");
         Room(root)
     }
 
@@ -71,6 +73,12 @@ impl Room {
             self.write(&format!("records/{it}"), record.expect("written"));
         }
         self.is(&["check", "--recheck-links", "records", "top"], code, words);
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -801,4 +809,20 @@ fn a_shared_normal_form_names_what_an_interface_shows() {
     );
     let nf = ["nf", "--shared", "--interfaces", "top/src/Lib.antt", "c"];
     room.is(&nf, 0, "c = s z");
+}
+
+#[test]
+fn rooms_are_independent_and_cleaned_up_on_failure() {
+    let first = Room::new("cleanup");
+    first.write("keep", "unchanged");
+    let mut path = None;
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let second = Room::new("cleanup");
+        second.write("nested/file", "temporary");
+        path = Some(second.0.clone());
+        panic!("simulate a failed test");
+    }));
+    assert!(failure.is_err());
+    assert!(!path.unwrap().exists());
+    assert_eq!(std::fs::read(first.0.join("keep")).unwrap(), b"unchanged");
 }
