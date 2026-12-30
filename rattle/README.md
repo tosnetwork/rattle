@@ -40,7 +40,7 @@ echo hello | bazel run //tests/programs/cat   # prove a program that copies its 
 bazel test //tests/runner/stack:stack_test    # run a crate's #[test] functions
 ```
 
-The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
+The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. [Prove two calls in a separate Bazel module](tests/outside/README.md) walks through a failed goal and its correction.
 
 ### Reproducing the Linux example
 

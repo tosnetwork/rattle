@@ -8,6 +8,8 @@ fn advance(n: u8) -> u8 {
 }
 
 fn main() {
+    let value = bounded::twice(253);
+    println!("253 + 2 = {value}");
     assert_eq!(advance(254), 255);
     assert_eq!(advance(255), 255);
 }
