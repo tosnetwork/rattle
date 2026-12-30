@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """Runs the workspace's test programs side by side instead of one after another.
 
@@ -290,7 +292,7 @@ def ignored_tests(programs, path):
 
 def run(argv):
     usage = "usage: par_tests.py run LIST [--pool N] [--ignored FILE | --without FILE]"
-    if not argv or len(argv) % 2 == 0:
+    if not argv or argv[0].startswith("-") or len(argv) % 2 == 0:
         stop(usage)
     options = dict(zip(argv[1::2], argv[2::2], strict=False))
     if (
@@ -299,12 +301,18 @@ def run(argv):
         or len(options) != len(argv) // 2
     ):
         stop(usage)
-    if (
-        not options.get("--pool", "16").isdigit()
-        or int(options.get("--pool", "16")) < 1
-    ):
-        stop(usage)
-    pool = int(options.get("--pool") or pool_that_fits())
+    pool_arg = options.get("--pool")
+    if pool_arg is None:
+        pool = pool_that_fits()
+    else:
+        if not pool_arg.isascii() or not pool_arg.isdigit():
+            stop(usage)
+        try:
+            pool = int(pool_arg)
+        except ValueError:  # Python limits the length of decimal conversions.
+            stop(usage)
+        if pool < 1:
+            stop(usage)
     try:
         programs = json.loads(pathlib.Path(argv[0]).read_text())
     except (OSError, ValueError) as e:
@@ -569,6 +577,23 @@ def cases():
         expect(
             "an option given twice: status 2",
             outcome([ok], "--pool", "2", "--pool", "3")[0] == 2,
+        )
+        s, o = outcome([ok], "--pool", "²")
+        expect(
+            "a non-ASCII digit for --pool: status 2 without traceback",
+            s == 2 and "usage:" in o and "Traceback" not in o,
+        )
+        missing_list = subprocess.run(
+            [sys.executable, __file__, "run", "--help"],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        expect(
+            "run with a flag in place of LIST: status 2 with usage",
+            missing_list.returncode == 2 and "usage:" in missing_list.stdout,
         )
         gone = dict(ok, program=str(pathlib.Path(d) / "not-there"))
         s, o = outcome([gone, ok])
