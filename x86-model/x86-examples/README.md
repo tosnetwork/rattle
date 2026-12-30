@@ -1,3 +1,10 @@
+<!--
+Copyright 2026 Anthropic PBC
+Copyright 2026 TOS Network
+SPDX-License-Identifier: Apache-2.0
+Modified by TOS Network in 2026.
+-->
+
 # Examples
 
 This folder contains several examples of real-world software successfully executing on our formal model of x86 processors. Each folder has one command, `run.sh`, which fetches what it needs, runs it and compares the result with `expected`. The estimated times are for an Intel Sapphire Rapids server. The first run also builds `../x86-run`, in a few minutes on 16 cores, and may fetch Lean. Ctrl-C goes to a process on the model, which may take minutes to handle it; `Ctrl-\` ends it at once, except Java and nginx. To start afresh, delete the example's `work`.
@@ -34,3 +41,5 @@ Every state is proved reachable in the model, given what those two documents tru
 x86-64 Linux, 6.7 or later for the processes, with Lean (see `../README.md`), the GNU tools, gcc, `curl` and `zstd`. `linux` and `kvm` also need make, flex, bison, bc and the headers of libelf. On Ubuntu: `apt install build-essential curl zstd flex bison bc libelf-dev`. The processes need Haswell, Gracemont, Zen or later, Landlock and 9 GiB of address space. The build needs about 1 GiB for each thread that Lean starts, so run it without `ulimit -v`. Do not use sudo. The path of this folder must have no spaces or colons.
 
 Apart from Lean and the kernel, the programs are unmodified files of Ubuntu 26.04, under their own licenses. The kernel is built from Ubuntu's copy of its source, and `linux/run.sh ubuntu` boots Ubuntu's own. `packages` lists them with their hashes. They go to `downloads` in this folder (390 MB for all) and are unpacked in the example's `work` (2.5 GB). Set `MIRROR` to use another Ubuntu mirror or snapshot.
+
+Allow space in `work` for one additional compressed package member while extracting a Debian package. If either `ar` or `tar` fails, the next run starts extraction again. Run `sh test-unpack.sh` to check failure handling and retry with small local archives.

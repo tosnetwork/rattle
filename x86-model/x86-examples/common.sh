@@ -1,5 +1,7 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 # shellcheck shell=sh
 # Shared by the examples. Each run.sh changes to its own folder and then reads this file.
 set -eu
@@ -19,7 +21,7 @@ need() {
   for tool; do command -v "$tool" > /dev/null || missing="$missing $tool"; done
   [ -z "$missing" ] || { echo "Install these first:$missing"; exit 1; }
 }
-need ar awk cc cmp curl diff flock lake sha256sum tar zstd
+need ar awk cc cmp curl diff flock lake mktemp sha256sum tar zstd
 
 # Downloads the files listed in `packages`, checks their hashes and unpacks them in work/root.
 unpack() {
@@ -45,8 +47,17 @@ unpack() {
       exit 1
     }
     case $file in
-      *.deb) ar p "$file" data.tar.zst | tar -xo --zstd -C "$root" ;;
-      *) tar -xof "$file" -C "$root" ;;
+      *.deb)
+        # Some /bin/sh implementations lack pipefail. Check each tool separately.
+        (
+          archive=$(mktemp "$work/package.XXXXXXXX") || exit 1
+          trap 'rm -f "$archive"' EXIT
+          trap 'exit 1' HUP INT TERM
+          ar p "$file" data.tar.zst > "$archive" || exit 1
+          tar -xof "$archive" --zstd -C "$root" || exit 1
+        ) || exit 1
+        ;;
+      *) tar -xof "$file" -C "$root" || exit 1 ;;
     esac
   done < packages
   trap - HUP INT TERM
