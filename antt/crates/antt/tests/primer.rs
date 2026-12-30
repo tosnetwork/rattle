@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `docs/primer.md`, with the pages `docs/primer-*.md` that hold its fine print, is true of this antt: its snippets stand in files
 //! that antt admits, the output it quotes is what antt prints, the slips it warns of get the errors it names, and the library names
@@ -78,7 +80,13 @@ impl Scratch {
             .join(format!("antt-primer-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).expect("directories");
-        for file in ["Toy.antt", "Holes.antt", "Snippets.antt", "Cubes.antt"] {
+        for file in [
+            "Toy.antt",
+            "Holes.antt",
+            "Snippets.antt",
+            "Cubes.antt",
+            "DependentPairs.antt",
+        ] {
             common::write(dir.join("src").join(file), source(file)).expect("a file");
         }
         let std = root().join("lib");
@@ -180,8 +188,36 @@ fn the_project_the_primer_ships_is_the_copy_s_and_checks() {
         "src/Holes.antt",
         "src/Snippets.antt",
         "src/Cubes.antt",
+        "src/DependentPairs.antt",
     ]);
     assert_eq!(formatted.status.code(), Some(0), "{}", said(&formatted));
+}
+
+#[test]
+fn two_input_elimination_checks_without_assumptions() {
+    let file = "src/DependentPairs.antt";
+    assert!(primer().contains(file));
+    assert!(
+        source("Lib.antt")
+            .lines()
+            .any(|line| line == "mod DependentPairs")
+    );
+    let copy = Scratch::new("dependent-pairs");
+    let out = copy.antt(&["report", "--no-cache", file]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert_eq!(doc["verdict"], "accepted");
+    assert_eq!(doc["trust"]["assumed"], serde_json::json!([]));
+    assert_eq!(doc["holes"]["declarations"], 0);
+    let declarations = doc["declarations"].as_array().expect("declarations");
+    for name in ["by_set", "by_prop", "on_points", "by_quot", "on_classes"] {
+        assert!(
+            declarations
+                .iter()
+                .any(|d| d["name"] == name && d["status"] == "admitted"),
+            "missing proof of {name}"
+        );
+    }
 }
 
 /// §2's filter for a check of a directory, on a small project of two libraries.
@@ -250,6 +286,7 @@ fn every_antt_snippet_stands_in_a_checked_file() {
         source("Toy.antt"),
         source("Holes.antt"),
         source("Cubes.antt"),
+        source("DependentPairs.antt"),
     ];
     let snippets = blocks("```antt");
     assert!(snippets.len() >= 9, "{}", snippets.len());
