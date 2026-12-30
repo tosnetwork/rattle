@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """Lays the translator's drafts out as an AnTT library, has antt check it, and prints the verdict.
 
@@ -30,6 +32,7 @@ import traceback
 from array import array
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
+from itertools import islice
 from pathlib import Path
 
 ALONE = sys.argv[1:2] == ["--library"]
@@ -73,6 +76,20 @@ def status_of(code):
 def clear(folder):
     if folder.exists():
         shutil.rmtree(folder)
+
+
+def map_batches(pool, function, items):
+    # Older Python process pools can deadlock on long submission bursts.
+    # Bound the number of queued chunks even for a full Mathlib translation.
+    items = iter(items)
+    while batch := list(islice(items, 3200)):
+        yield from pool.map(function, batch, chunksize=50)
+
+
+def init_worker(lib, base):
+    # The fork server can import this script before it has the parent's sys.argv.
+    global LIB, BASE
+    LIB, BASE = lib, base
 
 
 def draft(path):
@@ -166,7 +183,7 @@ class Run:
 
     def load(self, files):
         ids, needs = {}, []
-        for path, name, rows, imports in self.pool.map(index, files):
+        for path, name, rows, imports in map_batches(self.pool, index, files):
             plain = re.fullmatch(r"(?i)(?!base\b|lib$)[\w'-]+(\.[\w'-]+)*", name)
             if not plain or name in self.modules:
                 fail(3, f"a draft may not have this module name: {name!r}")
@@ -277,7 +294,8 @@ class Run:
             (m.path, self.file(m.name), sorted(self.kids.get(m.name, ())), m.kept)
             for m in jobs
         ]
-        for m, starts in zip(jobs, self.pool.map(write, work), strict=True):
+        written = map_batches(self.pool, write, work)
+        for m, starts in zip(jobs, written, strict=True):
             m.starts = starts
 
     def antt(self, folder, command, *flags):
@@ -320,13 +338,13 @@ class Run:
                 found.add(next((h for h in heads if h in files), None))
             return found - {None}
 
-        found = self.pool.map(named, files.values(), chunksize=50)
+        found = map_batches(self.pool, named, files.values())
         found = dict(zip(files, found, strict=True))
         kids = {m: {f"{m}.{k}" for k in x[1]} & files.keys() for m, x in found.items()}
         imports = {m: modules(x[0]) - {m} | kids[m] for m, x in found.items()}
         # A private module can't be imported from outside. It is checked with its parent.
         private = tuple(k + "." for ks in kids.values() for k in ks)
-        drafts = self.pool.map(named, [self.file(m) for m in self.modules])
+        drafts = map_batches(self.pool, named, (self.file(m) for m in self.modules))
         roots = files if ALONE else modules(p for x in drafts for p in x[0])
         order, seen = [], set()
         for root in sorted({*roots, "Base.Choice"}):
@@ -525,7 +543,9 @@ def main(args):
     held = (work / "held.txt").read_text("utf-8") if OVER and whole else ""
     clear(work / "statements")
     (work / "left-out.tsv").unlink(missing_ok=True)
-    with ProcessPoolExecutor(JOBS) as pool:
+    with ProcessPoolExecutor(
+        JOBS, initializer=init_worker, initargs=(LIB, BASE)
+    ) as pool:
         run = Run(work, antt, pool)
         run.load([] if ALONE else sorted((work / "out/draft").glob("*.jsonl")))
         if not (run.name or ALONE):
