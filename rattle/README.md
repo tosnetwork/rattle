@@ -107,18 +107,23 @@ Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of me
 This builds AnTT with Cargo, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times, checking that the last two builds match byte for byte. The result is in `build/rattle`. A healthy run can be silent for an hour, and it prints a harmless note that some functions aren't compiled. After editing the compiler or the logic, run `./bootstrap.sh build/rattle` to rebuild from your existing compiler in about 45 minutes.
 
 To limit the number of simultaneous compiler commands, including both kinds of interface generation,
-set `JOBS` to a decimal integer from 1 to 2147483647 without leading zeros. Set `CARGO_BUILD_JOBS` separately for Cargo.
+set `JOBS` to a decimal integer from 1 to 2147483647 without leading zeros.
+The initial AnTT build also reads `CARGO_BUILD_JOBS` for Cargo's parallelism.
 
 ```sh
 JOBS=4 CARGO_BUILD_JOBS=4 ./bootstrap.sh
 ```
+
+The stage 2 image build runs Cargo in an isolated environment that clears `CARGO_BUILD_JOBS`.
+It uses Cargo's configuration files or defaults. To bound that step as well, set `build.jobs`
+in a Cargo configuration file visible from `../antt/`.
 
 Without an explicit limit the compiler stages use `nproc`. The reference stage also accounts for
 available memory when choosing its default. These limits count jobs, and one job can use several threads.
 Run `bash bootstrap/check-parallelism.sh` with Python 3 to exercise the scheduler using stand-ins.
 
 For a separate measurement we rebuilt from an existing compiler on the Linux host above with
-both limits set to four. Stages 4 and 5 matched byte for byte. The run took 34 minutes and
+both variables set to four. Stages 4 and 5 matched byte for byte. The run took 34 minutes and
 3 seconds. GNU time reported a maximum resident set size of 6,226,660 KiB for a single process.
 Concurrent processes can use more memory in total. This run trusted the initial compiler and
 included other development changes, so allow the full time and memory above for a source build.
