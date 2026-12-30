@@ -274,3 +274,45 @@ class MaintenanceTests(unittest.TestCase):
                 for folder in (plain, unusual):
                     for sub in ("tree", "residue"):
                         self.assertEqual((folder / sub / "old").read_bytes(), b"keep")
+
+    def test_second_reading_checks_both_exit_codes(self):
+        checker = self.root / "fake checker"
+        checker.write_text(
+            """#!/bin/bash
+set -eu
+if [[ $ANTT_FLIP == none-such ]]; then
+    echo 'no flip is called none-such'
+    exit 2
+fi
+mkdir -p "$ANTT_CACHE_DIR"
+touch "$ANTT_CACHE_DIR"/{one,two}.oantt
+if [[ $ANTT_FLIP == fresh ]]; then
+    exit "$FRESH"
+fi
+exit "$KEPT"
+"""
+        )
+        checker.chmod(0o755)
+        work = self.root / "work"
+        source = self.root / "source"
+        source.mkdir()
+        for kept, fresh in [(0, 0), (7, 0), (0, 7), (7, 7)]:
+            with self.subTest(kept=kept, fresh=fresh):
+                result = run(
+                    self.root,
+                    "bash",
+                    ANTT / "tools/second-reading/fresh.sh",
+                    checker,
+                    work,
+                    source,
+                    KEPT=str(kept),
+                    FRESH=str(fresh),
+                )
+                self.assertEqual(
+                    result.returncode, int(bool(kept or fresh)), result.stderr
+                )
+                self.assertIn("2 files, 0 differ", result.stdout)
+                for mode, code in [("kept", kept), ("fresh", fresh)]:
+                    self.assertEqual(
+                        f"the {mode} check failed" in result.stdout, bool(code)
+                    )
