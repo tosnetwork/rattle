@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """sweep.py with SEVERAL clauses of a text made holes at once (README.md, 'Several holes at once').
 
@@ -14,6 +16,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# (sweep.py sets this too, but too late for its own .pyc: Python writes that before the file's first line runs)
+sys.dont_write_bytecode = True
 try:
     from . import sweep
 except ImportError:  # run by its path
