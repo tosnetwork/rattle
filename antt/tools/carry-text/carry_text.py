@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """Writes lib/native-text/src/TextLaws.antt and TextLemmas.antt, whole, from the SIGNATURES of lib/src/List.antt
 and of lib/src/List/Basic.antt, whose lemmas that file passes on.
@@ -15,6 +17,7 @@ the record CoreListLaws with "List A" read as the structure's texts and "A" as C
 String, "A" as Char and "length" as count. No proof is read or copied. It is tools/carry-nat/carry_nat.py's method.
 """
 
+import argparse
 import os
 import re
 import sys
@@ -26,10 +29,13 @@ try:
 except ImportError:  # run by its path
     from antt_lines import chained, same_words, turned, unbroken, write
 
-args = sys.argv[1:]
-check = "--check" in args
-args = [a for a in args if not a.startswith("--")]
-root = args[0] if args else "."
+parser = argparse.ArgumentParser(allow_abbrev=False)
+parser.add_argument("--check", action="store_true")
+parser.add_argument("--names", action="store_true")
+parser.add_argument("root", nargs="?", default=".")
+options = parser.parse_args()
+check = options.check
+root = options.root
 lines = [
     chained(line)
     for f in ("List/Basic", "List")
@@ -344,5 +350,5 @@ print(
     "carried %d (%d with arguments made explicit) and %d clauses; left %d in the blocks that were read"
     % (len(taken), len(made_explicit), len(CLAUSES), len(left))
 )
-if "--names" in sys.argv:
+if options.names:
     print(" ".join(names))
