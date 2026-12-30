@@ -1101,6 +1101,24 @@ Their sets, `bound` and `order`, are in `native.Numerals`, where each line below
 A goal whose two sides must first be regrouped is `omega`'s.
 By the recipes, `grw (bound, ← add-one-le h, ← add-one-le h) (le_of_eq (simp (add_assoc, add_left_comm 1 i 1)))` proves `i + i + 2 ≤ n + n` from `h : i < n`.
 
+**Give `omega` the equality it needs to prove.**
+In `ap (λ n. drop n xs) (omega only h)`, the result of `drop` does not determine the two indices.
+State the equality in a typed `let`, or give both endpoints to `ap` after the function.
+Both proofs below use the same hypothesis.
+
+```antt native
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from native.List use drop
+from std.List use List
+from std.Path use ap, ◌≡◌
+
+drop-next : (xs : List ℕ) (i j : ℕ) → j ≡ i + 1 → drop (suc i) xs ≡ drop j xs
+drop-next xs i j h = let e : suc i ≡ j = omega only h in ap (λ n. drop n xs) e
+
+drop-next-explicit : (xs : List ℕ) (i j : ℕ) → j ≡ i + 1 → drop (suc i) xs ≡ drop j xs
+drop-next-explicit xs i j h = ap (λ n. drop n xs) {x = suc i} {y = j} (omega only h)
+```
+
 ### 6.4 Native numbers: what computes (`2 ^ 16`), what is stuck (`x + 1`), `simp unary_clauses`, `le_by_compare`
 
 The native numbers are `Prim.Native.Nat`, under `"native-extensions": ["nat"]` in the project file.
