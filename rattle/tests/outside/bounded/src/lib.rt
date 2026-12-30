@@ -1,0 +1,10 @@
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+
+#[total]
+pub fn next(n: u8) -> u8
+    requires { n < 255 }
+    ensures { result ≡ n + 1 }
+{
+    n + 1
+}
