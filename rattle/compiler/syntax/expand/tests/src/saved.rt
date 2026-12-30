@@ -66,3 +66,13 @@ fn raw_and_plain_names_share_early_expansion() {
     shared.add("r#here", &saved("{ () => { r#line!() }; }"));
     assert!(shared.may_ask(Input::source("here!()")));
 }
+
+#[test]
+fn include_str_needs_files_with_either_spelling() {
+    let writers = Writers::new();
+    for call in [r#"include_str!("data.txt")"#, r#"r#include_str!("data.txt")"#] {
+        assert!(writers.may_be_in(Input::source(call)), "{call}");
+        assert!(writers.may_write(Input::source(call)), "{call}");
+    }
+    assert!(!writers.may_write(Input::source("r#include_str()")));
+}
