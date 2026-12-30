@@ -1,0 +1,31 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The result type mentions both inputs. On representatives the proofs reduce to refl.
+from std.Path use refl, ◌≡◌
+from std.HLevel use prop→set
+from std.Quot use Quot, mk
+from std.Quot.Lemmas use rec₂
+from std.SetTrunc use ∥∥₂_elim_prop₂, ∥∥₂_elim₂, ∣◌∣₂, ∥◌∥₂
+
+mod _ {A B C : Type 0} (s : IsSet C) (f : ∥ A ∥₂ → ∥ B ∥₂ → C) where
+  by_set : (x : ∥ A ∥₂) (y : ∥ B ∥₂) → f x y ≡ f x y
+  by_set = ∥∥₂_elim₂ (λ x y. f x y ≡ f x y) (λ x y. prop→set (s _ _)) λ a b. refl
+
+  by_prop : (x : ∥ A ∥₂) (y : ∥ B ∥₂) → f x y ≡ f x y
+  by_prop = ∥∥₂_elim_prop₂ (λ x y. f x y ≡ f x y) (λ x y. s _ _) λ a b. refl
+
+  on_points : (a : A) (b : B) → by_set ∣ a ∣₂ ∣ b ∣₂ ≡ by_prop ∣ a ∣₂ ∣ b ∣₂
+  unfolding by_prop by_set ∥∥₂_elim_prop₂ ∥∥₂_elim₂ std.SetTrunc.∥∥₂_elim_prop std.SetTrunc.∥∥₂_elim
+  on_points a b = refl
+
+mod _ {A B C : Type 0} (s : IsSet C) {r : A → A → Type 0} {t : B → B → Type 0}
+    (f : Quot r → Quot t → C) where
+  by_quot : (x : Quot r) (y : Quot t) → f x y ≡ f x y
+  by_quot =
+      rec₂ {δ = λ x y. f x y ≡ f x y} (λ x y. prop→set (s _ _)) (λ a b. refl) (λ a b p c i. refl)
+        λ a b c p i. refl
+
+  on_classes : (a : A) (b : B) → by_quot (mk a) (mk b) ≡ refl
+  unfolding by_quot
+  on_classes a b = refl

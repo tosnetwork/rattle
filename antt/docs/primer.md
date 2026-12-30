@@ -1,11 +1,14 @@
 # AnTT: a primer for an agent that writes proofs
 
-AnTT is a proof checker: a dependent type theory with Agda-like syntax and a Cartesian cubical core.
-A proof is a term that you write.
-You leave a hole, `?`, and AnTT tells you the hole's context and goal.
-If you have no `antt` yet: `cargo build --release -p antt`, in AnTT's folder, makes `target/release/antt`.
-`rg -n '^#' docs/primer.md` lists its sections, and each heading holds the words that you would look for.
-The pages `primer-*.md` beside it hold the fine print, under the same section numbers.
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
+AnTT checks proofs in a dependent type theory with Agda-like syntax and a Cartesian cubical core.
+A proof is a term. Leave a hole, `?`, to see its context and goal.
+In AnTT's folder, run `cargo build --release -p antt` to create `target/release/antt`.
+List searchable headings with `rg -n '^#' docs/primer.md`. The companion pages `primer-*.md` use the same section numbers.
 AnTT's tests check the snippets, output and names shown.
 
 ## The five commands
@@ -1271,9 +1274,12 @@ A hole in a lemma's place shows what is wanted there; `antt info` at its name sh
 `docs/primer/` is a small project over `std`.
 `cd docs/primer && antt check --allow-holes src/Holes.antt` checks a file of it.
 
-- `src/Lib.antt` is the root module: its header names the four files below with `mod` lines.
+- `src/Lib.antt` is the root module: its header names the five files below with `mod` lines.
 - `src/Toy.antt` (28 declarations, all admitted) has the shape of a library module.
   It has a law record over an operation, sections that take the operation and then the laws, and a concrete instance.
+- `src/DependentPairs.antt` shows how to eliminate two set truncations or two quotients when the result type depends on both inputs.
+  On representatives, `on_points` and `on_classes` compute by `refl`.
+  Check these examples alone with `antt check --no-cache src/DependentPairs.antt` from `docs/primer/`.
 - `src/Holes.antt` is unfinished on purpose: a bare hole, a named hole, a probe that does not fit, and a user of a holed declaration.
 - `src/Snippets.antt` holds the snippets of §4, and some of §5 and §6.
 - `src/Cubes.antt` holds the forms of `primer-cubes.md`.
