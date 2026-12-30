@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `antt` — check a file of definitions, in the surface language (`.antt`, `antt-elab`) or the
 //! textual core format (`.core.antt`, `antt-text`; the extension alone decides), optionally
@@ -3585,6 +3587,15 @@ fn front_ends<'a>(
     [core, surface]
 }
 
+/// The text of `file` for a check or a report. A surface file reached through a symbolic link is read as a module's file is
+/// ([`antt_elab::project::module_text`]): if its text does not parse, it is refused with none of it quoted.
+fn read_source(file: &str) -> std::io::Result<String> {
+    match antt_elab::ide::is_surface(file) {
+        true => antt_elab::project::module_text(std::path::Path::new(file)),
+        false => std::fs::read_to_string(file),
+    }
+}
+
 /// `antt report FILE`: the check of a surface file as ONE JSON document on stdout
 /// (docs/elaborator/s7-report-and-formatter.md §7.1–§7.2): `antt`, `file`, `verdict` (one of
 /// §7.1's four values), `declarations` — each with name (empty for a scope error
@@ -3610,7 +3621,7 @@ fn front_ends<'a>(
 fn report(file: &str, opts: CheckOptions) -> ExitCode {
     use antt_elab::report::{goal_json, span_json};
     use serde_json::json;
-    let src = match std::fs::read_to_string(file) {
+    let src = match read_source(file) {
         Ok(s) => s,
         Err(e) => {
             say(format_args!("antt report: cannot read {file}: {e}"));
@@ -6235,7 +6246,7 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
             print_artifact(&file, bytes, out)
         };
     }
-    let src = match std::fs::read_to_string(&file) {
+    let src = match read_source(&file) {
         Ok(s) => s,
         Err(e) => {
             say(format_args!("antt: cannot read {file}: {e}"));

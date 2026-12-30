@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The project file (docs/packaging.md §2.2, §3.3): what an out-of-Bazel `antt` — the command
 //! line, the language server — reads to learn which LIBRARIES exist and where their sources
@@ -238,6 +240,40 @@ pub(crate) type Look<'a> = dyn FnMut(&Path) -> Option<std::fs::FileType> + 'a;
 /// What stands at `p`; a link there is not followed.
 pub(crate) fn what_is_at(p: &Path) -> Option<std::fs::FileType> {
     p.symlink_metadata().ok().map(|it| it.file_type())
+}
+
+/// The text of a module's file at `path`, as a check reads it. A module's file may be a symbolic link to a regular file anywhere
+/// (`docs/packaging.md`), and an error in a text quotes the text. So a file reached through a link whose text does not read as AnTT
+/// is refused here, in words that hold none of it: else a link to a secret (a key, a token) would have its first word printed in the
+/// error, and in `antt report`'s `"begins"`. A link to AnTT text, as the libraries' links into `third_party` are, is read as before.
+pub fn module_text(path: &Path) -> std::io::Result<String> {
+    let text = std::fs::read_to_string(path)?;
+    let through_a_link = what_is_at(path).is_some_and(|it| it.is_symlink());
+    match !through_a_link || reads_as_antt(&text) {
+        true => Ok(text),
+        false => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "this symbolic link leads to text that does not parse as AnTT. The source excerpt is omitted",
+        )),
+    }
+}
+
+/// Whether `text` lexes, lays out and parses, read on a thread of its own so that deep nesting is refused, not overflowed. A text
+/// that uses the syntax of a plug-in, which is not at hand here, counts as AnTT: its header says so, and its own check reads it
+/// with the plug-ins. A thread that cannot be started reads nothing as AnTT.
+fn reads_as_antt(text: &str) -> bool {
+    let text = text.to_string();
+    // An empty registry signals missing guest syntax at its opener. Blind delimiter counting
+    // can stop inside a guest string and misread the rest of a valid module.
+    antt_terms::try_with_large_stack(move |stack| match crate::parse_file_with(&text, stack, &crate::plugin::Plugins::default()) {
+        Ok(_) => true,
+        Err(e) => matches!(
+            e.message.matter(),
+            Some(crate::matter::Matter::Parse(finding))
+                if matches!(**finding, crate::matter::parse::Finding::NoPlugInForAnImportedSyntax { .. })
+        ),
+    })
+    .unwrap_or(false)
 }
 
 /// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file.

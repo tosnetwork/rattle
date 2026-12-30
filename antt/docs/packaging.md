@@ -1,5 +1,10 @@
 # Libraries, imports and the build
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 §1 (imports), §2.2 (libraries, the tree of modules, the project file) and §4.3a (the checked-module artifact and the cache) describe AnTT as built.
 The Bazel integration (§3) is not built.
 §4.1 and §4.2 say what an artifact must and must not contain, and §4.4 how much cutoff it buys; proposals are marked as such.
@@ -364,6 +369,21 @@ A module comes from a file, from a folder's `Lib.antt`, from a mount or, under `
   No two libraries of one check may have the same or nested source roots, and a `"src"` over which another project file stands is refused (through a link it can pass: row E288).
   Nothing under a source root, file or folder, module or not, has a name that cannot be read by eye (a character no AnTT text may hold, a newline, a space at either end, bytes that are not UTF-8), and no component of `"src"` does: it is an error that names each such entry, and the library is not checked.
   A module's file stands at its real place under its source root: a symbolic link that leads to anything but a regular file (a folder, nothing, itself), whatever its name, and anything named `X.antt` that is no file (a FIFO, a socket, a device, a folder), is likewise an error that names each, and the library is not checked; a `use` path that would go through a link, or end at such a thing, is refused in words. A link to a regular file is the module that its own place under the root names, wherever it leads, for the library's check, for a check by its path and for an import alike (`Project::module_of` resolves the folder a file stands in, not the file). If the listing passed such entries over without a word while an import followed a link to a folder, and named a link to a file by its target, a library could be reported accepted while a module that an import could name was rejected, and through a link that leads back up one file could be imported under any number of names.
+
+  **Source excerpts for linked modules.** For a symbolic link at the final
+  `.antt` file name, `check` and `report` first try to parse the target text.
+  This rule applies whether the target is inside the project or elsewhere.
+  If that preliminary parse fails, the read fails with the module path and an
+  explanation. There is no source excerpt or line span at this stage.
+  A direct file command exits with status 2 and reports the read error on
+  stderr. A project check can report the failure as a module read error.
+
+  Ordinary files retain their parse diagnostics. A linked file that parses
+  still receives normal diagnostics, including locations and excerpts for
+  type errors. If imported plug-in syntax prevents the preliminary parser
+  from deciding, the normal parser with plug-ins handles the file. This
+  policy neither confines file reads to the project nor redacts all text
+  from linked files. It does not apply to core-format files.
   The project file is text too, and may hold only the characters that any AnTT text may.
   The trees' project files are written by hand.
 - **No manifest-free mode, even for one library**: it would be another conditional branch to maintain.
