@@ -7,7 +7,7 @@ use std::net::dns::Resolver;
 
 fn main() {
     let table = "fe800000000000000000000000000001 0a 40 20 80 ethA\n";
-    let text = b"nameserver fe80::1%ethA # local\nnameserver fe80::2%17\nnameserver 192.0.2.53\n\
+    let text = b"nameserver fe80::1%ethA # local\nnameserver fe80::2%17\nnameserver 192.0.2.53\nnameserver fe80::3%ethA\n\
         options ndots:1 attempts:2 # attempts:5\noptions ndots:4 ; ndots:7 attempts:4\n";
     let r = Resolver::parse_with_interfaces(text, table);
     assert_eq!(format!("{:?}", r.servers), "[[fe80::1%10]:53, [fe80::2%17]:53, 192.0.2.53:53]");

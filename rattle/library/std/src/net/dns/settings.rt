@@ -96,7 +96,7 @@ impl Resolver {
     #[partial]
     #[never_panics]
     fn add_server(&mut self, word: Option<&[u8]>, interfaces: &str) {
-        if let Some(word) = word && let Some(server) = server(word, interfaces) && self.servers.len() < MAX_SERVERS {
+        if self.servers.len() < MAX_SERVERS && let Some(word) = word && let Some(server) = server(word, interfaces) {
             self.servers.push(server);
         }
     }
