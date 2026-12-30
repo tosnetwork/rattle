@@ -1,12 +1,16 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
-//! Macros that nest deeply, invisible characters, saved macros, and the tables and words of `.rs` files.
+//! Nested and saved macros, inert attributes, invisible characters, and the tables and words of `.rs` files.
 //! The programs in the top-level `tests/` cover the rest.
 
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
+#[cfg(test)]
+mod attributes;
 #[cfg(test)]
 mod characters;
 #[cfg(test)]

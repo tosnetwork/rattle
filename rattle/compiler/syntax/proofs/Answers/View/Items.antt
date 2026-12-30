@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Items {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -81,3 +83,8 @@ pub view-items-impl-View-a-for-Polarity-of-unreachable!abort-allowed :
     goal.view-items-impl-View-a-for-Polarity-of-unreachable!abort-allowed-goal
 unfolding same_kind
 view-items-impl-View-a-for-Polarity-of-unreachable!abort-allowed known = grind_qf
+
+pub view-items-impl-View-a-for-Attribute-a-of-get-5-requires :
+    goal.view-items-impl-View-a-for-Attribute-a-of-get-5-requires-goal
+view-items-impl-View-a-for-Attribute-a-of-get-5-requires known =
+    grind_qf (its_part known.args.node 3 Role.any)

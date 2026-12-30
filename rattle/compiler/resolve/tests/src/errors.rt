@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 use crate::fixture::{accepted, core, resolve};
 use limits::Limit;
-use resolve::{BuildTarget, Error, ImplError, Interface};
+use resolve::{BuildTarget, Error, Expectation, ImplError, Interface, test_expectation};
 
 fn assert_refused(text: &str, expected: Error) {
     let (_definitions, errors) = resolve("app", text, &[core()]);
@@ -271,6 +273,88 @@ fn cyclic_constants() {
 }
 
 #[test]
+fn raw_strings_in_attributes_and_abis() {
+    for text in [
+        "unsafe extern \"C\" { #[link_name = r\"C\"] fn puts(p: *const u8) -> i32; }",
+        "unsafe extern r\"C\" { fn abs(x: i32) -> i32; }",
+        "unsafe extern r\"Rattle\" { fn linked(); }",
+        "extern r\"C\" fn callback() {}",
+        "#[test] #[should_panic = r\"boom\"] fn t() {}",
+        "#[test] #[should_panic(expected = r\"boom\")] fn t() {}",
+        "#[rust_path = r\"a\"] extern r\"Rust\" { #[rust_name = r\"other\"] fn f(); }",
+        "#[unsafe(export_name = r\"exported\")] extern r\"C\" fn exported() {}",
+        "#![edition = r\"2026\"] #![targets(r\"x86_64-linux\")]",
+    ] {
+        assert_accepted(text);
+    }
+    accepted(
+        "core",
+        "#[lang = r\"prelude\"] pub mod prelude {}",
+        &[],
+    );
+    accepted(
+        "std",
+        "#[intrinsic = r\"abort\"] fn f() -> !;",
+        &[core()],
+    );
+    accepted(
+        "core",
+        "#[lang = r\"prelude\"] pub mod prelude {} #[system_call = r\"report\"] unsafe fn f(text: *const u8, size: usize) -> isize;",
+        &[],
+    );
+}
+
+#[test]
+fn raw_strings_still_check_their_text() {
+    for value in ["true", "false"] {
+        let text = format!("unsafe extern \"C\" {{ #[link_name = {value}] fn f(); }}");
+        assert_refused(&text, Error::MalformedAttribute);
+    }
+    assert_refused(
+        "unsafe extern \"C\" { #[link_name = r\"two words\"] fn spaced(); }",
+        Error::MalformedAttribute,
+    );
+    assert_refused(
+        "#[rust_path = r\"a::<u8>\"] extern r\"Rust\" {}",
+        Error::MalformedAttribute,
+    );
+    assert_refused(
+        "extern r\"system\" {}",
+        Error::Unsupported(resolve::Feature::Abi),
+    );
+    assert_refused(
+        "extern r\"Rattle\" {}",
+        Error::Foreign(resolve::ForeignError::SafeExtern),
+    );
+    assert_refused(
+        "extern r\"system\" fn other() {}",
+        Error::Unsupported(resolve::Feature::FunctionAbi),
+    );
+    assert_refused("#![edition = r\"2015\"]", Error::UnknownEdition);
+    assert_refused("#![targets(r\"wasm64\")]", Error::UnknownTarget);
+}
+
+#[test]
+fn raw_should_panic_keeps_backslashes() {
+    let file = crate::fixture::parsed("#[test] #[should_panic = r\"a\\nb\"] fn t() {}");
+    let item = file.file().items().get(0).expect("the test function");
+    match test_expectation(item) {
+        Ok(Some(Expectation::Panics(bytes))) => {
+            assert_eq!(bytes, vec![b'a', b'\\', b'n', b'b']);
+        }
+        _ => panic!("a raw message is not unescaped"),
+    }
+    let file = crate::fixture::parsed("#[test] #[should_panic = \"a\\nb\"] fn t() {}");
+    let item = file.file().items().get(0).expect("the test function");
+    match test_expectation(item) {
+        Ok(Some(Expectation::Panics(bytes))) => {
+            assert_eq!(bytes, vec![b'a', b'\n', b'b']);
+        }
+        _ => panic!("an ordinary message is unescaped"),
+    }
+}
+
+#[test]
 fn repeated_members() {
     assert_refused(
         "struct S; impl S { fn m(&self) {} } impl S { fn m(self) {} }",
@@ -281,6 +365,42 @@ fn repeated_members() {
         Error::DuplicateName,
     );
     assert_accepted("struct S<T>(T); impl S<u8> { fn m() {} } impl S<u16> { fn m() {} }");
+}
+
+#[test]
+fn test_attribute_arguments() {
+    for (text, start, length) in [
+        ("#[ignore = 123] fn f() {}", 2, 6),
+        ("#[ignore = true] fn f() {}", 2, 6),
+        ("#[ignore(foo)] fn f() {}", 2, 6),
+        ("#[ignore(\"reason\")] fn f() {}", 2, 6),
+        ("#[ignore()] fn f() {}", 2, 6),
+        ("#[should_panic()] fn f() {}", 2, 12),
+        ("#[should_panic(foo)] fn f() {}", 2, 12),
+        ("#[should_panic(\"text\")] fn f() {}", 2, 12),
+        ("#[should_panic = 1] fn f() {}", 2, 12),
+        ("#[should_panic(expected = 1)] fn f() {}", 2, 12),
+        ("#[should_panic(expected = \"x\", expected = \"y\")] fn f() {}", 2, 12),
+        ("#[test] #[should_panic()] fn f() {}", 10, 12),
+        ("#[test] #[ignore()] fn f() {}", 10, 6),
+    ] {
+        let (_, errors) = resolve("app", text, &[core()]);
+        assert_eq!((text, errors.len()), (text, 1));
+        assert_eq!(errors[0].error, Error::MalformedAttribute);
+        assert_eq!((errors[0].span.start(), errors[0].span.len()), (start, length));
+    }
+    for text in [
+        "#[ignore] fn f() {}",
+        "#[ignore = \"reason\"] fn f() {}",
+        "#[should_panic] fn f() {}",
+        "#[should_panic = \"text\"] fn f() {}",
+        "#[should_panic(expected = \"text\")] fn f() {}",
+        "#[test] #[ignore = \"reason\"] fn f() {}",
+        "#[test] #[ignore = r\"reason\"] fn f() {}",
+        "#[test] #[should_panic(expected = \"text\")] fn f() {}",
+    ] {
+        assert_accepted(text);
+    }
 }
 
 #[test]
@@ -305,6 +425,25 @@ fn attributes() {
     assert_refused("#[never_panics] struct S;", Error::MisplacedAttribute);
     assert_refused("#[inline] #![total] fn f() {}", Error::MisplacedAttribute);
     assert_refused("#[total(false)] fn f() {}", Error::MalformedAttribute);
+    for text in [
+        "#[inline(sometimes)] fn f() {}",
+        "#[inline(always::junk)] fn f() {}",
+        "#[inline(always, never)] fn f() {}",
+        "#[inline = true] fn f() {}",
+    ] {
+        let (_, errors) = resolve("app", text, &[core()]);
+        assert_eq!(errors[0].error, Error::MalformedAttribute);
+        assert_eq!((errors[0].span.start(), errors[0].span.len()), (2, 6));
+    }
+    for text in [
+        "#[inline(always)] #[inline(never)] fn f() {}",
+        "#[inline(always)] #[inline(always)] fn f() {}",
+    ] {
+        let (_, errors) = resolve("app", text, &[core()]);
+        assert_eq!(errors[0].error, Error::RepeatedAttribute);
+        assert_eq!((errors[0].span.start(), errors[0].span.len()), (20, 6));
+    }
+    assert_accepted("#[inline] fn f() {} #[inline(always)] fn g() {} #[inline(never)] fn h() {}");
     assert_refused("#[total] mod m {}", Error::MisplacedAttribute);
     assert_refused("#![unconfined]", Error::MisplacedAttribute);
     assert_refused("struct S; impl S { #![total] }", Error::MisplacedItem);

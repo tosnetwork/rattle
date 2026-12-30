@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Reading attributes. Each `cfg`, and those with no meaning, were erased by `expansion`.
 
@@ -9,7 +11,7 @@ use crate::error::Outcome;
 use crate::resolver::{declares_form, refuse_form};
 use crate::{Error, Feature, ForeignError};
 use base::Span;
-use syntax::escapes::{Escapes, unescape};
+use syntax::escapes::bytes_of;
 use syntax::{
     Attribute, Clause, Enum, Expr, ExprKind, Fields, Function, GenericKind, Item, ItemKind, List,
     Literal, Path,
@@ -55,7 +57,8 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
             attribute.name().span(),
             Error::MalformedAttribute,
         )),
-        "ignore" | "should_panic" => Ok(()),
+        "ignore" => check_ignore(attribute),
+        "should_panic" => check_should_panic(attribute),
         _ if attribute.changes_contracts() || declares_form(attribute) => Ok(()),
         _ => Err((
             attribute.name().span(),
@@ -73,7 +76,18 @@ pub(crate) fn is_unknown(attribute: Attribute<'_>) -> bool {
 }
 
 fn is_bare(attribute: Attribute<'_>) -> bool {
-    attribute.value().is_none() && attribute.arguments().is_empty()
+    attribute.value().is_none() && !attribute.has_arguments()
+}
+
+fn check_ignore(attribute: Attribute<'_>) -> Outcome<()> {
+    if attribute.has_arguments() {
+        return Err((attribute.name().span(), Error::MalformedAttribute));
+    }
+    match attribute.value() {
+        None => Ok(()),
+        Some(value) if string_in(value).is_some() => Ok(()),
+        Some(_) => Err((attribute.name().span(), Error::MalformedAttribute)),
+    }
 }
 
 /// A mark that nothing reads would silently claim nothing.
@@ -249,7 +263,7 @@ pub(crate) fn string<'s>(attributes: Attributes<'s>, name: &str) -> Outcome<Opti
 
 pub(crate) fn string_in(value: Expr<'_>) -> Option<&str> {
     if let ExprKind::Literal(token) = value.kind()
-        && let Ok(Literal::String(text)) = token.value()
+        && let Ok(Literal::String(text) | Literal::RawString(text)) = token.value()
     {
         return Some(text);
     }
@@ -389,18 +403,23 @@ pub(crate) fn lang(item: syntax::Item<'_>) -> Outcome<Option<LangItem>> {
 }
 
 pub(crate) fn inline(attributes: Attributes<'_>) -> Outcome<Inline> {
-    if find(attributes, "inline").is_none() {
+    let Some(attribute) = find_only(attributes, "inline")? else {
         return Ok(Inline::Unmarked);
-    }
-    let Some(path) = paths(attributes, "inline")?.pop() else {
-        return Ok(Inline::Hint);
     };
+    check_has_no_value(attribute)?;
 
-    match path.segments().element(0).name().as_str() {
-        "always" => Ok(Inline::Always),
-        "never" => Ok(Inline::Never),
-        _ => Err((path.span(), Error::MalformedAttribute)),
+    // Only `always` or `never` alone, as one name: `always::x` is no word.
+    let arguments = attribute.arguments();
+    if arguments.is_empty() {
+        return Ok(Inline::Hint);
     }
+    if arguments.len() == 1 && is_word(arguments.element(0), "always") {
+        return Ok(Inline::Always);
+    }
+    if arguments.len() == 1 && is_word(arguments.element(0), "never") {
+        return Ok(Inline::Never);
+    }
+    Err((attribute.name().span(), Error::MalformedAttribute))
 }
 
 pub(crate) fn is_cold(attributes: Attributes<'_>) -> bool {
@@ -487,8 +506,8 @@ pub(crate) fn has_io_clause(item: Item<'_>) -> bool {
 fn expected_message(attribute: Attribute<'_>) -> Option<Vec<u8>> {
     let arguments = attribute.arguments();
     let literal = match (attribute.value(), arguments.len()) {
-        (None, 0) => return Some(Vec::new()),
-        (Some(value), 0) => value,
+        (None, 0) if !attribute.has_arguments() => return Some(Vec::new()),
+        (Some(value), 0) if !attribute.has_arguments() => value,
         (None, 1) => match arguments.get(0)?.kind() {
             ExprKind::Assign {
                 op: None,
@@ -499,7 +518,23 @@ fn expected_message(attribute: Attribute<'_>) -> Option<Vec<u8>> {
         },
         _ => return None,
     };
-    unescape(string_in(literal)?.as_bytes(), Escapes::Characters)
+    let ExprKind::Literal(token) = literal.kind() else {
+        return None;
+    };
+    let value = token.value().ok()?;
+    if matches!(value, Literal::String(_) | Literal::RawString(_)) {
+        bytes_of(value)
+    } else {
+        None
+    }
+}
+
+fn check_should_panic(attribute: Attribute<'_>) -> Outcome<()> {
+    if expected_message(attribute).is_some() {
+        Ok(())
+    } else {
+        Err((attribute.name().span(), Error::MalformedAttribute))
+    }
 }
 
 pub(crate) fn is_non_exhaustive(attributes: Attributes<'_>) -> bool {
