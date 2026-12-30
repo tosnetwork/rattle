@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """Counts what docs/overview.md quotes of this folder, and writes the figures between its marks.
 
@@ -19,10 +21,12 @@ import tomllib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOKEN = re.compile(
     r"""//[^\n]*|/\*|(?<![A-Za-z0-9_])[bc]?r(#*)"|"(?:\\.|[^"\\])*"|'\\.[^']*'|'[^'\n]'""",
-    re.S,
+    re.DOTALL,
 )
 TEST = re.compile(
-    r"#\[cfg\((test|antt_second_reading)\)\]|#\[cfg\(any\(test,\s*antt_\w+\)\)\]|#\[cfg\(all\(test[^\]]*\)\]"
+    r"#\[cfg\((test|antt_second_reading)\)\]"
+    r"|#\[cfg\(any\((?:test,\s*antt_\w+|antt_\w+,\s*test)\)\)\]"
+    r"|#\[cfg\(all\(test\b[^\]]*\)\]"
 )
 ITEM = re.compile(
     r'(pub(\s*\([^)]*\))?\s+)?((unsafe|const|async|extern(\s*"S*")?|default)\s+)*'
@@ -75,6 +79,9 @@ def item_end(text: str, at: int, is_item: bool) -> int:
             depth -= 1
             if depth == 0 and c == "}":
                 rest = re.compile(r"[ \t]*([,;\n])").match(text, j + 1)
+                # A braced use, const or macro_rules item ends in a ';' that is part of the item.
+                if rest and rest[1] == ";":
+                    return rest.end()
                 if is_item or (rest and rest[1] == "\n"):
                     return j + 1
                 if rest:
