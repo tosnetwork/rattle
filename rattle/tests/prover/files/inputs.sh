@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # Run by hand, a step refuses a proof that was made with other options, and a verdict refuses one that
 # read an old interface.
@@ -106,6 +108,12 @@ done
 prove_lib --feature lib/a --feature lib/b --env lib/A=1 --env lib/B=2
 prove_app --env lib/B=2 --env lib/A=1 --feature lib/b --feature lib/a
 refused 'another value' 'made with another' prove_app --feature lib/a --feature lib/b --env lib/A=1 --env lib/B=3
+
+# A repeated `--env` whose last value is the recorded one means the same thing.
+prove_app --feature lib/a --feature lib/b --env lib/A=9 --env lib/B=2 --env lib/A=1 --env lib/B=2
+refused "last value changed" "made with another" prove_app --feature lib/a --feature lib/b --env lib/A=1 --env lib/B=2 --env lib/A=9
+prove_lib --feature lib/a --feature lib/b --env lib/B=8 --env lib/A=1 --env lib/B=2
+prove_app --feature lib/b --feature lib/a --env lib/A=1 --env lib/B=2
 
 # A build that keeps the library current is trusted for both.
 prove_lib --feature lib/fast --untracked
