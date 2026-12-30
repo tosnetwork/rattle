@@ -1,5 +1,7 @@
 # Rattle
 
+<!-- Modified by TOS Network in 2026. -->
+
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
 
 ## How it works

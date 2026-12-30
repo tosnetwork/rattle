@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """Rules for the crates that this compiler builds.
 
