@@ -1,5 +1,7 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """For the programs that write antt text by rules on lines (tools/carry-nat, tools/carry-text).
 
@@ -37,11 +39,8 @@ except ImportError:  # run by its path
     )
 
 # what brackets do not count in: a byte, a quoted text, an escaped name, a block comment, a `--` comment
-OPAQUE = re.compile(
-    "|".join(
-        (BYTE.pattern, TEXT.pattern, "«[^»]*»", r"\{-.*?-\}", LINE_COMMENT.pattern)
-    )
-)
+QUOTED = f"{BYTE.pattern}|{TEXT.pattern}|«[^»]*»"
+OPAQUE = re.compile(rf"{QUOTED}|\{{-.*?-\}}|{LINE_COMMENT.pattern}")
 
 # In a text that is `unbroken`: a line `from a.b use c, d` or `use a.b as c` that has no mark, argument or comment
 IMPORT = re.compile(
@@ -109,13 +108,45 @@ def turned(text: str) -> str:
     return text
 
 
+# A block comment may nest and span lines. Only its delimiters matter inside.
+LIST_BARRIER = re.compile(rf"{QUOTED}|\{{-|{LINE_COMMENT.pattern}")
+BLOCK_MARKER = re.compile(r"\{-|-\}")
+
+
 def chained(text: str) -> str:
-    """The text with `[ a, b ]` written `(a ∷ b ∷ [])`. It knows lists whose elements hold no operator, comma or list."""
-    return re.sub(
-        r"\[\s([^\[\]↦=|]+)\s\]",
-        lambda it: "(" + " ∷ ".join(re.split(r",\s+", it[1]) + ["[]"]) + ")",
-        text,
-    )
+    """The text with `[ a, b ]` written `(a ∷ b ∷ [])`. It knows lists whose elements hold no operator, comma or list.
+    What is opaque (a quoted text, a comment) is left as it stands: a list written there is not list syntax."""
+    # Mask one character per source character so offsets still address the original.
+    # A quoted value can be an element. A comment stops the simple list pattern.
+    parts, at = [], 0
+    while opaque := LIST_BARRIER.search(text, at):
+        parts.append(text[at : opaque.start()])
+        at = opaque.end()
+        if opaque[0] == "{-":
+            depth = 1
+            for marker in BLOCK_MARKER.finditer(text, at):
+                depth += 1 if marker[0] == "{-" else -1
+                if depth == 0:
+                    at = marker.end()
+                    break
+            else:
+                at = len(text)
+        mask = "=" if opaque[0].startswith(("{-", "--")) else "x"
+        parts.append(mask * (at - opaque.start()))
+    parts.append(text[at:])
+    masked = "".join(parts)
+
+    out, at = [], 0
+    for match in re.finditer(r"\[\s([^\[\]↦=|]+)\s\]", masked):
+        out.append(text[at : match.start()] + "(")
+        start = match.start(1)
+        for comma in re.finditer(r",\s+", match[1]):
+            out.append(text[start : match.start(1) + comma.start()] + " ∷ ")
+            start = match.start(1) + comma.end()
+        out.append(text[start : match.end(1)] + " ∷ [])")
+        at = match.end()
+    out.append(text[at:])
+    return "".join(out)
 
 
 def same_words(a: str, b: str) -> bool:
@@ -145,11 +176,13 @@ def same_words(a: str, b: str) -> bool:
 
 def write(path: str, text: str) -> None:
     """Writes `text` below the file's license lines unless the file has its words already, and says what is left to do."""
-    old = open(path, encoding="utf-8").read()
+    with open(path, encoding="utf-8") as source:
+        old = source.read()
     if not same_words(old, text):
         head = LICENSE.match(old)
         text = (head[0] if head else "") + LICENSE.sub("", text)
-        open(path, "w", encoding="utf-8").write(text)
+        with open(path, "w", encoding="utf-8") as output:
+            output.write(text)
         print("written; now lay it out: antt fmt " + path)
 
 
@@ -213,11 +246,24 @@ SAME = [
         "mod _ where\n  open r use\n      a, b",
         "mod _ where\n  open r use a",
     ),
+    ("f = [ a, b ]", "f = (a ∷ b ∷ [])", 'f = "[ a, b ]"'),
+    ('f = "[ a, b ]"', 'f = "[ a, b ]"', 'f = "(a ∷ b ∷ [])"'),
+    ("-- [ a, b ]\nf = g", "-- [ a, b ]\nf = g", "-- (a ∷ b ∷ [])\nf = g"),
 ]
 
 
 def cases():
-    wrong = [
+    prefix = (
+        'f = "escaped \\" [ a, b ]" -- [ c, d ]\n{- [ e, f ]\n{- x -} [ g, h ] -}\n'
+    )
+    wrong = []
+    if chained(prefix + "g = [ i, j ]") != prefix + "g = (i ∷ j ∷ [])":
+        wrong.append("list syntax must leave strings and comments unchanged")
+    quoted = '"a, b", "[ c, d ]", «[ e, f ]»'
+    expanded = '("a, b" ∷ "[ c, d ]" ∷ «[ e, f ]» ∷ [])'
+    if chained(f"[ {quoted} ]") != expanded or chained(expanded) != expanded:
+        wrong.append("quoted list elements must remain intact")
+    wrong += [
         f"{text!r} gave {unbroken(text)!r}"
         for text, joined in CASES
         if unbroken(text) != joined
