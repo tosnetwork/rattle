@@ -68,6 +68,8 @@ fn main() {
         for reserved in [0x40u8, 0x7f, 0x80, 0xbf] {
             let mut reply = replies(&question, false).remove(0);
             reply[question.len()] = reserved;
+            // Skip this record without comparing its name. Only after_name sees the tag.
+            reply[question.len() + 5] = 3; // Class CHAOS after the two-byte owner and type.
             assert!(matches!(answer_to(&question, &reply), Some(Answer::Failed)));
         }
     }
