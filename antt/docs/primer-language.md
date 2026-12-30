@@ -1,5 +1,10 @@
 # AnTT's primer, the fine print of §4: the language
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 The short form is `primer.md`, beside this page, under the same section numbers.
 Read that first.
 §4.9 and §4.10, the tactics, are in `primer-tactics.md`.
@@ -69,7 +74,8 @@ The full account is `docs/surface-syntax.md`.
   `String` has the constructors `[]` and `◌∷◌`, which a `use` line may bring beside `List`'s, or under other names (`[] as []ˢ`).
   Recurse on them for a literal's characters; `code c` is a character's number.
   A quoted text is no pattern: test in the body, as in `elim (compare (code c) b'+') [ Ordering.eq ↦ 1 | _ ↦ 0 ]`.
-  `grind` and `grind_qf` don't treat a text or `String`'s `[]` as constructors, but `cc` proves `c ∷ s ≡ [] → ⊥`. No library declares `Discrete Char` yet.
+  `cc`, `grind` and `grind_qf` can tell different texts or characters apart.
+  For example, they prove `"commit" ≡ "push" → ⊥` and `c ∷ s ≡ "" → ⊥`. No library declares `Discrete Char` yet.
   `to_list` of `text.TextBridge` (AnTT's `lib/native-text`) is shut (§4.11). The laws of `◌++◌`, `len` and their kin are their clauses:
   `append.cons` and `len.cons`, after `use Prim.Native.String.append` and `use Prim.Native.String.len`.
 
