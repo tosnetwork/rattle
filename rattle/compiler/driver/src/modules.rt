@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.rs` or `a/b/mod.rs`, beside the root,
 //! unless a `#[path]` says otherwise.
@@ -355,6 +357,8 @@ impl Session {
         }];
         let (old, configuration) = (contents_by_id(&self.modules), self.configuration.clone());
         let (mut loaded, mut edited, mut ids) = (Vec::new(), Vec::new(), HashSet::new());
+        let records_edits = self.edited.is_some();
+        let (mut saw_edit, mut has_uncertain_edit) = (false, false);
         let (mut declared, mut wanted, asked) = (Declared::new(), 1usize, &self.asked_modules);
 
         while !next.is_empty() {
@@ -378,7 +382,11 @@ impl Session {
                     continue;
                 };
                 if is_new {
-                    edited.push(module.id());
+                    saw_edit = true;
+                    if records_edits {
+                        has_uncertain_edit |= !module.is_certain();
+                        edited.push(module.id());
+                    }
                 }
                 level.push(module);
             }
@@ -403,7 +411,7 @@ impl Session {
         }
 
         self.has_every_file = loaded.len() == wanted;
-        self.set_modules(loaded, &edited);
+        self.set_modules(loaded, edited, saw_edit, has_uncertain_edit);
         Ok(())
     }
 
@@ -435,7 +443,13 @@ impl Session {
         self.note_edit(module);
     }
 
-    fn set_modules(&mut self, modules: Vec<Module>, edited: &[ItemId]) {
+    fn set_modules(
+        &mut self,
+        modules: Vec<Module>,
+        edited: Vec<ItemId>,
+        saw_edit: bool,
+        has_uncertain_edit: bool,
+    ) {
         // A file's extension can change its submodules' settings too.
         if modules.len() != self.modules.len()
             || modules
@@ -447,13 +461,43 @@ impl Session {
             self.has_news = true;
         }
         self.modules = modules;
-        for &module in edited {
-            self.note_edit(module);
+        self.has_news |= saw_edit;
+        if has_uncertain_edit {
+            self.edited = None;
+        }
+        if self.edited.is_none() {
+            return;
+        }
+        if self.edited.as_ref().is_some_and(|earlier| earlier.is_empty()) {
+            // The load has already rejected repeated module ids.
+            self.edited = Some(edited);
+            return;
+        }
+
+        // Certainty was checked during loading. Keep pending edits in first-seen order.
+        let mut seen = if edited.len() > 4 {
+            self.edited.as_ref().map(|earlier| index_edits(earlier))
+        } else {
+            None
+        };
+        for &module in edited.as_slice() {
+            if let Some(pending) = &mut self.edited {
+                let fresh = match &mut seen {
+                    Some(index) => index.insert(module),
+                    None => !pending.contains(&module),
+                };
+                if fresh {
+                    pending.push(module);
+                }
+            }
         }
     }
 
     fn note_edit(&mut self, module: ItemId) {
         self.has_news = true;
+        if self.edited.is_none() {
+            return;
+        }
         if self
             .modules
             .iter()
@@ -467,6 +511,14 @@ impl Session {
             edited.push(module);
         }
     }
+}
+
+fn index_edits(earlier: &[ItemId]) -> HashSet<ItemId> {
+    let mut index = HashSet::new();
+    for &id in earlier {
+        index.insert(id);
+    }
+    index
 }
 
 /// An uncertain module may be no part of the crate, so failing to load it is no error yet.

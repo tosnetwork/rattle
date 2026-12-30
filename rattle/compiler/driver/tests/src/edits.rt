@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Edits after which a session once differed from a clean build.
 
@@ -77,6 +79,41 @@ pub(crate) fn build(session: &mut Session, files: &Memory) -> Result<Vec<u8>, St
     }
     bytes.append(&mut declarations);
     Ok(bytes)
+}
+
+/// Multiple loads can occur before a check. A later batch can overlap earlier edits.
+#[test]
+fn pending_edits_survive_short_and_long_batches() {
+    let mut editor = Editor::new();
+    let pool = Pool::new(1);
+    editor.save(
+        ROOT,
+        "mod a; mod b; mod c; mod d; mod e; mod f;
+         pub fn values() -> [u8; 6] { [a::v(), b::v(), c::v(), d::v(), e::v(), f::v()] }",
+    );
+    for name in ["a", "b", "c", "d", "e", "f"] {
+        editor.save(&format!("src/{name}.rt"), "pub fn v() -> u8 { 0 }");
+    }
+    assert!(editor.compiles());
+    editor.session.take_news();
+
+    for (names, value) in [("ab", 1), ("bc", 2), ("bcdef", 3)] {
+        for name in names.chars() {
+            editor.save(&format!("src/{name}.rt"), &format!("pub fn v() -> u8 {{{value}}}"));
+        }
+        assert!(editor.session.load(&editor.files, ROOT, &pool).is_ok());
+        assert!(editor.session.take_news());
+        assert!(editor.session.is_edited());
+    }
+    assert!(editor.session.load(&editor.files, ROOT, &pool).is_ok());
+    assert!(!editor.session.take_news());
+    assert!(editor.session.is_edited());
+    assert!(editor.compiles());
+
+    editor.save("src/f.rt", "pub fn v() -> u16 { 4 }");
+    assert!(!editor.compiles());
+    editor.save("src/f.rt", "pub fn v() -> u8 { 4 }");
+    assert!(editor.compiles());
 }
 
 #[test]
