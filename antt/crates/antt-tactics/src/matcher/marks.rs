@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Clocks, marks, and looks at a type.
 
@@ -19,6 +21,8 @@ const A_LOOK: u64 = 1_000;
 pub(super) struct Kept {
     /// of each costly means, the count of steps at its first use
     clocks: [Option<u64>; 3],
+    /// how many times a clock has refused its means
+    refused: u64,
     /// what looks have shown, by question, type, the symbols that hold and [`Tc::moves_in`]
     seen: Map<(Sight, Val, Held, u32), bool>,
 }
@@ -37,7 +41,13 @@ impl Tc<'_, '_> {
         let began = *self.matcher.marks.clocks[it as usize].get_or_insert(now);
         let paid = now.saturating_sub(began) <= PAID;
         self.matcher.cut_short.update(|was| was || !paid);
+        self.matcher.marks.refused += u64::from(!paid);
         paid
+    }
+
+    /// How many times a clock has refused its means. What it cut short may come out otherwise once the clocks count anew.
+    pub fn clocks_refused(&self) -> u64 {
+        self.matcher.marks.refused
     }
 
     /// Resets all three clocks.

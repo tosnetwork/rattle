@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Lemmas at atoms: instances by triggers (Detlefs, Nelson and Saxe), with their premises.
 //!
@@ -334,13 +336,14 @@ impl Call<'_, '_, '_> {
             return known.clone();
         }
         let find = |call: &mut Self| {
+            let refused = call.tc.clocks_refused();
             let all = (lemma, lemma.arguments());
             let applied = call.applied(cx, all, (pattern, place), Some(ask.givens));
             call.lemmas.missed(lemma, applied.as_ref().err());
-            // (more terms may come to hand)
+            // (more terms may come to hand; and what a clock cut short may fit once the clocks count anew)
             let lasts = !matches!(applied, Err(Unfit::Instance));
             let it = (applied.ok()).and_then(|it| call.looked_at(cx, ask, lemma, it));
-            (it, lasts)
+            (it, lasts && call.tc.clocks_refused() == refused)
         };
         // (one match may take all that is left of a share)
         let (it, lasts) = match ask.until {
