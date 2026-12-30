@@ -273,6 +273,47 @@ fn cyclic_constants() {
 }
 
 #[test]
+fn type_names_do_not_create_constant_cycles() {
+    assert_accepted("type A = u8; const A: u8 = { let x: A = 1; x };");
+    assert_accepted("struct A { x: u8 } const A: u8 = A { x: 1 }.x;");
+    assert_accepted("trait A {} const A: u8 = { let _: &dyn A; 1 };");
+}
+
+#[test]
+fn cyclic_constants_in_every_expression_position() {
+    for text in [
+        "const A: u8 = { return A; };",
+        "const A: u8 = { let _ = A..1u8; 1 };",
+        "const A: u8 = { let _ = A?; 1 };",
+        "const A: u8 = { let _ = A.await; 1 };",
+        "const A: u8 = do { let _ = A; 1 } finally { };",
+        "const A: u8 = { for _ in A..1u8 { } 1 };",
+        "const A: u8 = { let _ = &raw const A; 1 };",
+        "const A: u8 = { let _ = [0u8; A as usize]; 1 };",
+        "const A: u8 = { let mut x = [0u8; 1]; x[A as usize] = 1; x[0] };",
+        "struct S { x: u8 } const A: u8 = S { x: 1, ..A };",
+        "fn f<const N: usize>() -> u8 { 0 } const A: u8 = f::<{A}>();",
+        "struct S<const N: usize>(u8); const A: u8 = S::<A>(0).0;",
+        "const A: u8 = { let x = [0u8; 1]; x[A as usize] = 1; x[0] };",
+    ] {
+        assert_refused(text, Error::CyclicConstant);
+        let indirect = text.replace("const A:", "const B:");
+        assert_refused(&format!("{indirect} const A: u8 = B;"), Error::CyclicConstant);
+        assert_accepted(&format!("{indirect} const A: u8 = 1;"));
+    }
+
+    assert_accepted(
+        "const A: u8 = { let _ = [0u8; B as usize]; 1 }; const B: u8 = 1;",
+    );
+    assert_accepted(
+        "fn f<const N: usize>() -> u8 { 0 } const A: u8 = f::<{B}>(); const B: usize = 1;",
+    );
+    assert_accepted(
+        "struct S { x: u8 } const B: S = S { x: 1 }; const A: u8 = S { x: 1, ..B }.x;",
+    );
+}
+
+#[test]
 fn raw_strings_in_attributes_and_abis() {
     for text in [
         "unsafe extern \"C\" { #[link_name = r\"C\"] fn puts(p: *const u8) -> i32; }",
