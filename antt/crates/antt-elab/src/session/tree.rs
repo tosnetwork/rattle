@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The tree of modules (docs/packaging.md §1): which beginning of a `use` path is a module, and
 //! who may name it.
@@ -899,7 +901,7 @@ impl Kept {
     /// The text of the file at `path`: as it was read ahead, or else as it is now.
     pub(crate) fn read(&self, path: &std::path::Path) -> std::io::Result<std::sync::Arc<str>> {
         let ahead = (held(&self.ahead.0).get(path)).and_then(|it| Some(it.as_ref()?.0.clone()));
-        ahead.map_or_else(|| std::fs::read_to_string(path).map(Into::into), Ok)
+        ahead.map_or_else(|| crate::project::module_text(path).map(Into::into), Ok)
     }
 
     /// What its plug-in answered when it was asked for the module `name`, if it has been asked.
@@ -963,7 +965,8 @@ impl ReaderAhead {
         if held(&self.ahead).contains_key(&path) {
             return None;
         }
-        let src = std::fs::read_to_string(&path).ok()?;
+        // (a link to text that is not AnTT is left to the read that refuses it, `module_text`)
+        let src = crate::project::module_text(&path).ok()?;
         let (bytes, hash) = (src.len(), crate::artifact::sha256(src.as_bytes()));
         // (a header that cannot be read is left to whoever asks for it)
         let header = stack.and_then(|stack| Some(Header::scanned(&src, stack).ok()?.into()));

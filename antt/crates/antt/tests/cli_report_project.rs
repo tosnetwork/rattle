@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `antt report DIR`: a project's check as one JSON document (docs/tooling.md, "A project's check as JSON"). It is held here to what
 //! is EXPECTED of each project, to what `antt check DIR` says of the same project in words, and module by module to `antt report FILE`. The projects take
@@ -1539,5 +1541,65 @@ fn a_module_with_an_axiom_or_a_hole_is_told_by_its_verdict() {
             assert_eq!(m["elaborated_this_run"], true, "{path}: {m}");
             assert!(m.get("accepted").is_none(), "{path}: {m}");
         }
+    }
+}
+
+/// Direct file diagnostics and the project reader must agree about linked source excerpts.
+#[cfg(unix)]
+#[test]
+fn linked_module_excerpts() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new("linked-excerpts", ONE_LIBRARY);
+    let other = Project::new("linked-excerpts-outside", ONE_LIBRARY);
+    let path = "src/A.antt";
+    let file = project.0.join(path);
+    project.write(&[(path, WRONG)]);
+    let report = || project.antt(&["report", "--no-cache", path]);
+    let expected = report().doc();
+    let error = &expected["declarations"][0]["errors"][0];
+    assert!(error["span"]["start"].is_array(), "{expected}");
+    let malformed = "example_unparsed_text\n";
+    std::fs::write(&file, malformed).unwrap();
+    let regular = report().doc();
+    assert!(
+        regular.to_string().contains("example_unparsed_text"),
+        "{regular}"
+    );
+    std::fs::remove_file(&file).unwrap();
+
+    for root in [&project.0, &other.0] {
+        let target = root.join("example.txt");
+        std::fs::write(&target, malformed).unwrap();
+        symlink(&target, &file).unwrap();
+        for command in ["check", "report"] {
+            for input in [path, "src"] {
+                let run = project.antt(&[command, "--no-cache", input]);
+                let said = format!("{}{}", run.stdout, run.stderr);
+                assert!(matches!(run.code, Some(1 | 2)), "{command} {input}: {said}");
+                assert!(
+                    said.contains("A.antt") && said.contains("symbolic link"),
+                    "{said}"
+                );
+                assert!(!said.contains("example_unparsed_text"), "{said}");
+                if input == path {
+                    assert_eq!(run.code, Some(2), "{said}");
+                    assert!(run.stdout.is_empty(), "{said}");
+                }
+            }
+        }
+        std::fs::write(&target, WRONG).unwrap();
+        let linked = report().doc();
+        assert_eq!(&linked["declarations"][0]["errors"][0], error, "{linked}");
+        let check = project.antt(&["check", "--no-cache", path]);
+        assert_eq!(check.code, Some(1), "{}", check.stderr);
+        assert!(check.stderr.contains("A.antt"), "{}", check.stderr);
+
+        std::fs::write(&target, NAT).unwrap();
+        for command in ["check", "report"] {
+            let run = project.antt(&[command, "--no-cache", path]);
+            assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+        }
+        std::fs::remove_file(&file).unwrap();
     }
 }
