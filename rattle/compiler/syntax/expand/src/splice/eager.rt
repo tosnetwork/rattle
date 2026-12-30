@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `concat!` and the macros that format need literals, so they expand a call that stands for one.
 
@@ -251,7 +253,7 @@ fn shown(literal: Literal<'_>, is_in_concat: bool) -> Option<String> {
         Literal::String(escaped) => unescaped(escaped),
         Literal::RawString(text) => unescaped(&text.replace("\\", "\\\\")),
         _ if !is_in_concat => None,
-        Literal::Char(escaped) => unescaped(escaped).filter(|it| it.chars().count() == 1),
+        Literal::Char(escaped) => escapes::character(escaped.as_bytes()).map(|it| it.to_string()),
         Literal::Bool(value) => Some(format!("{value}")),
         Literal::Integer { value, suffix } if is_suffix(suffix) => Some(format!("{value}")),
         Literal::Float { digits, suffix } if matches!(suffix, "" | "f32" | "f64") => Some(

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The bytes that a string literal stands for.
 
@@ -66,7 +68,11 @@ pub fn string_of(token: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+/// A tab, line feed or carriage return in it must be escaped.
 pub fn character(text: &[u8]) -> Option<char> {
+    if text.iter().any(|it| matches!(*it, b'\t' | b'\n' | b'\r')) {
+        return None;
+    }
     let bytes = unescape(text, Escapes::Characters)?;
     let mut characters = std::str::from_utf8(&bytes).ok()?.chars();
     let only = characters.next()?;
