@@ -1,5 +1,10 @@
 # Contracts in macros
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 **This is provisional.** A macro's rules may write clauses, ghost members, ghost fields and marks such as `#[total]`.
 
 ```
@@ -23,7 +28,7 @@ AnTT parses the text as it is written, and each `$name` in it is a variable that
 
 | Argument | Value |
 |---|---|
-| `255`, `0xff` | That `ℕ`. It can't have a sign or a suffix. |
+| `255`, `0xff`, `0b11111111`, `0o377` | That `ℕ`, in binary, octal, decimal or hexadecimal. It can't have a sign or a suffix. |
 | `true`, `false` | That `Bool` |
 | `specs::Order::Less` | That public item of the crate's `specs/`, by its modules' own names |
 

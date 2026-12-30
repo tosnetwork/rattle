@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
-
-// Each call breaks one rule of docs/MACROS.md.
+// The negative examples each break one rule of docs/MACROS.md.
 
 macro_rules! weaken {
     (fn $name:ident() $body:block) => { fn $name() requires { ⊥ } $body };
@@ -73,3 +73,11 @@ macro_rules! forgets {
 }
 
 forgets!(fn documented() spec /** This doesn't hide the clause. */ { false } {});
+
+// A `$name` constant may be binary, octal, or have an underscore after its prefix.
+// These must not error; if one does, its diagnostic breaks the golden output.
+below!(a_binary, 0b1010);
+below!(a_octal, 0o17);
+below!(a_hex_underscore, 0x_ff);
+
+// Modified by TOS Network in 2026.

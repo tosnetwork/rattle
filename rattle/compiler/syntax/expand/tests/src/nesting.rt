@@ -12,6 +12,7 @@ use syntax::{Input, Origin};
 #[derive(Drop)]
 struct Only<'m> {
     rules: &'m Macro,
+    allows_any: bool,
     configuration: &'m Configuration,
 }
 
@@ -33,13 +34,27 @@ impl<'m> Scope<'m> for Only<'m> {
     fn conditions(&self) -> Conditions<'m> {
         Conditions {
             configuration: self.configuration,
-            allows_any: true,
+            allows_any: self.allows_any,
         }
     }
 }
 
 /// The tokens that `m!` writes as items, with one space between them. A fragment's bracket is a `|`.
 fn expand(rules: &str, arguments: &str) -> Result<String, Error> {
+    let (expanded, _) = expanded_item(rules, arguments, true)?;
+    let mut words = Vec::new();
+    for text in expanded.file().input().texts() {
+        words.push(if text == " " { "|" } else { text });
+    }
+    words.retain(|word| *word != "\n");
+    Ok(words.join(" "))
+}
+
+fn expanded_item(
+    rules: &str,
+    arguments: &str,
+    allows_any: bool,
+) -> Result<(syntax::ParsedFile, expansion::Origins), Error> {
     let rules = Macro::new(ItemId::root("test"), Input::source(rules), false)?;
     let configuration = Configuration::without_features(Tests::Erased);
     let text = format!("m! {{ {arguments} }}");
@@ -48,6 +63,7 @@ fn expand(rules: &str, arguments: &str) -> Result<String, Error> {
     match Expander::item(
         &mut Only {
             rules: &rules,
+            allows_any,
             configuration: &configuration,
         },
         file.input(),
@@ -56,14 +72,7 @@ fn expand(rules: &str, arguments: &str) -> Result<String, Error> {
         &calls,
         &EffortConfig::default(),
     ) {
-        Ok((expanded, _)) => {
-            let mut words = Vec::new();
-            for text in expanded.file().input().texts() {
-                words.push(if text == " " { "|" } else { text });
-            }
-            words.retain(|word| *word != "\n");
-            Ok(words.join(" "))
-        }
+        Ok(item) => Ok(item),
         Err((_, error)) => Err(error),
     }
 }
@@ -224,5 +233,33 @@ fn a_path_stops_before_an_import_group_or_a_glob() {
     }
     for argument in ["k :: x", "k :: x(a)", "k :: x::<A>(a)"] {
         assert_eq!(expand(rules, argument), Ok("struct Expr ;".to_string()));
+    }
+}
+
+#[test]
+fn contract_constants_use_the_radix_of_the_expression() {
+    for (source, reference) in [
+        ("0b_1010", 0b_1010u128),
+        ("0o_17", 0o_17u128),
+        ("0x_ff", 0x_ffu128),
+        ("1_234", 1_234u128),
+        ("0x__FF", 255u128),
+        ("0b1_0_", 2u128),
+        ("0o7_7", 63u128),
+    ] {
+        assert_eq!(limit(source), Ok(reference));
+    }
+    for invalid in ["0b2", "0o8", "0x_g", "0b_", "0o_", "0x_", "0o79", "0b102", "1u8", "_123"] {
+        assert_eq!(limit(invalid), Err(Error::NoConstant), "{invalid}");
+    }
+}
+
+fn limit(arguments: &str) -> Result<u128, Error> {
+    let rules = "{ ($limit:expr) => { fn f() -> u8 ensures { result < $limit } { 0 } } }";
+    let (_, origins) = expanded_item(rules, arguments, false)?;
+    assert_eq!(origins.bindings().len(), 1);
+    match &origins.bindings()[0].value {
+        expansion::Constant::Number(n) => Ok(*n),
+        _ => panic!("expected a number"),
     }
 }
