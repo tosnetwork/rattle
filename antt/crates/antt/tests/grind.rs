@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `grind` (spec §4.13, "`grind L`"), through the built binary, over the real libraries: what it proves, what it refutes, and what it says where it does neither.
 
@@ -13459,5 +13461,94 @@ by_steps = refl
     );
     for name in ["is_7", "left", "by_steps"] {
         assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+}
+
+/// Compare the same literal goals across all three tactics and check the proof terms.
+#[test]
+fn two_literals_that_differ_are_apart() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let project = format!(
+        r#"{{ "name": "scratch", "src": ".", "native-extensions": ["nat", "char", "string"],
+  "mounts": {{ "native": "{}", "std": "{}" }} }}"#,
+        root.join("lib/native").display(),
+        root.join("lib").display(),
+    );
+    let text = r#"from Prim.Native.Char use Char
+from Prim.Native.String use String, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+texts : ◌≢◌ {A = String} "commit" "push"
+texts h = absurd (TACTIC h)
+
+a_prefix : ◌≢◌ {A = String} "push" "pushed"
+a_prefix h = absurd (TACTIC h)
+
+empty : ◌≢◌ {A = String} "" "x"
+empty h = absurd (TACTIC h)
+
+characters : ◌≢◌ {A = Char} "a" "b"
+characters h = absurd (TACTIC h)
+
+a_variable : (s : String) → s ≡ "commit" → s ≢ "push"
+a_variable s p q = absurd (TACTIC (p, q))
+
+the_same : (s : String) → s ≡ "commit" → "commit" ≡ s
+the_same s p = TACTIC p
+
+against_a_constructor : (c : Char) (s : String) → (c ∷ s) ≢ ""
+against_a_constructor c s h = absurd (TACTIC h)
+
+by_its_first : (c : Char) (s : String) → (c ∷ s) ≡ "push" → c ≡ "p"
+by_its_first c s h = TACTIC h
+
+unicode : ◌≢◌ {A = String} "猫é" "猫z"
+unicode h = absurd (TACTIC h)
+
+empty_same : (s : String) → s ≡ "" → "" ≡ s
+empty_same s h = TACTIC h
+
+unicode_same : (s : String) → s ≡ "猫山" → "猫山" ≡ s
+unicode_same s h = TACTIC h
+"#;
+    for tactic in ["cc", "grind", "grind_qf"] {
+        let mut source = text.replace("TACTIC", tactic);
+        // The two large code points exhaust cc's steps for laws. Exercise them in both grind modes.
+        if tactic != "cc" {
+            source.push_str(
+                &r#"
+large : ◌≢◌ {A = String} "猫山" "猫水"
+large h = absurd (TACTIC h)
+"#
+                .replace("TACTIC", tactic),
+            );
+        }
+        let files = [
+            ("antt-project.json", project.as_str()),
+            ("Lib.antt", source.as_str()),
+        ];
+        let out = run_with(&["report", "--no-cache"], "literals-apart", &files);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success(),
+            "{tactic}: {said} {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["verdict"], "accepted", "{tactic}: {doc}");
+        let declarations = doc["declarations"].as_array().unwrap();
+        assert_eq!(declarations.len(), if tactic == "cc" { 11 } else { 12 });
+        for decl in declarations {
+            assert_eq!(decl["status"], "admitted", "{tactic}: {decl}");
+            assert_eq!(decl["kernel_checked"], true, "{tactic}: {decl}");
+            assert!(
+                decl["steps"]["kernel"].as_u64().unwrap() > 0,
+                "{tactic}: {decl}"
+            );
+        }
     }
 }
