@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # Builds the compiler, as build/rattle.
 #
@@ -19,6 +21,8 @@ set -euo pipefail
 given=${1:+$(realpath "$1")}
 cd "$(dirname "$0")"
 source bootstrap/steps.sh
+# Reject a bad limit before clearing the stages or starting Cargo.
+bootstrap_job_limit >/dev/null
 
 rm -rf build/stage{1..5}
 [ "$given" ] || rm -f build/rattle
