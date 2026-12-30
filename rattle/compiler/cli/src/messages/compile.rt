@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The wording of the errors in a crate's source.
 
@@ -175,6 +177,8 @@ fn syntax_error(error: syntax::Error) -> String {
         Error::UnclosedBrace => "this brace is never closed",
         Error::UnendedItem => "this item has no `;` or braces at its end",
         Error::UnknownCharacter => "no token starts with this character",
+        Error::NonAsciiCharacter =>
+            "no token starts with this character. Identifiers can only use ASCII letters, digits and `_`",
         Error::ForbiddenCharacter => "a source file can't hold this character",
 
         Error::TooLong => "this is too long once its macros are expanded",
@@ -184,7 +188,7 @@ fn syntax_error(error: syntax::Error) -> String {
             "`...` isn't supported, in a variadic function or in a range",
         Error::Unsupported(Feature::Keyword) => "this keyword isn't supported yet",
         Error::Unsupported(Feature::RawName) =>
-            "`r#` can't come before this word; it is for keywords such as `type`",
+            "`r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`",
         Error::Unsupported(Feature::Union) => "unions aren't supported yet",
     })
 }

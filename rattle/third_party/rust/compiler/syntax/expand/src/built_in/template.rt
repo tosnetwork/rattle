@@ -1,9 +1,13 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // Modified by Anthropic, 2026-12-14
+// Modified by TOS Network in 2026.
 
 //! Reads a format string, such as `"{name}: {:>8.2}"`.
 
 use crate::Error;
 use std::collections::HashSet;
+use syntax::TokenKind;
 
 /// Text, and then each hole with the text that follows it.
 #[derive(Drop)]
@@ -281,10 +285,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// `{type}` stands for `r#type`.
-fn spelled(name: &str, is_in_rs: bool) -> String {
+/// `{type}` stands for `r#type`, and in `.rt` files `{ghost}` stands for `r#ghost`.
+pub(super) fn spelled(name: &str, is_in_rs: bool) -> String {
+    let (kind, len) = syntax::first_token(name.as_bytes());
+    let is_name = len == name.len()
+        && (kind == TokenKind::Identifier || (is_in_rs && kind.is_name_in_rs(name)));
     let raw = format!("r#{name}");
-    let is_name = is_in_rs && syntax::first_token(name.as_bytes()).0.is_name_in_rs(name);
     if !is_name && syntax::first_token(raw.as_bytes()).1 == raw.len() {
         raw
     } else {

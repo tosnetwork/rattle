@@ -1,0 +1,147 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
+
+//! Raw identifiers and raw lifetimes in built-in `format_args`, `derive(Debug)`, and projections.
+
+use base::{ItemId, Name, Span};
+use expansion::{Conditions, Configuration, Error, Expander, Macro, Scope, Tests, projections_in};
+use limits::EffortConfig;
+use syntax::{Input, Origin};
+
+#[derive(Drop)]
+struct Only<'m> {
+    rules: &'m Macro,
+    configuration: &'m Configuration,
+    is_in_rs: bool,
+}
+
+impl<'m> Scope<'m> for Only<'m> {
+    fn move_to(&mut self, _call: Span) {}
+
+    fn find(&mut self, _path: Vec<(Name, Origin)>) -> Option<&'m Macro> {
+        Some(self.rules)
+    }
+
+    fn macros_from(&self, _name: &str, _is_marked: bool) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn answer(&self, _question: &expansion::Question) -> Result<String, Error> {
+        Err(Error::NeedsSource)
+    }
+
+    fn conditions(&self) -> Conditions<'m> {
+        Conditions {
+            configuration: self.configuration,
+            allows_any: self.is_in_rs,
+        }
+    }
+}
+
+fn expand_format(call: &str, is_in_rs: bool) -> Result<String, Error> {
+    let rules = Macro::new(
+        ItemId::root("fmt"),
+        Input::source("{ ($template:expr $(, $argument:expr)* $(,)?) => { builtin # format_args $crate::fmt::eager }; }"),
+        false,
+    )?;
+    let configuration = Configuration::without_features(Tests::Erased);
+    let text = format!("const C: () = {{ {call}; }};");
+    let file = syntax::parse_file(&text);
+    let calls = file.items().get(0).expect("item").calls();
+    let (expanded, _) = Expander::item(
+        &mut Only {
+            rules: &rules,
+            configuration: &configuration,
+            is_in_rs,
+        },
+        file.input(),
+        syntax::TokenBuf::new(),
+        0,
+        &calls,
+        &EffortConfig::default(),
+    )
+    .map_err(|(_, error)| error)?;
+    Ok(String::from(expanded.file().input().as_str()))
+}
+
+fn expand_debug(item_text: &str) -> String {
+    let rules = Macro::new(
+        ItemId::root("dbg"),
+        Input::source("{ ($item:item) => { builtin # derive_debug $crate::fmt }; }"),
+        false,
+    )
+    .expect("rules");
+    let configuration = Configuration::without_features(Tests::Erased);
+    let text = format!("m! {{ {item_text} }}");
+    let file = syntax::parse_file(&text);
+    let calls = file.items().get(0).expect("item").calls();
+    let (expanded, _) = Expander::item(
+        &mut Only {
+            rules: &rules,
+            configuration: &configuration,
+            is_in_rs: false,
+        },
+        file.input(),
+        syntax::TokenBuf::new(),
+        0,
+        &calls,
+        &EffortConfig::default(),
+    )
+    .expect("derive_debug expands");
+    assert!(expanded.file().errors().is_empty(), "{:?}", expanded.file().errors());
+    String::from(expanded.file().input().as_str())
+}
+
+#[test]
+fn format_handles_plain_and_raw_named_arguments() {
+    let plain = expand_format("m!(\"{foo}\", foo = 1)", false).expect("plain named");
+    assert!(!plain.contains("r#foo"), "{plain}");
+
+    let raw = expand_format("m!(\"{foo}\", r#foo = 1)", false).expect("raw named");
+    assert!(!raw.contains("r#foo"), "{raw}");
+
+    let kw = expand_format("m!(\"{fn}\", r#fn = 2)", false).expect("keyword named");
+    assert!(!kw.is_empty());
+
+    let rt_contract = expand_format("m!(\"{ghost}\", r#ghost = 1)", false).expect("rt contract");
+    assert!(!rt_contract.is_empty());
+
+    let rs_contract = expand_format("m!(\"{ghost}\", r#ghost = 1)", true).expect("rs contract");
+    assert!(!rs_contract.is_empty());
+
+    let captured = expand_format("m!(\"{value}\")", false).expect("capture");
+    assert!(captured.contains("value"), "{captured}");
+    assert!(!captured.contains("r#value"), "{captured}");
+
+    let duplicate = expand_format("m!(\"{foo}\", foo = 1, r#foo = 2)", false);
+    assert_eq!(duplicate, Err(Error::MisplacedFormatArgument));
+}
+
+#[test]
+fn derive_debug_preserves_raw_names_for_contract_words() {
+    let struct_out = expand_debug("struct r#ghost { r#ensures: u8 }");
+    assert!(struct_out.contains("r#ghost"), "{struct_out}");
+    assert!(struct_out.contains("r#ensures:"), "{struct_out}");
+    assert!(struct_out.contains("\"ghost\""), "{struct_out}");
+    assert!(struct_out.contains("\"ensures\""), "{struct_out}");
+
+    let enum_out = expand_debug("enum r#requires { r#ghost(u8) }");
+    assert!(enum_out.contains("r#requires"), "{enum_out}");
+    assert!(enum_out.contains("Self::r#ghost"), "{enum_out}");
+    assert!(enum_out.contains("\"ghost\""), "{enum_out}");
+}
+
+#[test]
+fn projections_match_raw_and_plain_lifetimes() {
+    let file1 = syntax::parse_file("struct S<T>(for<'r#a> fn(T::Item<'a>));");
+    let found1 = projections_in(file1.items().get(0).expect("item"));
+    assert_eq!(found1.len(), 1);
+    assert_eq!(found1[0].lifetimes.len(), 1);
+
+    let file2 = syntax::parse_file("struct S<T>(for<'a> fn(T::Item<'r#a>));");
+    let found2 = projections_in(file2.items().get(0).expect("item"));
+    assert_eq!(found2.len(), 1);
+    assert_eq!(found2[0].lifetimes.len(), 1);
+}

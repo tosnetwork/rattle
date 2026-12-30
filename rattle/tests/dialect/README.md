@@ -1,5 +1,10 @@
 # The Rust dialect
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 In a module that has `#![dialect(Rust)]`, integer overflow, division by zero, a shift that is out of range and a bad index all panic, and a panic aborts. A cast between integers truncates, and one from a float to an integer saturates. A float may be a NaN, and types are dropped with no `derive`. The module's submodules are in the dialect too, unless one says `#![dialect(Rattle)]`.
 
 It is sugar for ordinary Rattle. The borrow checker, MIR, the logic and the backends never see it, so its programs get ordinary verdicts. Like the rest of the front end, the desugaring is trusted. It is proved safe, but it has no spec, and only tests check what it does.
@@ -11,7 +16,7 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 - **It covers that file alone.** A `.rt` submodule of it is plain Rattle, unless that has the attribute.
 - **You can't write a contract, ghost code or `#![dialect(..)]` in it,** and nor can a macro. Marks such as `#[total]` count as contracts. To add one, rename the file to `.rt` and give it the attribute. Its crate's marks and its traits' clauses still apply.
 - **As a root, it makes its crate unconfined.** Below a confined root it can't print, since it can't say `#[unconfined]`.
-- **`ghost`, `requires`, `ensures` and `gen` are ordinary names there.** A `.rt` file can't spell such a name. `r#gen` is read as `gen`, even by `stringify!` and by a macro's rules, where another rule can then match. So it isn't a `.rt` file's `r#gen`, and a `{gen}` in that file's macro doesn't find its `r#gen` when the call is here. The rest of Rattle's syntax is still accepted.
+- **`ghost`, `requires`, `ensures` and `gen` are ordinary names there.** In a `.rt` file use the raw spelling for contract words, as in `r#ghost`. `r#gen` is read as `gen`, even by `stringify!` and by a macro's rules, where another rule can then match. So it isn't a `.rt` file's `r#gen`, and a `{gen}` in that file's macro doesn't find its `r#gen` when the call is here. The rest of Rattle's syntax is still accepted.
 - **Its comments and literals may hold invisible characters,** apart from those that override the text's direction. Only a comment that isn't a doc comment may hold a lone carriage return.
 - **It may start with a byte order mark or a `#!` line,** which are ignored.
 - **As a root, it makes `core` and `alloc` both name `std`,** if the crate depends on that. The build decides this, so `#![no_std]` changes nothing.
@@ -159,6 +164,10 @@ Macros don't record their edition, so what one writes follows its caller's. But 
 
 ## Limits
 
+A raw identifier such as `r#value` names the same binding as `value`. The same holds for lifetimes and labels such as `'r#a` and `'a`. Keep the prefix when a keyword would otherwise be read as syntax, as in `r#type`. The names `_`, `crate`, `self`, `Self` and `super` cannot take the prefix.
+
+Both dialects use ASCII identifiers only: letters, digits and `_`. A non-ASCII character where a token starts has its own error. Unicode `XID_Start` and `XID_Continue` names aren't supported yet.
+
 Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it refuses these:
 
 - **A path such as `<dyn A>::max` to `A`'s method,** if a library trait has a method of that name that takes `self`. For `into`, the library's method runs in its place. Write `A::max`.
@@ -188,7 +197,7 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **Two uses of an impl that is derived over `for<'a> fn(T::Of<'a>)`.** A header can't need an associated type through it, as `<S<Y> as ToOwned>::Owned` and `Peekable<Cloned<Iter<'_, S<Y>>>>` do. And `(&s).clone()` is refused if `T::Of<'a>` is `Clone` only at `'static`.
 - **A `Drop` bound on an impl.** Here it would hold of every type.
 - **Another crate's trait for `Pin<Box<Yours>>`.** An impl of `DerefMut` or `Clone` could then undo the pinning.
-- **`r#` before a word that isn't a keyword,** or before `ghost`, `requires` or `ensures`, and in a label or a lifetime. A clause can't name what has `r#` in its name.
+- **A clause that names what has `r#` in its name.**
 - **Some `match`es that need a constant's arm to be complete.** The check sees a number, a `char`, a `bool`, and a constant that is written as a variant with no fields and isn't a trait's. That variant may be inside structs of one field, if each type derives `PartialEq`, none is `#[non_exhaustive]`, and only such constants test that place.
 - **Some constants as patterns:** one of an enum or a struct in a `const fn`, and a `None` whose `Option` is of a function pointer or a type with a written `PartialEq`. Write the value out.
 - **A comparison of two types, if only later code shows one of them.** That operand gets the other's type, unless it is on the left of `==` or `!=` and the other is a list, text or a path. If a coercion, or a cast to `*const _` or `*mut _`, then makes it fit, it is accepted, and [can run another impl](#gotchas-in-lookup).

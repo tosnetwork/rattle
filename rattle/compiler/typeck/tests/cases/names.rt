@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A function with a one-word comment has that error. The rest check only if each name resolves
 //! to the right item.
@@ -143,4 +145,28 @@ trait Declares { type Item: unimported::Far; }
 
 fn an_associated_types_bound_needs_an_import<T: Declares>(x: &T::Item) -> bool {
     x.pick() && T::Item::pick(x)
+}
+
+fn raw_names_and_labels_match_plain(r#foo: u8) -> u8 {
+    let bar = foo;
+    let a = r#bar;
+    'r#lbl: loop { break 'lbl a; }
+}
+
+fn raw_keyword_label() -> u8 {
+    'r#loop: loop { break 'r#loop 7; }
+}
+
+// Cross the 32-name threshold for indexed lookup. The two bindings have different types
+// so resolving the shadowed name by its original spelling would fail the assignment.
+fn indexed_raw_names() -> u8 {
+    let value = false;
+    let (_a, _b, _c, _d, _e, _f, _g, _h) = (0, 0, 0, 0, 0, 0, 0, 0);
+    let (_i, _j, _k, _l, _m, _n, _o, _p) = (0, 0, 0, 0, 0, 0, 0, 0);
+    let (_q, _r, _s, _t, _u, _v, _w, _x) = (0, 0, 0, 0, 0, 0, 0, 0);
+    let (_y, _z, _aa, _ab, _ac, _ad, _ae, _af) = (0, 0, 0, 0, 0, 0, 0, 0);
+    let r#value = 7u8;
+    let plain: u8 = value;
+    let capture = || r#plain;
+    capture()
 }
