@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The names in a body, apart from its variables.
 
@@ -465,6 +467,39 @@ impl<'a> BodyScope<'a> {
         let value = self.value(types, goals, path, Namespace::Values);
         self.finish(goals);
         value
+    }
+
+    /// Classify a bare argument during the constant cycle walk. A type and a constant can
+    /// share a spelling. Use the declared parameter when the segment resolves here.
+    pub(crate) fn argument_may_name_constant(
+        &mut self,
+        argument: Path<'a>,
+        owner: Option<(Path<'a>, usize, Namespace)>,
+        position: usize,
+    ) -> bool
+        ensures { self.new ≡ self.old }
+    {
+        if self.scope.whole_path(argument, Namespace::Types).is_err() {
+            return true;
+        }
+        // A method selected by type checking has no known parameter list at this point.
+        let Some((path, segment, namespace)) = owner else { return false };
+        if path.qualifier().is_some() {
+            return false;
+        }
+        let Ok((target, index)) = self.scope.walk(path, path.segments().len(), namespace)
+        else {
+            return false;
+        };
+        if index != segment {
+            return false;
+        }
+        let Some(item) = self.items().find(target.id()) else { return false };
+        let offset = if matches!(item.kind(), ItemKind::Trait(_)) { 1 } else { 0 };
+        matches!(
+            item.generics().parameters().get(position.saturating_add(offset)),
+            Some(types::Parameter::Const(_))
+        )
     }
 
     /// The `Box` of `Box::from`: an item that has forms, and is written with nothing to pick one.

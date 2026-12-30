@@ -5,6 +5,7 @@
 
 //! Constants that are defined in terms of themselves.
 
+use crate::names::Namespace;
 use crate::{BodyScope, Definitions, Value};
 use base::{ItemId, SmallVec};
 use std::collections::HashMap;
@@ -20,8 +21,10 @@ use walk::Preorder;
 #[derive(Clone, Copy)]
 enum Part<'a> {
     Expr(Expr<'a>),
-    /// A path that is a value, or a generic argument that may be a constant, as in `S::<N>`.
+    /// A path in the value namespace.
     Path(Path<'a>),
+    /// A bare argument, its owning path and segment when known, and its parameter position.
+    Argument(Path<'a>, Option<(Path<'a>, usize, Namespace)>, usize),
     /// A type, which names no constant itself, though its arguments and array lengths may.
     Type(Type<'a>),
     /// A trait's path, which likewise names no constant, though its arguments may.
@@ -44,7 +47,18 @@ pub(crate) fn named_constants<'a>(
             Part::Path(path) => {
                 found.extend(constant_at(definitions, id, path));
                 let mut children = SmallVec::new();
-                push_path(path, &mut children);
+                push_path(path, Namespace::Values, &mut children);
+                walk.enter(children.as_slice());
+            }
+            Part::Argument(path, owner, position) => {
+                let mut types = Inference::new();
+                if let Some(mut scope) = BodyScope::new(definitions, id, &mut types)
+                    && scope.argument_may_name_constant(path, owner, position)
+                {
+                    found.extend(constant_at(definitions, id, path));
+                }
+                let mut children = SmallVec::new();
+                push_path(path, Namespace::Types, &mut children);
                 walk.enter(children.as_slice());
             }
             Part::Type(ty) => {
@@ -54,7 +68,7 @@ pub(crate) fn named_constants<'a>(
             }
             Part::Trait(path) => {
                 let mut children = SmallVec::new();
-                push_path(path, &mut children);
+                push_path(path, Namespace::Types, &mut children);
                 walk.enter(children.as_slice());
             }
         }
@@ -171,10 +185,10 @@ fn inside<'a>(expr: Expr<'a>) -> Inner<'a> {
         } => {
             inner.push(Part::Expr(receiver));
             push_all(arguments, &mut inner);
-            push_segment_arguments(method.arguments(), &mut inner);
+            push_segment_arguments(method.arguments(), None, &mut inner);
         }
         ExprKind::Struct { path, fields, base } => {
-            push_path(path, &mut inner);
+            push_path(path, Namespace::Types, &mut inner);
             for index in 0..fields.len() {
                 inner.push(Part::Expr(fields.element(index).value()));
             }
@@ -274,7 +288,7 @@ fn push_optional_type<'a>(ty: Option<Type<'a>>, inner: &mut Inner<'a>) {
 }
 
 /// What a path's own qualifier and generic arguments name. The path itself is the caller's to test.
-fn push_path<'a>(path: Path<'a>, inner: &mut Inner<'a>) {
+fn push_path<'a>(path: Path<'a>, namespace: Namespace, inner: &mut Inner<'a>) {
     if let Some(qualifier) = path.qualifier() {
         inner.push(Part::Type(qualifier.ty()));
         if let Some(as_trait) = qualifier.as_trait() {
@@ -284,14 +298,19 @@ fn push_path<'a>(path: Path<'a>, inner: &mut Inner<'a>) {
 
     let segments = path.segments();
     for index in 0..segments.len() {
-        push_segment_arguments(segments.element(index).arguments(), inner);
+        let owner = Some((path, index, namespace));
+        push_segment_arguments(segments.element(index).arguments(), owner, inner);
     }
 }
 
-fn push_segment_arguments<'a>(arguments: SegmentArguments<'a>, inner: &mut Inner<'a>) {
+fn push_segment_arguments<'a>(
+    arguments: SegmentArguments<'a>,
+    owner: Option<(Path<'a>, usize, Namespace)>,
+    inner: &mut Inner<'a>,
+) {
     match arguments {
         SegmentArguments::None => {}
-        SegmentArguments::Angle(written) => push_arguments(written, inner),
+        SegmentArguments::Angle(written) => push_arguments(written, owner, inner),
         SegmentArguments::Fn { inputs, output } => {
             push_types(inputs, inner);
             push_optional_type(output, inner);
@@ -301,24 +320,41 @@ fn push_segment_arguments<'a>(arguments: SegmentArguments<'a>, inner: &mut Inner
             inputs,
             output,
         } => {
-            push_arguments(levels, inner);
+            push_arguments(levels, owner, inner);
             push_types(inputs, inner);
             push_optional_type(output, inner);
         }
     }
 }
 
-fn push_arguments<'a>(arguments: List<'a, GenericArgument<'a>>, inner: &mut Inner<'a>) {
+fn push_arguments<'a>(
+    arguments: List<'a, GenericArgument<'a>>,
+    owner: Option<(Path<'a>, usize, Namespace)>,
+    inner: &mut Inner<'a>,
+) {
+    let mut position = 0usize;
     for index in 0..arguments.len() {
-        push_argument(arguments.element(index), inner);
+        let argument = arguments.element(index);
+        push_argument(argument, owner, position, inner);
+        if matches!(
+            argument,
+            GenericArgument::Type(_) | GenericArgument::Const(_) | GenericArgument::Literal(_)
+        ) {
+            position = position.saturating_add(1);
+        }
     }
 }
 
-/// A lone path may be a constant, as in `S::<N>`, so it is tested as one.
-fn push_argument<'a>(argument: GenericArgument<'a>, inner: &mut Inner<'a>) {
+/// Keep the owning segment until we can distinguish type arguments from const arguments.
+fn push_argument<'a>(
+    argument: GenericArgument<'a>,
+    owner: Option<(Path<'a>, usize, Namespace)>,
+    position: usize,
+    inner: &mut Inner<'a>,
+) {
     match argument {
         GenericArgument::Type(ty) => match ty.kind() {
-            TypeKind::Path(path) => inner.push(Part::Path(path)),
+            TypeKind::Path(path) => inner.push(Part::Argument(path, owner, position)),
             _ => inner.push(Part::Type(ty)),
         },
         GenericArgument::Literal(expr) | GenericArgument::Const(expr) => {
@@ -339,13 +375,17 @@ fn push_argument<'a>(argument: GenericArgument<'a>, inner: &mut Inner<'a>) {
 
 fn push_type<'a>(ty: Type<'a>, inner: &mut Inner<'a>) {
     match ty.kind() {
-        TypeKind::Path(path) => push_path(path, inner),
+        TypeKind::Path(path) => push_path(path, Namespace::Types, inner),
         TypeKind::Reference { target, .. }
         | TypeKind::Pointer { target, .. }
         | TypeKind::Slice(target) => inner.push(Part::Type(target)),
         TypeKind::Array { element, length } => {
             inner.push(Part::Type(element));
-            push_argument(length, inner);
+            if let GenericArgument::Type(ty) = length && let TypeKind::Path(path) = ty.kind() {
+                inner.push(Part::Path(path));
+            } else {
+                push_argument(length, None, 0, inner);
+            }
         }
         TypeKind::Tuple(parts) => push_types(parts, inner),
         TypeKind::Fn {
@@ -354,7 +394,7 @@ fn push_type<'a>(ty: Type<'a>, inner: &mut Inner<'a>) {
             output,
             ..
         } => {
-            push_arguments(levels, inner);
+            push_arguments(levels, None, inner);
             push_types(inputs, inner);
             push_optional_type(output, inner);
         }
