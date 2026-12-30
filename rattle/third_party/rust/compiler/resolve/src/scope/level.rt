@@ -1,3 +1,7 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 // Modified by Anthropic, 2026-12-14
 
 //! Universe levels: those in scope, and those that a path writes.
@@ -370,7 +374,7 @@ impl<'a> Scope<'a> {
 
     /// How many of a segment's first arguments, after the lifetimes, are meant as levels. A path
     /// writes all of the item's own or none.
-    pub(super) fn level_argument_count(&self, item: &Item, segment: Segment<'a>) -> usize {
+    pub(crate) fn level_argument_count(&self, item: &Item, segment: Segment<'a>) -> usize {
         let count = item.generics().written_level_count();
         if count == 0 {
             return 0;

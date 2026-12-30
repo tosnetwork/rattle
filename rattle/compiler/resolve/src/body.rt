@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The names in a body, apart from its variables.
 
@@ -465,6 +467,45 @@ impl<'a> BodyScope<'a> {
         let value = self.value(types, goals, path, Namespace::Values);
         self.finish(goals);
         value
+    }
+
+    /// Classify a bare name or braced argument during the constant cycle walk. A type and a constant can
+    /// share a spelling. Use the declared parameter when the segment resolves here.
+    pub(crate) fn argument_may_name_constant(
+        &mut self,
+        argument: Option<Path<'a>>,
+        owner: Option<(Path<'a>, usize, Namespace)>,
+        position: usize,
+    ) -> bool
+        ensures { self.new ≡ self.old }
+    {
+        // Only fall back to the argument's spelling if we cannot look up the owner.
+        let unambiguous = match argument {
+            None => true,
+            Some(path) => self.scope.whole_path(path, Namespace::Types).is_err()
+                && !(path.segments().len() == 1
+                    && crate::scope::primitive(path.segments().element(0).name().as_str()).is_some()),
+        };
+        // A method selected by type checking has no known parameter list at this point.
+        let Some((path, segment, namespace)) = owner else { return unambiguous };
+        if path.qualifier().is_some() {
+            return unambiguous;
+        }
+        let Ok((target, index)) = self.scope.walk(path, path.segments().len(), namespace)
+        else {
+            return unambiguous;
+        };
+        if index != segment {
+            return unambiguous;
+        }
+        let Some(item) = self.items().find(target.id()) else { return unambiguous };
+        let levels = self.scope.level_argument_count(item, path.segments().element(index));
+        let Some(position) = position.checked_sub(levels) else { return false };
+        let offset = if matches!(item.kind(), ItemKind::Trait(_)) { 1 } else { 0 };
+        matches!(
+            item.generics().parameters().get(position.saturating_add(offset)),
+            Some(types::Parameter::Const(_))
+        )
     }
 
     /// The `Box` of `Box::from`: an item that has forms, and is written with nothing to pick one.
