@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Types whose generic arguments are all known.
 
@@ -319,6 +321,17 @@ impl<'a> Types<'a> {
         match outcome {
             Ok(measured) => Ok(measured.layout()),
             Err(error) => Err(error),
+        }
+    }
+
+    /// Batch the housekeeping of successful built-in scalar layouts, which have no table entry.
+    #[inline]
+    pub fn note_scalar_layouts(&mut self, requests: u64)
+        ensures { self.new ≡ self.old }
+    {
+        if requests != 0 {
+            self.table.budget = Budget::new();
+            self.table.held.restart_by(requests);
         }
     }
 

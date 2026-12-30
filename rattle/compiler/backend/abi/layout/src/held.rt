@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! How many types one holds, as a new table would count them. So whether a type holds too many doesn't
 //! depend on what was laid out before it.
@@ -41,6 +43,15 @@ impl Held {
     pub(crate) fn restart(&mut self) {
         self.request = self.request.wrapping_add(1);
         self.counted = 0;
+    }
+
+    /// The exact state after this many requests which do not count any type.
+    #[inline]
+    pub(crate) fn restart_by(&mut self, requests: u64) {
+        if requests != 0 {
+            self.request = self.request.wrapping_add(requests);
+            self.counted = 0;
+        }
     }
 
     /// At least the count of the new entry's type, itself included. If it is `most` or more, the type
