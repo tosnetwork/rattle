@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! An item in a body can't use the variables around it. Such a name is usually just unknown there. This
 //! finds the few that hide a function, which the item can't reach by that name either.
@@ -178,6 +180,7 @@ impl Text<'_, '_> {
             .written()
             .as_str()
             .get(offset as usize..offset as usize + span.len() as usize)?;
+        let name = syntax::unraw(name);
         let block = match self.blocks.at(position.checked_sub(self.blocks_start)?) {
             Some(path) => path.id(),
             None => self.place.id.child(PARAMETER_MODULE),

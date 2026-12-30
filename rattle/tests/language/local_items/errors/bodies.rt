@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
-
 macro_rules! declare {
     () => { const B: u8 = 1; };
 }
@@ -60,3 +60,18 @@ fn hidden_by_a_pattern(given: Option<u8>) {
         }
     }
 }
+
+fn hidden_by_a_raw_binding() {
+    let r#count = 0u8;
+    fn inner() -> u8 {
+        count()
+    }
+}
+
+fn hidden_by_a_plain_binding(count: u8) {
+    fn inner() -> u8 {
+        r#count()
+    }
+}
+
+// Modified by TOS Network in 2026.

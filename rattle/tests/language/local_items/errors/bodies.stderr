@@ -34,4 +34,16 @@ error: an item in a body can't use the variables around it
 50 |             count
    |             ^^^^^
 
-found 6 errors
+error: an item in a body can't use the variables around it
+  --> bodies.rt:67:9
+   |
+67 |         count()
+   |         ^^^^^
+
+error: an item in a body can't use the variables around it
+  --> bodies.rt:73:9
+   |
+73 |         r#count()
+   |         ^^^^^^^
+
+found 8 errors
