@@ -1,12 +1,14 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # fresh.sh ANTT WORK DIR… : what a check leaves in the cache does not turn on what was kept from group to group. ANTT is built with
 # tools/cfg/second-reading.toml. Each DIR is checked twice, the second time under the flip `fresh`; the files must be equal byte for byte.
 # shellcheck disable=SC2086 # FLAGS and the list of files are words
 set -u
-[[ $# -ge 3 ]] || { sed -n 2,3p "$0"; exit 2; }
+[[ $# -ge 3 ]] || { sed -n '/^# fresh/,/^# shellcheck/{/^# shellcheck/!p;}' "$0"; exit 2; }
 A=$(realpath "$1"); mkdir -p "$2"; W=$(realpath "$2"); shift 2; bad=0
 # (a program with flips stops at a name that it does not know)
 (cd "$1" && ANTT_FLIP=none-such "$A" check --no-cache . 2>&1) | grep -q "no flip is called" || { echo "$A has no flips"; exit 2; }

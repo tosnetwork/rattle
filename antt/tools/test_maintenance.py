@@ -3,6 +3,7 @@
 
 """Exercise maintenance scripts only on disposable trees."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -32,6 +33,65 @@ class MaintenanceTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_script_usage(self):
+        for path in (
+            "bench/cross/real.sh",
+            "bench/cross/run.sh",
+            "bench/cross/run_negpath.sh",
+            "tools/second-reading/fresh.sh",
+        ):
+            for args in [(), ("one", "two")]:
+                with self.subTest(path=path, args=args):
+                    result = run(self.root, "bash", ANTT / path, *args)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(Path(path).name + " ", result.stdout)
+                    self.assertNotIn("Copyright", result.stdout)
+                    self.assertNotIn("SPDX", result.stdout)
+
+    def test_parallel_arguments(self):
+        runner = partial(
+            run,
+            self.root,
+            sys.executable,
+            "-B",
+            ANTT / "tools/par-tests/par_tests.py",
+            "run",
+        )
+        invalid = ["0", "-1", "+1", "²", "２", "", "1.5"]
+        if 0 < getattr(sys, "get_int_max_str_digits", lambda: 0)() < 5000:
+            invalid.append("9" * 5000)
+        for args in [
+            (),
+            ("-list",),
+            ("--help",),
+            ("list", "--pool"),
+            ("list", "--ignored"),
+            ("list", "--without"),
+            ("list", "--pool", "1", "--pool", "2"),
+            *(("list", "--pool", n) for n in invalid),
+        ]:
+            with self.subTest(args=str(args)[:60]):
+                result = runner(*args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("usage: par_tests.py run LIST", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        program = {
+            "name": "stub",
+            "shown": "stub",
+            "program": sys.executable,
+            "arguments": ["-c", "print('stub ran')"],
+            "folder": str(self.root),
+        }
+        (self.root / "list").write_text(json.dumps([program]))
+        for digits in ("1", "02"):
+            with self.subTest(digits=digits):
+                result = runner("list", "--pool", digits)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("stub ran", result.stdout)
+                self.assertIn(
+                    f"1 test programs, {int(digits)} at a time", result.stdout
+                )
 
     def test_carry_flags(self):
         for kind, inputs, lib, names in [
