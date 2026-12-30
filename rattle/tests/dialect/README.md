@@ -1,5 +1,10 @@
 # The Rust dialect
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 In a module that has `#![dialect(Rust)]`, integer overflow, division by zero, a shift that is out of range and a bad index all panic, and a panic aborts. A cast between integers truncates, and one from a float to an integer saturates. A float may be a NaN, and types are dropped with no `derive`. The module's submodules are in the dialect too, unless one says `#![dialect(Rattle)]`.
 
 It is sugar for ordinary Rattle. The borrow checker, MIR, the logic and the backends never see it, so its programs get ordinary verdicts. Like the rest of the front end, the desugaring is trusted. It is proved safe, but it has no spec, and only tests check what it does.
@@ -150,6 +155,16 @@ Macros don't record their edition, so what one writes follows its caller's. But 
 - **A call to a function with a `requires`,** unless that asks only for a closure's precondition, as `spawn`'s does.
 - **An override of an iterator's `count`, `last`, `nth` or `nth_back`,** which owes its trait's `ensures`. The lemmas `counts_anyhow`, `lasts_anyhow` and `skips_anyhow` in `core` answer that, but the first needs some value of `Item`. Otherwise leave the override out.
 - **A claim that a function ends or never panics.** A proof learns when an integer operator panics, and what it returns.
+
+### Calling a library with a precondition
+
+In the [external example](../outside/caller/src/main.rt), [`bounded::next`](../outside/bounded/src/lib.rt) requires `n < 255`. The caller checks that condition first. The default tactic can then prove the call from the guard. The example imports it in [`caller/proofs/Lib.antt`](../outside/caller/proofs/Lib.antt).
+
+```antt
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+```
+
+From `tests/outside`, run `bazel build //caller` and then `bazel-bin/caller/caller`. The example checks both 254 and 255. Replace the body of `advance` with just `bounded::next(n)` and build again. The build stops at `next-requires`, since `n` could be 255. Restore the guard to make the example pass.
 
 ## Why operations are rewritten after type checking
 
