@@ -1,5 +1,8 @@
 # Rattle
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
 <!-- Modified by TOS Network in 2026. -->
 
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).

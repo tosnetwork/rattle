@@ -1,6 +1,6 @@
 #!/bin/bash
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
-# Modified by TOS Network in 2026.
 
 # Run from the Rattle workspace root. Check declared outputs without building the compiler.
 set -euo pipefail
