@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 use crate::show::first_expr;
 use syntax::{ExprKind, Literal, LiteralError, escapes};
@@ -25,6 +27,7 @@ fn check(source: &str, expected: &str) {
     let ExprKind::Literal(token) = first_expr(&body).kind() else {
         panic!("it isn't a literal")
     };
+    assert_eq!(crate::show::text_at(&text, token.span()), source);
     assert_eq!(show(token.value()), expected);
 }
 
@@ -98,4 +101,27 @@ fn underscores_can_follow_a_code_points_digits() {
     assert_eq!(escapes::character(br"\u{1_F6_00__}"), Some('\u{1f600}'));
     assert_eq!(escapes::character(br"\u{_1}"), None);
     assert_eq!(escapes::character(br"\u{000_0001}"), None);
+}
+
+#[test]
+fn tabs_and_line_breaks_must_be_escaped() {
+    for raw in ["'\t'", "'\n'", "'\r'"] {
+        check(raw, &raw[1..raw.len() - 1]);
+        assert_eq!(escapes::character(raw[1..raw.len() - 1].as_bytes()), None, "{raw:?}");
+    }
+    assert_eq!(escapes::character(br"\t"), Some('\t'));
+    assert_eq!(escapes::character(br"\n"), Some('\n'));
+    check("b'\t'", "InvalidByte");
+    check("b'\n'", "InvalidByte");
+    // CRLF occupies two code points, so the scanner rejects the opening quote.
+    for source in ["{ '\r\n' }", "{ b'\r\n' }"] {
+        let Err((span, error)) = syntax::parse_body(source) else { panic!("{source:?} parses") };
+        assert_eq!(error, syntax::Error::UnknownCharacter);
+        assert_eq!(crate::show::text_at(source, span), if source.starts_with("{ b") { "b'" } else { "'" });
+    }
+    check("b'\r'", "InvalidByte");
+    check(r"b'\r'", "13");
+    assert_eq!(escapes::character(br"\r"), Some('\r'));
+    check(r"b'\t'", "9");
+    check(r"b'\n'", "10");
 }
