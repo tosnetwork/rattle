@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What a crate's contracts or theorem were made from, so that a later step can tell when they are out of date.
 //!
@@ -268,13 +270,25 @@ fn has(all: &Checksums, name: &Name, sum: u64) -> bool {
 /// The checksum of the options that change what a crate's source means, in whichever order they come.
 #[never_panics]
 fn options_of(arguments: &Arguments<'_>, krate: &str) -> u64 {
-    let (mut features, mut variables) = (
+    let (mut features, variables) = (
         arguments.features_of(krate),
         arguments.variables_of(krate),
     );
     features.sort();
     features.dedup();
-    variables.sort_by(|a, b| a.0.cmp(&b.0));
+
+    // The last value for a name is the one that counts, as `Configuration::variable`
+    // says. Keep only it, so the checksum doesn't depend on the order or the number
+    // of the `--env` words that were given.
+    let mut effective: Vec<(String, String)> = Vec::new();
+    for (name, value) in variables {
+        if let Some(slot) = effective.iter_mut().find(|it| it.0 == name) {
+            slot.1 = value;
+        } else {
+            effective.push((name, value));
+        }
+    }
+    effective.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut words = format!("{}", arguments.has_debug_assertions(krate));
     for name in &features {
@@ -283,7 +297,7 @@ fn options_of(arguments: &Arguments<'_>, krate: &str) -> u64 {
     if let Some(year) = arguments.edition_of(krate) {
         words.push_str(&format!("\0--edition {year}"));
     }
-    for (name, value) in &variables {
+    for (name, value) in &effective {
         words.push_str(&format!("\0--env {name}={value}"));
     }
     checksum(words.as_bytes())
