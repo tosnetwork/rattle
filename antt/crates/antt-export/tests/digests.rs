@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The second writing of the encoding is held to the digests of the first, `antt_text::digest`: over every item
 //! of every accept fixture's session, the prelude's among them; and, for the definitions of every
@@ -25,12 +27,8 @@ fn every_message_hashes_to_the_kernels_digest() {
     let (mut defs, mut datas, mut records, mut paths) = (0, 0, 0, 0);
     for (file, g) in common::sessions() {
         for l in lister::list(&g) {
-            for (k, (digest, m)) in l
-                .digests
-                .iter()
-                .zip(file::messages::<Vec<u8>>(&g, l.item))
-                .enumerate()
-            {
+            let messages = file::messages::<Vec<u8>>(&g, l.item).expect("every body is there");
+            for (k, (digest, m)) in l.digests.iter().zip(messages).enumerate() {
                 assert_eq!(sha256(&m), *digest, "{file}: {}, message {k}", l.name);
             }
             match l.item {

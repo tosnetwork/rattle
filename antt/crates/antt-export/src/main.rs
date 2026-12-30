@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `antt-export [--step-limit N] [--part] -o OUT (FILE.core.antt… | [--natives] SRC)`: check the core files, in
 //! the order given, or the library whose source root is the directory SRC, in one session made from sources
@@ -438,6 +440,61 @@ fn main() -> ExitCode {
     }
 }
 
+/// Prepare all bytes before opening the output or its temporary file.
+fn export_bytes(
+    g: &Globals,
+    header: &antt_export::file::Header<'_>,
+    part: bool,
+    said: &dyn Fn(ItemRef) -> Vec<u8>,
+    out: &str,
+) -> Result<Vec<u8>, String> {
+    let missing = |name: std::sync::Arc<str>| {
+        format!("{out} is not written: the definition {name} has no body to export")
+    };
+    if !part {
+        return antt_export::file::write_under::<Decides>(g, header).map_err(missing);
+    }
+    // The command selects every item. Sources admit no holes, only declared axioms.
+    let all = Vec::from_iter(g.item_refs());
+    let selected = Part::of(g, &all, &|_| true).map_err(missing)?;
+    let mut bytes = Vec::new();
+    selected
+        .write(header, said, &mut bytes)
+        .expect("memory takes it");
+    Ok(bytes)
+}
+
+#[test]
+fn both_formats_identify_the_missing_definition_before_writing() {
+    use antt_elab::session::kernel::core_session;
+    use antt_terms::StackBudget;
+    let mut session = core_session(StackBudget::UNLIMITED);
+    session.load("axiom any : Type 0\n").expect("admitted");
+    let mut g = session.into_globals();
+    let any = g.lookup("any").expect("declared");
+    let ty = g.def(any).expect("held").ty;
+    let def = g.prepare_withheld_definition("omitted", &[], ty, &[]);
+    let item = antt_terms::globals::PreparedItem::Def(def);
+    let checking = g.begin_checking(&[&item]);
+    let grant = antt_terms::trust::TrustedAdmission::granted_by_the_user();
+    checking
+        .worker(StackBudget::UNLIMITED)
+        .admit_trusted(grant, item)
+        .expect("in scope");
+    g.finish_checking(checking);
+    let header = antt_export::file::Header {
+        build: "test",
+        made_by: "test",
+    };
+    for part in [false, true] {
+        let error = export_bytes(&g, &header, part, &|_| Vec::new(), "out").unwrap_err();
+        assert_eq!(
+            error,
+            "out is not written: the definition omitted has no body to export"
+        );
+    }
+}
+
 /// The command proper ([`main`] wraps it).
 fn run() -> ExitCode {
     let words: Option<Vec<String>> = (std::env::args_os().skip(1))
@@ -494,21 +551,14 @@ fn run() -> ExitCode {
             build: &build[..own.unwrap_or(build.len())],
             made_by: &made_by,
         };
-        let bytes = match part {
-            true => {
-                let said = |it| {
-                    table
-                        .as_ref()
-                        .map_or(Vec::new(), |t| signature_marks(&g, t, it))
-                };
-                let (all, mut bytes) = (Vec::from_iter(g.item_refs()), Vec::new());
-                // (neither kind of session lets in a hole, so what has no body is an axiom)
-                (Part::of(&g, &all, &|_| true).expect("made from sources, it has each body"))
-                    .write(&header, &said, &mut bytes)
-                    .expect("memory takes it");
-                bytes
-            }
-            false => antt_export::file::write_under::<Decides>(&g, &header),
+        let said = |it| {
+            table
+                .as_ref()
+                .map_or(Vec::new(), |t| signature_marks(&g, t, it))
+        };
+        let bytes = match export_bytes(&g, &header, part, &said, &out) {
+            Ok(bytes) => bytes,
+            Err(why) => return fail(1, why),
         };
         // whole or not at all: written to OUT.partial, which is then moved onto OUT. (What bears
         // either name is this command's own, or nothing: [`in_the_way`]. An older OUT.partial is
