@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # After each edit, checks that an incremental build prints what a fresh one does, and that their
 # programs exit alike. It runs those programs, so it needs a sandbox. Its last argument may be `--baseline`.
@@ -209,4 +211,10 @@ expect 47
 touch inner.rt
 expect none
 rm inner.rt
+expect 47
+
+# A built crate loses its interface and gets it back, with no source edit.
+mv low.rti low.saved
+expect none
+mv low.saved low.rti
 expect 47

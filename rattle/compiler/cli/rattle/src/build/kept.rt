@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What an incremental build leaves of a crate for the next one.
 
@@ -140,10 +142,13 @@ impl Kept {
         }
     }
 
-    /// How many files and folders a look covers. A built crate's files count as one.
+    /// How many files and folders a look covers. A built crate's files go in one task.
     #[never_panics]
-    pub fn watched(&self) -> usize {
-        self.sources.count().max(1)
+    pub fn watched(&self, check_built: bool) -> usize {
+        match &self.origin {
+            Origin::Source(_) => self.sources.count(),
+            Origin::Built(_) => usize::from(check_built),
+        }
     }
 
     #[never_panics]
