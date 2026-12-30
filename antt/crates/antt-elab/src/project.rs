@@ -263,7 +263,9 @@ pub fn module_text(path: &Path) -> std::io::Result<String> {
 /// with the plug-ins. A thread that cannot be started reads nothing as AnTT.
 fn reads_as_antt(text: &str) -> bool {
     let text = text.to_string();
-    antt_terms::try_with_large_stack(move |stack| match crate::parse_file(&text, stack) {
+    // An empty registry signals missing guest syntax at its opener. Blind delimiter counting
+    // can stop inside a guest string and misread the rest of a valid module.
+    antt_terms::try_with_large_stack(move |stack| match crate::parse_file_with(&text, stack, &crate::plugin::Plugins::default()) {
         Ok(_) => true,
         Err(e) => matches!(
             e.message.matter(),

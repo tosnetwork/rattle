@@ -1603,3 +1603,17 @@ fn linked_module_excerpts() {
         std::fs::remove_file(&file).unwrap();
     }
 }
+
+/// Only the Words plug-in knows that a closer inside a string is part of the string.
+#[cfg(unix)]
+#[test]
+fn linked_syntax_defers_to_the_plugin() {
+    let project = Project::new("linked-syntax", ONE_LIBRARY);
+    let source = "from Words.Nat use ℕ\nfrom Words.Say use syntax ⟪◌⟫\n\na = ⟪ \"⟫\" ⟫\n";
+    let target = project.0.join("guest.txt");
+    let file = project.0.join("src/A.antt");
+    std::fs::write(&target, source).unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &file).unwrap();
+    assert_eq!(antt_elab::project::module_text(&file).unwrap(), source);
+}
