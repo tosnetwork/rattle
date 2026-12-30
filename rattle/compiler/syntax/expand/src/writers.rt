@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Guessing, from tokens alone, which calls write an item, and which ask where they are.
 //!
@@ -11,6 +13,13 @@ use base::Name;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use syntax::{Input, Origin, TokenBuf, TokenKind, Words};
+
+/// Words reads the part after the hash separately, even when it is a keyword.
+/// Use that same key for the early expansion index. Actual resolution keeps
+/// keyword prefixes and token comparisons still use the original spelling.
+fn key(name: &str) -> &str {
+    name.strip_prefix("r#").unwrap_or(name)
+}
 
 /// The names of the macros that may write an item.
 #[derive(Clone, Drop)]
@@ -44,6 +53,7 @@ impl Writers {
             writers.add_user(used, user);
         }
         'macros: for &(name, rules) in macros {
+            let name = key(name);
             if rules.writes {
                 writers.insert(name);
             } else {
@@ -96,6 +106,7 @@ impl Writers {
     }
 
     pub fn add(&mut self, name: &str, rules: &SavedMacro) {
+        let name = key(name);
         if rules.writes || has_any(&self.names, rules.names.as_str()) {
             return self.insert(name);
         }
@@ -126,7 +137,7 @@ impl Writers {
         {
             for index in definitions_in(tokens) {
                 let rules = tokens.at(tokens.at(index).after);
-                self.add_rules(tokens.spelling(index), tokens, rules.index, rules.after);
+                self.add_rules(key(tokens.spelling(index)), tokens, rules.index, rules.after);
             }
         }
     }
@@ -199,7 +210,7 @@ impl Writers {
     }
 
     fn may_write_or_ask(&self, name: &str) -> bool {
-        self.names.contains(name) || self.askers.contains(name)
+        self.names.contains(key(name)) || self.askers.contains(key(name))
     }
 
     /// Adds each other name that a `use` item may give a macro.
@@ -220,6 +231,7 @@ impl Writers {
 
     /// `user` may write an item if `used` may.
     pub fn add_user(&mut self, used: &str, user: &str) {
+        let (used, user) = (key(used), key(user));
         if self.names.contains(used) {
             return self.insert(user);
         }
@@ -238,7 +250,7 @@ impl Writers {
     fn is_called_in(&self, tokens: &Tokens) -> bool {
         for index in 0..tokens.len() {
             if starts_item(tokens, index)
-                || (is_call_at(tokens, index) && self.names.contains(tokens.spelling(index)))
+                || (is_call_at(tokens, index) && self.names.contains(key(tokens.spelling(index))))
             {
                 return true;
             }
@@ -248,7 +260,7 @@ impl Writers {
 
     fn is_among(&self, tokens: &Tokens, start: usize, end: usize) -> bool {
         for index in start..end {
-            if starts_item(tokens, index) || self.names.contains(tokens.spelling(index)) {
+            if starts_item(tokens, index) || self.names.contains(key(tokens.spelling(index))) {
                 return true;
             }
         }
@@ -257,7 +269,7 @@ impl Writers {
 
     fn asks_among(&self, tokens: &Tokens, start: usize, end: usize) -> bool {
         for index in start..end {
-            let word = tokens.spelling(index);
+            let word = key(tokens.spelling(index));
             if (is_asking_word(word) && is_call_at(tokens, index)) || self.askers.contains(word) {
                 return true;
             }
@@ -274,7 +286,7 @@ impl Writers {
         }
         for index in start..end {
             if is_name(tokens, index) {
-                self.wait_for(tokens.spelling(index), name);
+                self.wait_for(key(tokens.spelling(index)), name);
             }
         }
     }
@@ -345,9 +357,9 @@ pub(crate) fn summary(tokens: &Tokens) -> (bool, bool, String) {
     let (mut writes, mut asks, mut names) = (false, false, Vec::new());
     for index in 0..tokens.len() {
         writes = writes || starts_item(tokens, index);
-        asks = asks || (is_asking_word(tokens.spelling(index)) && is_call_at(tokens, index));
+        asks = asks || (is_asking_word(key(tokens.spelling(index))) && is_call_at(tokens, index));
         if is_name(tokens, index) {
-            names.push(tokens.spelling(index));
+            names.push(key(tokens.spelling(index)));
         }
     }
     names.sort_unstable();
@@ -471,7 +483,7 @@ pub(crate) fn add_defined(written: Input<'_>, names: &mut HashSet<String>) {
         && let Ok(tokens) = &Tokens::of(written)
     {
         for index in definitions_in(tokens) {
-            names.insert(String::from(tokens.spelling(index)));
+            names.insert(String::from(syntax::unraw(tokens.spelling(index))));
         }
     }
 }
@@ -487,7 +499,7 @@ pub(crate) fn declared_files(items: Input<'_>) -> Vec<(String, bool)> {
         for (_, token) in list {
             let word = token.spelling();
             if latest.0 == "mod" && word == ";" {
-                files.push((String::from(latest.1), is_marked));
+                files.push((String::from(syntax::unraw(latest.1)), is_marked));
             }
             is_marked = word == "macro_use" || (is_marked && word != ";");
             latest = (latest.1, word);

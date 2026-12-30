@@ -150,7 +150,7 @@ fn is_name_somewhere(kind: TokenKind) -> bool
 }
 
 /// A name's one spelling: `r#a` is `a`, and `r#type` keeps its prefix.
-pub(crate) fn unraw(text: &str) -> &str
+pub fn unraw(text: &str) -> &str
     ensures { result.now ≡ unraw text.now }
 {
     let bytes = text.as_bytes();

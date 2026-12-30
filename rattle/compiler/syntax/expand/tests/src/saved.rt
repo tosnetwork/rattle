@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 use base::ItemId;
 use expansion::{Macro, SavedMacro, Writers};
@@ -44,4 +46,23 @@ fn a_shared_macro_asks_through_a_later_one() {
     assert!(!writers.may_ask(Input::source("{ via!() }")));
     writers.add("here", &saved("{ () => { line!() }; }"));
     assert!(writers.may_ask(Input::source("{ via!() }")));
+}
+
+#[test]
+fn raw_and_plain_names_share_early_expansion() {
+    let mut writers = Writers::new();
+    writers.add_all(Input::source("macro_rules! outer { () => { r#make!(); }; }"));
+    writers.add_all(Input::source("macro_rules! r#make { () => { struct S; }; }"));
+    writers.add_renames(Input::source("use r#make as r#alias;"));
+    for call in ["make!()", "r#make!()", "outer!()", "alias!()", "r#alias!()"] {
+        assert!(writers.may_be_in(Input::source(call)), "{call}");
+        assert!(writers.may_write(Input::source(call)), "{call}");
+    }
+    assert!(!writers.may_write(Input::source("r#other!()")));
+    let via = saved("{ () => { r#make!() }; }");
+    let mut shared = Writers::to_share(&[("via", &via)], &[]);
+    shared.add("make", &saved("{ () => { struct S; }; }"));
+    assert!(shared.may_write(Input::source("via!()")));
+    shared.add("r#here", &saved("{ () => { r#line!() }; }"));
+    assert!(shared.may_ask(Input::source("here!()")));
 }
