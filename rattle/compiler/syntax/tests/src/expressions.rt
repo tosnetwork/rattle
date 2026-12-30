@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 use crate::show::{Parts, first_expr, show};
 use base::Span;
@@ -247,4 +249,10 @@ fn blocks() {
     check("async || { a }", "AsyncClosure [|| { a }]");
     check("do { a } finally { b }", "DoFinally [{ a }] [{ b }]");
     check("break 'a b", "Break [b]");
+}
+
+#[test]
+fn comparisons_and_shift_assignments_keep_their_operands() {
+    check("n <= limit", "Binary [n] [limit]");
+    check("n <<= bits", "Assign [n] [bits]");
 }

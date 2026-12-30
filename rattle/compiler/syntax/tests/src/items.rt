@@ -480,3 +480,15 @@ fn many_clauses_fit_on_a_line() {
     let text = format!("fn f() {};", "requires { a } ".repeat(400_000));
     assert!(syntax::parse_file(&text).errors().is_empty());
 }
+
+#[test]
+fn impl_self_types_starting_with_a_qualifier() {
+    for generics in ["", "<T>", "<T: Copy>", "<'a, T>", "<const N: usize>"] {
+        for ty in ["<() as X>::V", "<Unit as X>::V", "<<Unit as X>::V as Y>::W"] {
+            check(
+                &format!("impl{generics} {ty} {{ fn f() {{}} }}"),
+                &format!("Impl [{ty}] [fn f() {{}}];"),
+            );
+        }
+    }
+}
