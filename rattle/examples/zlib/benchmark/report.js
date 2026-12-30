@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 // Turns results/timings.csv into results/report.md and plots.
 import { ok } from "assert";
@@ -17,7 +19,7 @@ const SETS = {
 };
 const CONTENTS = ["binary", "genomics", "json", "misc", "png", "text", "web"];
 // Files that come from one download.
-const SIBLINGS = [/altai|canopee/, /foundation|source-map/, /handlebars/, /nanopore|reads.sam/, /pages|urls/];
+const SIBLINGS = [/^[^/]+\/canterbury\//, /altai|canopee/, /foundation|source-map/, /handlebars/, /nanopore|reads.sam/, /pages|urls/];
 const processor = fs.readFileSync("results/machine.txt", "utf8").match(/Model name: *(.*)/)[1];
 
 const sum = list => list.reduce((a, b) => a + b, 0);
@@ -34,6 +36,7 @@ function median(list) {
 const timings = {};
 for (const line of fs.readFileSync("results/timings.csv", "utf8").trimEnd().split("\n").slice(1)) {
   const [repeat, , kind, format, action, codec, build, setting, file, size, coded, times] = line.split(",");
+  ok(Number.isSafeInteger(+repeat) && +repeat > 0 && +repeat <= 0xffffffff, `invalid repeat ${repeat}`);
   const [row, input] = action == "compress" ? [`${codec} ${setting}`, file] : [codec, `${setting} ${file}`];
   const rows = (timings[`${file.split("/")[1]} ${kind} ${format}`] ??= {});
   const inputs = ((rows[row] ??= {})[build] ??= {});
@@ -49,6 +52,14 @@ function summarize(inputs) {
   const list = Object.values(inputs);
   for (const input of list) {
     input.speeds = input.times.map(times => input.size / 2 ** 20 / (median(times) / 1e9));
+  }
+  // The range is over repeats, so every input must have the same repeats: a missing one
+  // (a partial run, a lost batch) otherwise prints NaN, or drops a repeat in silence.
+  for (const input of list) {
+    ok(
+      input.speeds.length == list[0].speeds.length && [...input.speeds].every(Number.isFinite),
+      `${input.file} has missing or invalid repeats`,
+    );
     input.speed = median(input.speeds);
   }
   const repeats = list[0].speeds.map((_, repeat) => geometricMean(list.map(it => it.speeds[repeat])));
@@ -94,6 +105,7 @@ function lead(ours, other) {
   }
   const logs = Object.values(sources).map(leads => Math.log(geometricMean(leads)));
   const mean = sum(logs) / logs.length;
+  if (logs.length == 1) return Math.exp(mean).toFixed(2);
   const error = Math.sqrt(sum(logs.map(it => (it - mean) ** 2)) / (logs.length - 1) / logs.length);
   const [middle, low, high] = [mean, mean - 2 * error, mean + 2 * error].map(it => Math.exp(it).toFixed(2));
   return `${middle} (${low}–${high})`;
@@ -112,8 +124,8 @@ let report = `# Results on ${processor}
 Speeds are in MiB/s of uncompressed data. Each is the geometric mean over inputs of the median over repeats, and the
 range is that of single repeats. "Total" adds up all bytes and all time instead. Where a codec has more builds, a row
 has the fastest. "Beaten" counts the inputs on which another codec is faster, with an output at most 1% longer. A lead
-is our speed over another's at the same level, whatever the sizes, within two standard errors. It counts
-the files of one download as one.
+is our speed over another's at the same level, whatever the sizes. It counts the files of one download as one
+and shows a range of two standard errors when there is more than one download.
 `;
 const line = cells => (report += `| ${cells.join(" | ")} |\n`);
 const heading = cells => (report += `\n| ${cells.join(" | ")} |\n${"|---".repeat(cells.length)}|\n`);
@@ -121,7 +133,44 @@ const heading = cells => (report += `\n| ${cells.join(" | ")} |\n${"|---".repeat
 for (const set in SETS) {
   for (const [kind, format] of EXPERIMENTS) {
     const rows = timings[`${set} ${kind} ${format}`];
-    if (!rows) continue;
+    const compression = `results/compress-${kind}-${format}-${set}.svg`;
+    const decompression = `results/decompress-${kind}-${format}-${set}.svg`;
+    // run.sh reuses the results directory. Retire charts from an earlier run of this group.
+    const discardCharts = () => {
+      fs.rmSync(compression, { force: true });
+      fs.rmSync(decompression, { force: true });
+    };
+    if (!rows) {
+      discardCharts();
+      continue;
+    }
+
+    // Compare the same inputs and repeats. Exclude the whole group if a build is incomplete.
+    const builds = Object.values(rows).flatMap(row => Object.values(row));
+    const inputs = builds.flatMap(build => Object.values(build));
+    const repeats = inputs.reduce((n, input) => Math.max(n, input.times.length), 0);
+    const files = new Set(inputs.map(it => it.file));
+    const incomplete = inputs.find(input =>
+      input.times.length !== repeats || Object.keys(input.times).length !== repeats || input.times.some(times =>
+        !times?.length || !times.every(time => Number.isFinite(time) && time > 0)));
+    const missing = Object.entries(CODECS).some(([codec, { first, last }]) => {
+      const levels = Array.from({ length: last - first + 1 }, (_, n) => `${codec} ${first + n}`);
+      const names = [codec, ...levels];
+      const variants = new Set(names.flatMap(name => Object.keys(rows[name] ?? {})));
+      for (const build of variants) {
+        for (const file of files) {
+          if (levels.some(level => !rows[level]?.[build]?.[file])) return true;
+          if (STREAMS.some(stream => !rows[codec]?.[build]?.[`${stream} ${file}`])) return true;
+        }
+      }
+      return false;
+    });
+    if (incomplete || missing) {
+      discardCharts();
+      const reason = incomplete ? `missing or invalid repeats for ${incomplete.file}` : "missing files";
+      report += `\nExcluded ${set} ${kind} ${format} (${inputs.length} inputs across builds, ${repeats} expected repeats) due to ${reason}.\n`;
+      continue;
+    }
 
     const [encoders, decoders] = [[], []];
     for (const [codec, { first, last }] of Object.entries(CODECS)) {
@@ -133,9 +182,9 @@ for (const set in SETS) {
     }
 
     const title = `${Object.keys(encoders[0].inputs).length} ${SETS[set]}, ${format} format, ${kind} process`;
-    report += `\n## ${title}\n`;
-    plotCompression(`results/compress-${kind}-${format}-${set}.svg`, `${title}, ${processor}`, encoders);
-    plotDecompression(`results/decompress-${kind}-${format}-${set}.svg`, `${title}, ${processor}`, decoders);
+    report += `\n## ${title}\n\n${repeats} repeats per input.\n`;
+    plotCompression(compression, `${title}, ${processor}`, encoders);
+    plotDecompression(decompression, `${title}, ${processor}`, decoders);
 
     heading(["Encoder", "Level", "Size, %", "Total", "Speed", "Total", "Beaten"]);
     for (const it of encoders) {

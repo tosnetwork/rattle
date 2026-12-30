@@ -1,5 +1,10 @@
 # Benchmark
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 `./run.sh [WORK]` downloads the compilers, the other codecs and the data, builds them, times every codec, and writes `WORK/results`: `report.md`, plots, each timing in `timings.csv`, and the machine's state in `machine.txt`.
 
 It needs x86-64 Linux with AVX2, glibc 2.34 or later, `bash`, coreutils, the commands that `run.sh` checks for, transparent huge pages set to `madvise`, 25 GB of disk below a path without spaces, and 4 GB of memory for each core. The builds take a quarter of an hour on several cores, and the timings about 35 hours of one core. Our own programs also need [Rattle's build](../../../README.md#building-from-source), and `rattle-assembly` is left out on a processor that can't run it. A second run in `WORK` repeats only the timings.
@@ -36,7 +41,7 @@ We leave out other codecs, such as Zopfli, Wuffs and the forks of zlib by Chromi
 
 A driver runs as `DRIVER TASK LEVEL [SIZE FILE]..`. It reads each file, times one call on it, and writes the output and the time. No process codes a file twice, since the branch predictor and the allocator would learn it, though it may code a file and a piece of it.
 
-- **Warm** processes time a batch of files of all sizes, about 60 MiB. They first code another batch's files under 12 MiB.
+- **Warm** processes time a batch of files of all sizes, about 60 MiB. They first code another batch's files under 12 MiB, or its shortest file if it has none.
 - **Fresh** processes time one file, so the call pays for touching its output's pages. Starting the process isn't timed.
 - Every codec but lean-zip writes to one buffer of 64 MiB that its driver allocates, in small pages.
 - All codecs run on a batch one after the other, on one core. This is repeated five times, with other batches and in another order.
@@ -91,3 +96,12 @@ Each cell has the speed of `rattle-lean-zip`, `rattle-faster` and `rattle-assemb
 - At level 1, ISA-L is as fast as our two faster variants or faster on Intel, on Canterbury, on 32 KiB pieces and on fresh pieces.
 - On fresh 4 KiB pieces, every codec but lean-zip is faster than all of ours.
 - Speeds moved by about 5% either way between repeats. Against an earlier run on AMD, the multiples on held-out files moved by under 4%.
+
+The driver argument `SIZE` is the uncompressed byte count for both directions.
+The C driver checks the encoded file size separately before decompression.
+Reports show the repeat count and exclude a set, process kind and format
+together when files, streams, levels or observed repeats are incomplete.
+A single download gives a point estimate without a standard error.
+The eleven Canterbury files come from one archive, so their lead has no range.
+Silesia files come from separate downloads and contribute independently.
+Run `bun test report.test.js` to check the report with synthetic timings.

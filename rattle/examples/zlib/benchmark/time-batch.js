@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 // time-batch.js CORE JOB times every codec on a batch of files, and prints rows of timings.csv.
 import { ok } from "assert";
@@ -14,8 +16,13 @@ const inflate = format == "zlib" ? zlib.inflateSync : zlib.inflateRawSync;
 const originals = {};
 for (const file of batch) originals[file] = fs.readFileSync(file);
 
-// A warm process first codes another batch's files, except the long ones.
-const warmUp = kind == "warm" ? other.filter(file => size(file) < 12 << 20) : [];
+// A warm process first codes another batch's files, except the long ones, or its shortest file if all are long.
+function warmFiles(files) {
+  ok(files.length, "a warm run needs a separate batch to warm up on");
+  const short = files.filter(file => size(file) < 12 << 20);
+  return short.length ? short : [files.reduce((a, b) => size(a) <= size(b) ? a : b)];
+}
+const warmUp = kind == "warm" ? warmFiles(other) : [];
 
 const tasks = [];
 for (const [codec, { builds, first, last }] of Object.entries(CODECS)) {
