@@ -42,6 +42,27 @@ bazel test //tests/runner/stack:stack_test    # run a crate's #[test] functions
 
 The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
 
+### Reproducing the Linux example
+
+We ran the following check on Ubuntu 22.04.5 LTS on an Intel Xeon Platinum 8455C with AVX2.
+The host had GCC 15.2.0, Bash 5.1.16, GNU coreutils 8.32, Python 3.14.4 and Bazelisk 1.27.0.
+Use Bazel 9.3.1 as pinned in `.bazelversion` and the Rust nightly dated 2026-08-15 in
+`../antt/rust-toolchain.toml`. Keep the sibling source trees together. On other hosts, use an
+x86-64 Linux guest that exposes AVX2. The compiler still targets x86-64 Linux. We tested native
+Linux only.
+
+After the [source build](#building-from-source), run this from `rattle/` with proofs enabled.
+
+```sh
+bazel test --jobs=4 --nocache_test_results //tests/programs/cat:cat_test
+wc -c bazel-bin/tests/programs/cat/{cat,cat.theorem}
+```
+
+The test feeds the program its own source and compares the output byte for byte. On our run,
+Bazel reused 49 cached actions and completed 12 actions in 5.84 seconds. The executable took
+79,592 bytes and the theorem file took 2,841,138 bytes. These measurements cover an incremental
+example build with an existing compiler. Allow for the initial build costs above on a fresh host.
+
 ## Keeping a library's proof files
 
 A cache hit can leave intermediate proof files out of `bazel-bin`. To request a proved library's own
@@ -84,6 +105,28 @@ Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of me
 ```
 
 This builds AnTT with Cargo, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times, checking that the last two builds match byte for byte. The result is in `build/rattle`. A healthy run can be silent for an hour, and it prints a harmless note that some functions aren't compiled. After editing the compiler or the logic, run `./bootstrap.sh build/rattle` to rebuild from your existing compiler in about 45 minutes.
+
+To limit the number of simultaneous compiler commands, including both kinds of interface generation,
+set `JOBS` to a decimal integer from 1 to 2147483647 without leading zeros.
+The initial AnTT build also reads `CARGO_BUILD_JOBS` for Cargo's parallelism.
+
+```sh
+JOBS=4 CARGO_BUILD_JOBS=4 ./bootstrap.sh
+```
+
+The stage 2 image build runs Cargo in an isolated environment that clears `CARGO_BUILD_JOBS`.
+It uses Cargo's configuration files or defaults. To bound that step as well, set `build.jobs`
+in a Cargo configuration file visible from `../antt/`.
+
+Without an explicit limit the compiler stages use `nproc`. The reference stage also accounts for
+available memory when choosing its default. These limits count jobs, and one job can use several threads.
+Run `bash bootstrap/check-parallelism.sh` with Python 3 to exercise the scheduler using stand-ins.
+
+For a separate measurement we rebuilt from an existing compiler on the Linux host above with
+both variables set to four. Stages 4 and 5 matched byte for byte. The run took 34 minutes and
+3 seconds. GNU time reported a maximum resident set size of 6,226,660 KiB for a single process.
+Concurrent processes can use more memory in total. This run trusted the initial compiler and
+included other development changes, so allow the full time and memory above for a source build.
 
 ## Testing
 
