@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 use base::{ItemId, Name, Span};
 use expansion::{Conditions, Configuration, Error, Expander, Macro, Scope, Tests};
@@ -185,4 +187,15 @@ fn a_variable_named_prove_starts_no_claim() {
 fn a_macro_takes_no_inner_mark() {
     let rules = "{ ($($any:tt)*) => {} }";
     assert_eq!(expand(rules, "#![total]"), Err(Error::TakesContract));
+}
+
+#[test]
+fn a_path_stops_before_an_import_group_or_a_glob() {
+    let rules = "{ ($e:expr) => { struct Expr; }; ($($rest:tt)*) => { struct Other; } }";
+    for argument in ["k :: { x }", "k :: *"] {
+        assert_eq!(expand(rules, argument), Ok("struct Other ;".to_string()));
+    }
+    for argument in ["k :: x", "k :: x(a)", "k :: x::<A>(a)"] {
+        assert_eq!(expand(rules, argument), Ok("struct Expr ;".to_string()));
+    }
 }

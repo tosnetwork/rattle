@@ -1,0 +1,15 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
+
+load("//tests:defs.bzl", "program_test")
+
+# Don't regenerate an output with the compiler that it tests.
+program_test(
+    name = "path_ends",
+    srcs = ["main.rt"],
+    output = "main.stdout",
+    root = "main.rt",
+    deps = ["//library/std"],
+)
