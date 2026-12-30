@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # run_tests.sh HARNESS IO_HARNESS LIST [SECONDS]: runs each test in a process of its own.
 set -eu
@@ -38,7 +40,8 @@ errors=$(mktemp)
 trap 'rm "$errors"' EXIT
 
 passed=0 failed=0
-while read -r id name expected text; do
+# read fails on a last line with no newline, though it fills the names: that test still runs.
+while read -r id name expected text || [ -n "$id" ]; do
   if [ "$expected" = ignored ]; then
     echo "ignored $name"
     continue
