@@ -17,7 +17,13 @@
 set -euo pipefail
 # WORKDIR is named from where the caller stands, before the cd below; it is rm -rf'd under, so
 # resolving it against the antt tree would delete there instead.
-WORK=$(realpath -m -- "${1:-${XDG_CACHE_HOME:-$HOME/.cache}/agda2antt-work}")
+# Preserve trailing newlines through resolution. The header loop below reads one path per line.
+work_arg=${1:-${XDG_CACHE_HOME:-$HOME/.cache}/agda2antt-work}
+IFS= read -r -d '' WORK < <(realpath -zm -- "$work_arg") || exit 2
+if [[ $WORK == *$'\n'* ]]; then
+  echo "regen.sh: WORKDIR cannot contain a newline" >&2
+  exit 2
+fi
 cd "$(dirname "$0")/../.."
 CUB=${CUBICAL_AGDA_LIB:-$(printf '%s\n' /nix/store/*-cubical-0.9/cubical.agda-lib | head -1)}
 if [[ ! -f "$CUB" ]]; then

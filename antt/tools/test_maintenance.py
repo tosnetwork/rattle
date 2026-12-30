@@ -185,3 +185,32 @@ class MaintenanceTests(unittest.TestCase):
                 two = work / "tree/src/Cubical/Core/Two.antt"
                 self.assertIn(str(two), (logs / "fmt").read_text("utf-8").splitlines())
                 self.assertTrue(two.read_bytes().startswith(b"-- Notice\n"))
+
+        # A command substitution would strip the newline and clean the sibling.
+        plain = caller / "sibling"
+        unusual = caller / "sibling\n"
+        alias = caller / "alias"
+        alias.symlink_to(unusual, target_is_directory=True)
+        for folder in (plain, unusual):
+            for sub in ("tree", "residue"):
+                (folder / sub).mkdir(parents=True)
+                (folder / sub / "old").write_bytes(b"keep")
+        logs = caller / "logs"
+        logs.mkdir()
+        for arg in (str(unusual), unusual.name, alias.name):
+            with self.subTest(arg=arg):
+                result = run(
+                    caller,
+                    "bash",
+                    script,
+                    arg,
+                    CUBICAL_AGDA_LIB=str(cubical),
+                    CARGO_TARGET_DIR=str(target),
+                    LOG=str(logs),
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("newline", result.stderr)
+                self.assertFalse(list(logs.iterdir()))
+                for folder in (plain, unusual):
+                    for sub in ("tree", "residue"):
+                        self.assertEqual((folder / sub / "old").read_bytes(), b"keep")
