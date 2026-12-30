@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """Writes lib/native/src/Laws.antt and Nat.antt, whole, from the SIGNATURES of lib/src/Nat.antt.
 
@@ -11,6 +13,7 @@ word of it is a binder of its own or stands in VOCABULARY. Its text after the ma
 record CoreNatLaws, and into the export with only the binders that EXPLICIT names made explicit; no proof is read or copied.
 """
 
+import argparse
 import os
 import re
 import sys
@@ -22,10 +25,12 @@ try:
 except ImportError:  # run by its path
     from antt_lines import same_words, unbroken, write
 
-args = sys.argv[1:]
-check = "--check" in args
-args = [a for a in args if a != "--check"]
-root = args[0] if args else "."
+parser = argparse.ArgumentParser(allow_abbrev=False)
+parser.add_argument("--check", action="store_true")
+parser.add_argument("root", nargs="?", default=".")
+options = parser.parse_args()
+check = options.check
+root = options.root
 lines = unbroken(open(root + "/lib/src/Nat.antt", encoding="utf-8").read()).split("\n")
 
 # what the structure NatStr, the section of Laws.antt and the imports give a meaning to
