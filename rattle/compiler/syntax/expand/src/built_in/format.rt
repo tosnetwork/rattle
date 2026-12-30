@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `format_args!`. For `"a{}b{y:>4?}", x` it writes:
 //!
@@ -71,7 +73,7 @@ pub(super) fn write(
         mark,
         captured: literal.tokens.origin(literal.first.index),
         literal: literal.trace(traces),
-        given: given(values, traces)?,
+        given: given(values, is_in_rs, traces)?,
         written: values.len(),
         repeats_name: template.repeats_name(),
         is_in_place: false,
@@ -121,21 +123,23 @@ struct Given {
 }
 
 impl Given {
-    fn new(value: Value<'_>, trace: Trace) -> Result<Given, Error> {
+    fn new(value: Value<'_>, is_in_rs: bool, trace: Trace) -> Result<Given, Error> {
         let (tokens, first) = (value.tokens, value.first.index);
         let is_named = !value.is_passed_on
             && tokens.is(first, TokenKind::Identifier)
             && tokens.is(first + 1, TokenKind::Eq);
         let (name, first) = if is_named {
-            (tokens.spelling(first), tokens.at(first + 2))
+            let spelling = tokens.spelling(first);
+            let bare = spelling.strip_prefix("r#").unwrap_or(spelling);
+            (template::spelled(bare, is_in_rs), tokens.at(first + 2))
         } else {
-            ("", value.first)
+            (String::new(), value.first)
         };
 
         let mut expression = TokenBuf::new();
         value.starting_at(first).write(&mut expression)?;
         Ok(Given {
-            name: String::from(name),
+            name,
             expression,
             trace,
             is_inert: is_name_or_literal(value.starting_at(first)),
@@ -167,10 +171,10 @@ impl Given {
     }
 }
 
-fn given(values: &[Value<'_>], traces: &mut Traces) -> Result<Vec<Given>, Error> {
+fn given(values: &[Value<'_>], is_in_rs: bool, traces: &mut Traces) -> Result<Vec<Given>, Error> {
     let mut all: Vec<Given> = Vec::new();
     for value in values {
-        let next = Given::new(*value, value.trace(traces))?;
+        let next = Given::new(*value, is_in_rs, value.trace(traces))?;
         for earlier in &all {
             if !earlier.name.is_empty() && (next.name.is_empty() || earlier.name == next.name) {
                 return Err(Error::MisplacedFormatArgument);

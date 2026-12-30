@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `#[derive(Debug)]`
 
@@ -32,7 +34,7 @@ pub(super) fn write(built_in: BuiltIn<'_>, item: Value<'_>) -> Result<TokenBuf, 
             let variants = it.variants();
             for index in 0..variants.len() {
                 let variant = variants.element(index);
-                let path = format!("Self::{}", variant.name().as_str());
+                let path = format!("Self::{}", variant.name().raw_str());
                 arms.push_str(&arm(&path, variant.name(), variant.fields()));
             }
             (it.name(), it.generics())
@@ -71,7 +73,7 @@ fn arm(path: &str, name: Ident<'_>, fields: Fields<'_>) -> String {
     let (mut patterns, mut calls, mut rest) = (room(), room(), room());
     for index in 0..fields.len() {
         let (field, label) = match fields.element(index).kind() {
-            FieldKind::Real { name: Some(it), .. } => (format!("{}:", it.as_str()), it.bare()),
+            FieldKind::Real { name: Some(it), .. } => (format!("{}:", it.raw_str()), it.bare()),
             FieldKind::Real { name: None, .. } => (String::new(), ""),
             FieldKind::Ghost { .. } => continue,
         };
@@ -154,7 +156,7 @@ fn header<'a>(
     built_in.quote("impl", &mut out)?;
     parameters(built_in, tokens, after_name, &mut out)?;
     built_in.quote(
-        &format!("$::Debug for {}<{arguments}> where {bounds}", name.as_str()),
+        &format!("$::Debug for {}<{arguments}> where {bounds}", name.raw_str()),
         &mut out,
     )?;
     out.append(associated.input());

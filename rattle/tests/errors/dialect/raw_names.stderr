@@ -1,19 +1,43 @@
-error: `r#` can't come before this word; it is for keywords such as `type`
- --> raw_names.rs:7:10
+error: `r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`
+ --> raw_names.rs:9:10
   |
-7 |     let r#other = 1;
+9 |     let r#self = 1;
   |          ^
 
-error: `r#` can't come before this word; it is for keywords such as `type`
-  --> raw_names.rs:12:10
+error: `r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`
+  --> raw_names.rs:13:10
    |
-12 |     let r#ghost = ghost;
+13 |     let r#crate = 1;
    |          ^
 
-error: `r#` can't come before this word; it is for keywords such as `type`
-  --> raw_names.rs:16:10
+error: `r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`
+  --> raw_names.rs:17:10
    |
-16 |     let r#self = 1;
+17 |     let r#super = 1;
    |          ^
 
-found 3 errors
+error: `r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`
+  --> raw_names.rs:21:10
+   |
+21 |     let r#Self = 1;
+   |          ^
+
+error: `r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`
+  --> raw_names.rs:25:10
+   |
+25 |     let r#_ = 1;
+   |          ^
+
+error: `r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`
+  --> raw_names.rs:29:10
+   |
+29 |     let r#0 = 1;
+   |          ^
+
+error: `r#` must come before an identifier other than `_`, `crate`, `self`, `Self`, or `super`
+  --> raw_names.rs:33:7
+   |
+33 |     'r#self: loop {}
+   |       ^
+
+found 7 errors

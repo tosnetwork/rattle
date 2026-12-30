@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Scan {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -8,6 +10,7 @@ use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.syntax.crate.needs {𝓁} as goal
+from Rattle.std_lemmas.specs.Lemmas.Text use IsBoundary_after_ascii
 from Rattle.syntax.specs.Characters use is_forbidden
 from Rattle.syntax.specs.Lemmas.Edges use next_token_edges
 from Rattle.syntax.specs.Lemmas.Lists use slice_index-drop, slice_index_past
@@ -19,7 +22,8 @@ from Rattle.syntax.specs.Lemmas.Tokens use edge_is_boundary, quoted_facts, word_
 from Rattle.syntax.specs.TheConstants use scan-WORD_BYTES as WORD_BYTES
 from Rattle.syntax.specs.Tokens use
     block_len, decimal_end, first_token, is_closer, is_decimal, is_opener, is_wide, is_word_byte,
-    may_be_raw, number_len, punctuation_token, quoted, starts_raw_name, wide_len, word_end
+    is_name_somewhere, may_be_raw, number_len, punctuation_token, quoted, starts_raw_name,
+    unraw, wide_len, word_end
 from RattleLemmas.Lists use get_or_zero
 from RattleLemmas.Proofs.Rules use common_steps, elements
 from native.Bool use eq_of_all_below, eqb
@@ -338,6 +342,20 @@ pub scan-may_be_raw-returns : goal.scan-may_be_raw-returns-goal
 unfolding may_be_raw
 scan-may_be_raw-returns known = grind_qf
 
+pub scan-is_name_somewhere-returns : goal.scan-is_name_somewhere-returns-goal
+unfolding is_name_somewhere
+scan-is_name_somewhere-returns known = grind_qf
+
+pub scan-unraw-index-then-is_name_somewhere-requires :
+    goal.scan-unraw-index-then-is_name_somewhere-requires-goal
+scan-unraw-index-then-is_name_somewhere-requires known =
+    IsBoundary_after_ascii known.args.text.now 1 known.as_bytes-bytes.ensures.is_utf8
+      (grind_qf) (grind (usual, elements))
+
+pub scan-unraw-returns : goal.scan-unraw-returns-goal
+unfolding unraw
+scan-unraw-returns known = grind (usual, elements)
+
 pub scan-next_token-overflow_add-result : goal.scan-next_token-overflow_add-result-goal
 scan-next_token-overflow_add-result known =
     let text = known.args.text.now in
@@ -390,9 +408,18 @@ pub scan-quoted-returns-then-byte_at-quote-clause-token :
 unfolding quoted
 scan-quoted-returns-then-byte_at-quote-clause-token known = grind_qf
 
+pub scan-quoted-returns-then-starts_raw_name-clause-token :
+    goal.scan-quoted-returns-then-starts_raw_name-clause-token-goal
+unfolding quoted
+scan-quoted-returns-then-starts_raw_name-clause-token known =
+    let text = known.args.text.now in
+    grind_qf (take_of_length-le (drop 1 text) {i = length text - 1}, length-drop 1 text)
+
 pub scan-quoted-returns-clause-token : goal.scan-quoted-returns-clause-token-goal
 unfolding quoted
-scan-quoted-returns-clause-token known = grind_qf
+scan-quoted-returns-clause-token known =
+    let text = known.args.text.now in
+    grind_qf (take_of_length-le (drop 1 text) {i = length text - 1}, length-drop 1 text)
 
 pub scan-skipped_len-returns : goal.scan-skipped_len-returns-goal
 scan-skipped_len-returns known =

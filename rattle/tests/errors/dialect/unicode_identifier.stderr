@@ -1,0 +1,7 @@
+error: no token starts with this character. Identifiers can only use ASCII letters, digits and `_`
+ --> unicode_identifier.rs:9:9
+  |
+9 |     let π = 3u8;
+  |         ^
+
+found 1 error

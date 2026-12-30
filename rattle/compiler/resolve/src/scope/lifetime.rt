@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Written and elided lifetimes.
 
@@ -450,7 +452,9 @@ fn has_one_only_in_result(types: &Inference, goals: &[Goal], output: Ty, inputs:
 }
 
 fn bare(name: Ident<'_>) -> Outcome<&str> {
-    name.as_str()
+    let rest = name
+        .as_str()
         .strip_prefix("'")
-        .ok_or((name.span(), Error::Internal))
+        .ok_or((name.span(), Error::Internal))?;
+    Ok(rest.strip_prefix("r#").unwrap_or(rest))
 }

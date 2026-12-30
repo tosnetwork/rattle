@@ -1,10 +1,13 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Typed views of the packed tree. Each is a small handle that borrows from a `File` or a `Body`.
 //!
 //! Spans count from the start of the text that was parsed.
 
+ghost { from Rattle.syntax.specs.Tokens use unraw };
 ghost { from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES };
 ghost { from Rattle.syntax.specs.Ast use Sort };
 ghost { from Rattle.syntax.specs.Input use from_source, joined };
@@ -628,11 +631,22 @@ impl<'a> Ident<'a> {
         self.node().span()
     }
 
+    /// As written in source, including any `r#` prefix.
     #[inline]
-    pub fn as_str(self) -> &'a str
+    pub fn raw_str(self) -> &'a str
         ensures { result.now ≡ ident_of self }
     {
         self.node().text()
+    }
+
+    /// Canonical spelling: drops `r#` before ordinary identifiers and `.rt`-only contract words
+    /// so `r#foo` and `foo` (or `r#ghost` and `ghost` in `.rs`) share one name, while hard
+    /// keywords like `r#type` keep their `r#` prefix.
+    #[inline]
+    pub fn as_str(self) -> &'a str
+        ensures { result.now ≡ unraw (ident_of self) }
+    {
+        crate::scan::unraw(self.raw_str())
     }
 
     /// With no `r#`, as a file, a symbol or a printed name has it.

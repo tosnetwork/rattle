@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Syntax errors.
 
@@ -28,6 +30,8 @@ pub enum Error {
     UnendedItem,
     UnclosedComment,
     UnknownCharacter,
+    /// A non-ASCII character where a token starts. Rattle's identifiers are ASCII-only.
+    NonAsciiCharacter,
     /// A character that a file may not hold anywhere, like a lone carriage return.
     ForbiddenCharacter,
 
@@ -44,7 +48,7 @@ pub enum Feature {
     Ellipsis,
     /// A reserved keyword, like `yield`.
     Keyword,
-    /// `r#` before a word that needs none, or that can't be a name.
+    /// `r#` before a non-identifier or one of `_`, `crate`, `self`, `Self`, or `super`.
     RawName,
     Union,
 }
@@ -58,7 +62,14 @@ impl Error {
         Error::Unsupported(match (self, found) {
             (_, Reserved) => Feature::Keyword,
             (_, SlashStar) => return Error::UnclosedComment,
-            (_, Unknown) => return Error::UnknownCharacter,
+            (_, Unknown) => {
+                if let Some(byte) = rest.first()
+                    && *byte >= 0x80
+                {
+                    return Error::NonAsciiCharacter;
+                }
+                return Error::UnknownCharacter;
+            }
 
             _ if self.takes_name() && found.is_contract_word() => {
                 return Error::ContractWord(found);

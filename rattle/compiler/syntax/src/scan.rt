@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The byte loops under the lexer.
 
@@ -11,9 +13,10 @@ ghost {
   from Rattle.syntax.specs.Tokens use
     after_comment, block_len, char_len, close_braces, close_brackets, closed_block_len,
     closing_quote, decimal_end, first_token, has_raw_prefix, is_closer, is_last_point, is_opener,
-    is_quote, is_word_byte, lifetime_is_second, may_be_raw, number_len, punctuation_token, quoted,
+    is_name_somewhere, is_quote, is_word_byte, lifetime_is_second, may_be_raw, number_len,
+    punctuation_token, quoted,
     skip_trivia, starts_block, starts_prefixed, starts_raw_name, starts_signed_exponent, unit_len,
-    wide_len, word_end
+    unraw, wide_len, word_end
 };
 ghost { from RattleLanguage.Options use is_some };
 ghost { from RattleLemmas.Lists use get_or_zero as slice_index, slice as slice_range };
@@ -125,17 +128,41 @@ fn starts_raw_name(text: &[u8]) -> bool
 fn has_raw_prefix(text: &[u8]) -> bool
     ensures { result ≡ has_raw_prefix text.now }
 {
-    byte_at(text, 0) == b'r' && byte_at(text, 1) == b'#' && is_word(byte_at(text, 2))
+    let first = byte_at(text, 2);
+    byte_at(text, 0) == b'r'
+        && byte_at(text, 1) == b'#'
+        && is_word(first)
+        && !first.is_ascii_digit()
 }
 
 fn may_be_raw(kind: TokenKind) -> bool
     ensures { result ≡ may_be_raw kind }
 {
     use TokenKind::*;
-    !matches!(
-        kind,
-        Identifier | Underscore | Crate | SelfType | SelfValue | Super | Ensures | Ghost | Requires
-    )
+    !matches!(kind, Underscore | Crate | SelfType | SelfValue | Super)
+}
+
+fn is_name_somewhere(kind: TokenKind) -> bool
+    ensures { result ≡ is_name_somewhere kind }
+{
+    use TokenKind::*;
+    matches!(kind, Identifier | Ensures | Ghost | Requires)
+}
+
+/// A name's one spelling: `r#a` is `a`, and `r#type` keeps its prefix.
+pub fn unraw(text: &str) -> &str
+    ensures { result.now ≡ unraw text.now }
+{
+    let bytes = text.as_bytes();
+    if bytes.len() > 2
+        && bytes[0] == b'r'
+        && bytes[1] == b'#'
+        && is_name_somewhere(word_kind(&bytes[2..]))
+    {
+        &text[2..]
+    } else {
+        text
+    }
 }
 
 /// A number's digits, fraction and exponent, and then the rest of its last word.
@@ -195,6 +222,9 @@ fn quoted(text: &[u8]) -> (TokenKind, usize)
             Some(index) => (TokenKind::Quoted, index + 1),
             None => (TokenKind::Unknown, 1),
         };
+    }
+    if first == b'r' && starts_raw_name(&text[1..]) {
+        return (TokenKind::Lifetime, word_end(text, 3));
     }
     if is_word(first) {
         (TokenKind::Lifetime, word_end(text, 1))
