@@ -1,5 +1,10 @@
 # Rattle
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
 
 ## How it works
@@ -36,6 +41,25 @@ bazel test //tests/runner/stack:stack_test    # run a crate's #[test] functions
 ```
 
 The first build checks the logic and standard library, which takes about 5 minutes on 12 cores. See [`tests/outside`](tests/outside) for how to use Rattle from your own Bazel module.
+
+## Keeping a library's proof files
+
+A cache hit can leave intermediate proof files out of `bazel-bin`. To request a proved library's own
+`.contracts`, `.theorem` and (when produced) `.typing` files, add the `proof_artifacts` output group.
+
+```sh
+bazel build --output_groups=+proof_artifacts //examples/rounding
+bazel cquery --output=files --output_groups=proof_artifacts //examples/rounding
+```
+
+For CI jobs that archive these files locally, use `--remote_download_outputs=toplevel` with the build
+command above. With `--remote_download_outputs=minimal`, a remote cache hit can leave selected
+files in the cache unless a local action needs them. The query lists declared outputs without
+downloading them.
+
+The `+` keeps the usual build outputs and checks. The group lists only this target's files. Request
+`//examples/rounding:rounding.tests` separately for the crate with its tests. A cached result carries
+the same [trust assumptions](docs/THREAT_MODEL.md) as in a normal build.
 
 ## Building without proofs
 

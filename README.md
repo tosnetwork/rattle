@@ -103,7 +103,8 @@ See [Rattle's related work](rattle/RELATED_WORK.md), [AnTT's sources](antt/docs/
 
 ## License
 
-Copyright 2026 Anthropic PBC
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
 
 This README was modified by TOS Network in 2026.
 
