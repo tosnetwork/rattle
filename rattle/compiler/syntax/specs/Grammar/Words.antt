@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- The grammar of single words: names, literals, lifetimes, antt text, hints and access.
 from Rattle.base.specs.Text use Text
@@ -19,6 +21,16 @@ from std.Option use Option
 
 abbrev pub at_name : Test
 at_name = at Identifier or next "self" or next "Self" or next "crate" or next "super"
+
+-- A `::` that a further segment of a path follows, and not the one of `k :: { x }`.
+abbrev pub at_further_segment : Test
+at_further_segment =
+    next "::"
+    and (second_is Identifier
+        or second "self"
+        or second "Self"
+        or second "crate"
+        or second "super")
 
 abbrev pub at_plain_path : Test
 at_plain_path = at_name or next "::" or at OpenPath
@@ -75,6 +87,6 @@ access =
     when at_pin (pinned true <· any_token · ("const" ⇒ is false ∣ flag "mut"))
     ∣ pinned false · flag "mut"
 
--- After a `&`, `pin` needs `const` or `mut`.
+-- After a `&`, `pin` is pinned only before `const` or `mut`. Otherwise it is a type's name.
 abbrev pub borrow_access : Rule Access
-borrow_access = when (at_pin and non (second "const" or second "mut")) fail ∣ access
+borrow_access = when (at_pin and (second "const" or second "mut")) access ∣ pinned false · flag "mut"
