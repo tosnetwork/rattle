@@ -2,7 +2,8 @@
 
 Research preview. Not maintained and not accepting contributions.
 
-Copyright 2026 Anthropic PBC
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
 
 AnTT[^1] is a proof assistant implementing predicative [Cartesian cubical type theory](https://www.cambridge.org/core/journals/mathematical-structures-in-computer-science/article/syntax-and-models-of-cartesian-cubical-type-theory/01B9E98DF997F0861E4BA13A34B72A7D). It is most directly inspired by (Cubical) [Agda](https://agda.readthedocs.io/en/latest/getting-started/what-is-agda.html) and [cooltt](https://github.com/RedPRL/cooltt). We use AnTT for the contract and proof layers of [Rattle](../rattle/README.md), our verified Rust-like systems programming language.
 
@@ -46,7 +47,7 @@ sum (x ∷ xs) = x + sum xs
 -- add_left_comm      : (n m k : ℕ) → n + (m + k) ≡ m + (n + k)
 sum (swap x y xs i) = add_left_comm x y (sum xs) i
 
-total : sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 24
+total : sum [ 7, 8, 9 ] ≡ 24
 -- `sum` is opaque to the normalizer unless we ask to unfold it
 unfolding sum
 total = refl
@@ -85,3 +86,5 @@ See [the overview](docs/overview.md) for a more detailed description of the trus
 [^3]: For simplicity, `Bag` is not set-truncated here, so it is not quite the type of finite multisets one would expect.
 [^4]: Stable would probably work too, since we don't use any nightly features, but we tested AnTT on nightly.
 [^5]: For the slow kernel, we have proven that the axiom-free definitions that its rules accept, as translated to Lean, have a model, so that they include no proof of false. The proof does not cover the code around those rules. See [this page](docs/kernel/proved.md) for an exact statement. We have not published the proof itself.
+
+<!-- Modified by TOS Network in 2026. -->
