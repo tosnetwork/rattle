@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # Run the cross-system benchmarks (bench/cross/README.md): the conversion/evaluation cases (gen.py)
 # and the elaboration files (gen_elab.py).
@@ -29,7 +31,7 @@
 # than reloads a cached interface.
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-[[ $# -ge 3 ]] || { sed -n '2,22p' "$0"; exit 2; }
+[[ $# -ge 3 ]] || { sed -n '/^# Run the cross-system/,/^set -u/{/^#/p;}' "$0"; exit 2; }
 # absolute, because the Agda runs cd into the case directory before appending their row
 CASE_DIR=$(realpath -e "$1") || exit 2; OUT=$(realpath -m "$2"); REPS=$3; shift 3
 TIMEOUT=${TIMEOUT:-600}
@@ -48,12 +50,20 @@ fi
 # kernel thread and Lean's --tstack workers size their own stacks regardless
 ulimit -s unlimited 2>/dev/null || true
 trap 'exit 130' INT   # ^C stops the loop after the current run (timeout shields the run itself)
-tmp=$(mktemp)
-[[ -s "$OUT" ]] || printf 'system\tcase\trep\twall_s\tuser_s\tsys_s\tmaxrss_kb\texit\tload1\tdetail\n' > "$OUT"
+# Fail before any benchmark runs if the rows have nowhere to go: a typo'd OUT otherwise
+# discards the whole run and still prints "wrote $OUT".
+: >>"$OUT" || { echo "cannot write $OUT" >&2; exit 2; }
+[[ -s "$OUT" ]] || printf 'system\tcase\trep\twall_s\tuser_s\tsys_s\tmaxrss_kb\texit\tload1\tdetail\n' > "$OUT" \
+  || { echo "cannot write $OUT" >&2; exit 2; }
+work=$(mktemp -d) || exit 2
+[[ $work = /* ]] || work=$PWD/$work
+trap 'rm -rf -- "$work"' EXIT
+tmp=$work/time
+log=$work/log
 
 one() { # system case rep -- cmd…
   local sys=$1 c=$2 rep=$3; shift 3
-  local log; log=$(mktemp)
+
   local load1; load1=$(cut -d' ' -f1 /proc/loadavg)
   # MEMCAP_GB caps the benchmarked process's resident memory (rsscap.sh, beside this script) so
   # that a runaway system is killed (exit 137) instead of growing to the machine's limit
@@ -64,8 +74,8 @@ one() { # system case rep -- cmd…
   # a run that was supposed to accept and did not is recorded, loudly
   if [[ $ec -ne 0 ]] && [[ $ec -ne 124 ]]; then detail="FAILED: $(tail -3 "$log" | tr '\n\t' '  ' | head -c 300)"; fi
   # time -o writes a leading "Command exited with non-zero status" line on failure; keep the last line
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sys" "$c" "$rep" "$(tail -1 "$tmp")" "$ec" "$load1" "$detail" >> "$OUT"
-  rm -f "$log"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sys" "$c" "$rep" "$(tail -1 "$tmp")" "$ec" "$load1" "$detail" >> "$OUT" || { echo "cannot append to $OUT" >&2; exit 2; }
+
 }
 
 for rep in $(seq 1 "$REPS"); do
@@ -80,9 +90,9 @@ for rep in $(seq 1 "$REPS"); do
       one lean "$c" "$rep" "$LEAN" "${lean_flags[@]}" "$CASE_DIR/lean/$c.lean"; fi
     if [[ -n "${AGDA:-}" ]] && [[ -f "$CASE_DIR/agda/$c.agda" ]]; then
       rm -rf "$CASE_DIR/agda/_build" "$CASE_DIR/agda/$c.agdai"   # 2.8 writes FILE.agdai beside a project-less file
-      (cd "$CASE_DIR/agda" && one agda "$c" "$rep" "$AGDA" "${agda_flags[@]}" "$c.agda")
+      (cd "$CASE_DIR/agda" && one agda "$c" "$rep" "$AGDA" "${agda_flags[@]}" "$c.agda") || exit 2
     fi
   done
 done
-rm -f "$tmp"
+
 echo "wrote $OUT"
