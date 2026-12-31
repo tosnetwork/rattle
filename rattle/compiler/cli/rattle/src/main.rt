@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
@@ -68,7 +70,11 @@ fn run() -> Result<(), String>
     }
 
     let arguments = Arguments::parse(&words)?;
-    disk::remove_old_output(arguments.output)?;
+    if matches!(arguments.step, Step::Verdict) {
+        disk::remove_old_verdict_output(arguments.output)?;
+    } else {
+        disk::remove_old_output(arguments.output)?;
+    }
     if !arguments.if_io_tests.is_empty() && !testing::has_io_test(&arguments.if_io_tests)? {
         return disk::write(arguments.output, &[]);
     }

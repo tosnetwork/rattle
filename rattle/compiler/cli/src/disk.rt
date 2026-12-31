@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Reading inputs and writing outputs.
 
@@ -358,10 +360,16 @@ pub fn remove_old(path: &str) -> Result<(), String> {
     }
 }
 
-/// Also removes the list of axioms that a verdict left beside it.
+/// Removes an earlier run's output, so that it can't outlive a step that fails or crashes.
 #[unconfined]
 pub fn remove_old_output(path: &str) -> Result<(), String> {
-    remove_old(path)?;
+    remove_old(path)
+}
+
+/// Also removes the list of axioms that a verdict left beside it.
+#[unconfined]
+pub fn remove_old_verdict_output(path: &str) -> Result<(), String> {
+    remove_old_output(path)?;
     remove_old(&axioms_beside(path))
 }
 
@@ -421,11 +429,6 @@ pub fn end_executable(
         let _ = remove_old(partial);
     }
     outcome
-}
-
-/// An executable's name while it is being patched.
-pub fn partial_path(path: &str) -> String {
-    format!("{path}.partial")
 }
 
 #[unconfined]

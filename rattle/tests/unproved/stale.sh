@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # Edits a library without rebuilding all of its files or the program, and checks that this is refused.
 set -euo pipefail
@@ -117,10 +119,10 @@ fails '`b` depends on `a`, whose object is missing' \
 fails 'two crates are named `a`' \
   "$RATTLE" link --unproved --crate-name app --output "$work/app" "$work"/{core,a,a,b,app}.rto
 
-# An earlier verdict's list of axioms doesn't stay beside another executable.
-touch "$work/app.axioms"
+# A link without a verdict owns only its executable. The sibling may be unrelated.
+echo unrelated > "$work/app.axioms"
 link
-[[ ! -e $work/app.axioms ]]
+[[ $(cat "$work/app.axioms") == unrelated ]]
 
 # A specialized object has copies of its dependencies' bodies. Takes a crate's name, its root, its options, the
 # kind of bodies that it reads and then its dependencies.
