@@ -1,12 +1,16 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Assign {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.register_alloc.crate.given {𝓁} as goal
-from Rattle.register_alloc.specs.Ranges use EndsIn, Ranged, Same
+from Rattle.register_alloc.specs.Ranges use EndsIn, Ranged, Same, WalkOk, pending
+from native.List use get_or, length
+from std.Path use ◌≡◌
 
 abbrev pub assign-impl-Queue-registers : goal.assign-impl-Queue-registers-given {0}
 assign-impl-Queue-registers = record {
@@ -37,6 +41,26 @@ assign-impl-Queue-slots = record {
           × EndsIn now.base now.ends.old;
 }
 
+abbrev pub assign-impl-Queue-slots_large : goal.assign-impl-Queue-slots_large-given {0}
+assign-impl-Queue-slots_large = record {
+  loop-waiting = λ now.
+      Ranged now.vs.old
+      × Same now.vs-initial.old now.vs.old
+      × (now.turns ≤ now.self.now.len)
+      × (now.ends.old.gprs ≤ now.ends-initial.old.gprs + 32 * now.turns)
+      × (now.ends.old.xmms ≤ now.ends-initial.old.xmms + 32 * now.turns)
+      × (now.ends-initial.old.gprs + 2 ^ 26 < 2 ^ 32)
+      × (now.ends-initial.old.xmms + 2 ^ 26 < 2 ^ 32);
+  loop-waiting-measure = λ now. now.self.len - now.turns;
+  loop-k = λ now.
+      loops.Ranged now.k-initial (λ at. now.k-initial ≤ now.k-end → at ≤ now.k-end) now.k
+        λ k-at.
+          Ranged now.vs.old
+          × Same now.vs-initial.old now.vs.old
+          × (k-at ≤ now.self.now.len)
+          × EndsIn now.base now.ends.old;
+}
+
 abbrev pub assign-prepare : goal.assign-prepare-given {0}
 assign-prepare = record {
   loop-id = λ now.
@@ -46,4 +70,104 @@ assign-prepare = record {
           × Same now.vs-initial.old now.vs.old
           × (id-at ≤ now.vs.old.count)
           × (now.q.old.len ≤ id-at);
+}
+
+abbrev pub assign-only_span : goal.assign-only_span-given {0}
+assign-only_span = record {
+  loop-vs = λ now. WalkOk now.vs.now now.walk;
+  loop-vs-measure = λ now. now.walk.left;
+}
+
+abbrev pub assign-shares_point : goal.assign-shares_point-given {0}
+assign-shares_point = record {
+  loop-vs = λ now. WalkOk now.vs.now now.w;
+  loop-vs-measure = λ now. now.w.left;
+}
+
+abbrev pub assign-first_span : goal.assign-first_span-given {0}
+assign-first_span = record {
+  loop-vs = λ now. WalkOk now.vs.now now.w;
+  loop-vs-measure = λ now. now.w.left;
+}
+
+abbrev pub assign-span_exterior : goal.assign-span_exterior-given {0}
+assign-span_exterior = record {
+  loop-vs = λ now. WalkOk now.vs.now now.w;
+  loop-vs-measure = λ now. now.w.left;
+}
+
+abbrev pub assign-next_ordered : goal.assign-next_ordered-given {0}
+assign-next_ordered = record {
+  loop-vs = λ now. WalkOk now.vs.now now.walk.old × (now.walk.old.left ≤ now.walk-initial.old.left);
+  loop-vs-measure = λ now. now.walk.left;
+}
+
+abbrev pub assign-disordered_live_overlap : goal.assign-disordered_live_overlap-given {0}
+assign-disordered_live_overlap = record {
+  loop-vs = λ now. WalkOk now.vs.now now.one;
+  loop-vs-measure = λ now. now.one.left;
+  loop-vs-in-Some = λ now. WalkOk now.vs.now now.two;
+  loop-vs-in-Some-measure = λ now. now.two.left;
+}
+
+abbrev pub assign-impl-Queue-conflicts : goal.assign-impl-Queue-conflicts-given {0}
+assign-impl-Queue-conflicts = record {
+  loop-p = λ now. Unit;
+  loop-p-measure = λ now. now.p;
+}
+
+abbrev pub assign-first_not_before : goal.assign-first_not_before-given {0}
+assign-first_not_before = record {
+  loop-low = λ now. (now.low ≤ now.high) × (now.high ≤ length now.keys.now);
+  loop-low-measure = λ now. now.high - now.low;
+}
+
+abbrev pub assign-heap_push : goal.assign-heap_push-given {0}
+assign-heap_push = record {
+  loop-row = λ now. (now.row < now.cap) × (length now.keys.old ≡ now.cap);
+  loop-row-measure = λ now. now.row;
+}
+
+abbrev pub assign-raise_tail_floor : goal.assign-raise_tail_floor-given {0}
+assign-raise_tail_floor = record {
+  loop-at = λ now. (now.at < now.cap) × (now.cap ≤ 65);
+  loop-at-measure = λ now. now.cap - now.at;
+}
+
+abbrev pub assign-live_overlap : goal.assign-live_overlap-given {0}
+assign-live_overlap = record {
+  loop-wb = λ now. WalkOk now.vs.now now.wa × WalkOk now.vs.now now.wb;
+  loop-wb-measure = λ now. now.wa.left + pending now.x + now.wb.left + pending now.y;
+}
+
+abbrev pub assign-impl-Queue-pack_rare_aperture : goal.assign-impl-Queue-pack_rare_aperture-given {0}
+assign-impl-Queue-pack_rare_aperture = record {
+  loop-k = λ now.
+      loops.Ranged now.k-initial (λ at. now.k-initial ≤ now.k-end → at ≤ now.k-end) now.k
+        λ k. (now.n_events ≤ 2 * k) × (2 * now.capacity ≤ length now.bank.old);
+  loop-k-2 = λ now. Unit;
+  loop-k-3 = λ now.
+      loops.Ranged now.k-initial (λ at. now.k-initial ≤ now.k-end → at ≤ now.k-end) now.k
+        λ k. Ranged now.vs.old
+          × Same now.vs-initial.old now.vs.old
+          × (now.maybe ≤ length now.uncertain.old)
+          × (get_or now.widths 0 0 ≤ k) × (get_or now.widths 1 0 ≤ k)
+          × (get_or now.singles 0 0 ≤ k) × (get_or now.singles 1 0 ≤ k);
+  loop-tag = λ now. Unit;
+  loop-i = λ now. Unit;
+}
+
+abbrev pub assign-rare_tail_points : goal.assign-rare_tail_points-given {0}
+assign-rare_tail_points = record {
+  loop-i = λ now.
+      loops.Ranged now.i-initial (λ at. now.i-initial ≤ now.i-end → at ≤ now.i-end) now.i
+        λ i. (get_or now.size 0 0 ≤ i) × (get_or now.size 1 0 ≤ i)
+          × (get_or now.kept 0 0 ≤ 65) × (get_or now.kept 1 0 ≤ 65);
+  loop-file = λ now. (f : ℕ) → f < 2 → get_or now.kept f 0 ≤ 65;
+  loop-i-2 = λ now.
+      loops.Ranged now.i-initial (λ at. now.i-initial ≤ now.i-end → at ≤ now.i-end) now.i
+        λ i. (now.n ≤ i) × (length now.values.old ≡ now.i-end);
+  loop-i-3 = λ now. Unit;
+  loop-file-2 = λ now. Unit;
+  loop-at = λ now. Unit;
 }

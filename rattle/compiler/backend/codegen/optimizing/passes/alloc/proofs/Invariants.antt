@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 mod invariants {𝓁} where
 pub mod Vregs
@@ -28,7 +30,18 @@ pub mod Accesses
 pub from Rattle.register_alloc.crate.invariants.Accesses {𝓁} use
     accesses-impl-Accesses-fill, accesses-impl-Accesses-inst, accesses-impl-Accesses-note_all
 pub from Rattle.register_alloc.crate.invariants.Assign {𝓁} use
-    assign-impl-Queue-registers, assign-impl-Queue-slots, assign-prepare
+    assign-impl-Queue-pack_rare_aperture, assign-rare_tail_points,
+    assign-live_overlap, assign-only_span,
+    assign-shares_point,
+    assign-first_span,
+    assign-span_exterior,
+    assign-next_ordered,
+    assign-disordered_live_overlap,
+    assign-impl-Queue-conflicts,
+    assign-first_not_before,
+    assign-heap_push,
+    assign-raise_tail_floor,
+    assign-impl-Queue-registers, assign-impl-Queue-slots, assign-impl-Queue-slots_large, assign-prepare
 pub from Rattle.register_alloc.crate.invariants.Root {𝓁} use begin, search
 pub from Rattle.register_alloc.crate.invariants.Carried {𝓁} use
     carried-impl-Cache-meet, carried-impl-Carried-at_start
