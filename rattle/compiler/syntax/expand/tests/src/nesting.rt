@@ -309,3 +309,19 @@ fn concat_preserves_float_digits_and_normalizes_integers() {
     ).unwrap();
     assert!(expanded.file().input().texts().iter().any(|word| *word == r#""0007 -01 7 65330""#));
 }
+
+#[test]
+fn let_ranges_inside_statement_fragments() {
+    let rules = "{ ($s:stmt) => { struct Statement; } }";
+    for input in ["let ..=1 = 2", "let 0..=1 = 2", "let ..1 = 2", "let ..=1: u8 = 2"] {
+        assert_eq!(expand(rules, input), Ok("struct Statement ;".to_string()));
+    }
+    for input in ["let ..= = 2", "let ..=, = 2", "let ..=1 ="] {
+        assert!(expand(rules, input).is_err(), "{input}");
+    }
+
+    // Only a let statement takes this path. An isolated pat_param still falls through.
+    let direct = "{ ($p:pat_param) => { struct Pattern; }; ($($t:tt)*) => { struct Other; } }";
+    assert_eq!(expand(direct, "..=1"), Ok("struct Other ;".to_string()));
+    assert_eq!(expand(direct, "0..=1"), Ok("struct Pattern ;".to_string()));
+}
