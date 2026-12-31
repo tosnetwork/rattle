@@ -1,0 +1,53 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Arithmetic used by the seven instruction samples in check.c.
+use X86.Arith.Crypto.Aes.{AesRound-apply, keyWords}
+use X86.Arith.Crypto.Polynomial.{mul}
+use X86.Arith.Crypto.Sha.{sha256, Sha2-twoRounds, Sha2-schedule}
+use X86.Syntax.Simd.ScheduleStep.{msg1, msg2}
+use X86.Syntax.Simd.AesRound.{aesenc, aesenclast}
+use X86.Init.{refl, ◌+++◌, ◌#◌, ◌≡◌}
+
+carryless : mul {n = 64} (0x57 # 64) (0x83 # 64) ≡ 0x2b79 # 128
+unfolding X86.Proofs.Unfold.all
+carryless = refl
+
+sha_abc : Sha2-twoRounds {w = 32} sha256
+    (0x3c6ef372a54ff53a1f83d9ab5be0cd19 # 128)
+    (0x6a09e667bb67ae85510e527f9b05688c # 128)
+    (0x71374491a3ec9318 # 128)
+    ≡ 0x5a6ad9ad5d6aebcd78ce7989fa2a4622 # 128
+unfolding X86.Proofs.Unfold.all
+sha_abc = refl
+
+aes_first : AesRound-apply (0x16585c7a996bca42304dee06f4abbf40 # 128) aesenc
+    ≡ 0x59261aba54ae1ae0ca158697c2169f52 # 128
+unfolding X86.Proofs.Unfold.all
+aes_first = refl
+
+aes_last : AesRound-apply (0xc482f1742e11e7a4494d3388ebc736bb # 128) aesenclast
+    ≡ 0x31e305923bc6a149e91394c41c82c3ea # 128
+unfolding X86.Proofs.Unfold.all
+aes_last = refl
+
+key_assist :
+    (keyWords (1 # 8) (0x3c4fcf098815f7ab # 64) +++
+     keyWords (1 # 8) (0xa6d2ae2816157e2b # 64))
+    ≡ 0x01eb848beb848a013424b5e524b5e434 # 128
+unfolding X86.Proofs.Unfold.all
+key_assist = refl
+
+schedule_1 : Sha2-schedule {w = 32} sha256
+    (0x64656667636465666263646561626364 # 128)
+    (0x68696a6b6768696a6667686965666768 # 128) msg1
+    ≡ 0xaa217fe1ff42247f3c57412480f45640 # 128
+unfolding X86.Proofs.Unfold.all
+schedule_1 = refl
+
+schedule_2 : Sha2-schedule {w = 32} sha256
+    (0x64656667636465666263646561626364 # 128)
+    (0x68696a6b6768696a6667686965666768 # 128) msg2
+    ≡ 0x3b893a19e8c5ec92fac627c89ae408a7 # 128
+unfolding X86.Proofs.Unfold.all
+schedule_2 = refl

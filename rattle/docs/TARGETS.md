@@ -67,3 +67,10 @@ There is no device artifact in this inventory.
 The [x87 inventory](../../x86-model/x86/docs/x87/README.md) maps the modeled
 server families to available hardware samples and explains how to repeat the
 FSINCOS comparison. It makes no additional compiler correctness claim.
+
+## Optional x86 cryptographic instructions
+
+The [instruction checks](../../x86-model/x86/docs/crypto/README.md) compare
+seven CPU results with AnTT arithmetic and exercise library test vectors when
+extensions are absent. The Linux target makes no AES, PCLMULQDQ or SHA
+requirement. Rattle's baseline SHA-256 steps use ordinary instructions.
