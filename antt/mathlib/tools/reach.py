@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """reach.py OUT FOLDER...: deletes OUT/src and writes there the modules of this library that the .antt and .rt files in those folders import, directly or not.
 
@@ -13,7 +15,7 @@ from functools import cache
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src"
-CHILD = re.compile(r"^pub mod (\S+)\n", re.M)
+CHILD = re.compile(r"^pub mod (\S+)\n", re.MULTILINE)
 COMMENT = re.compile(r"--(?<!\S--) .*")
 PATH = re.compile(r"mathlib\.(?<![\w.'-]mathlib\.)([^\s(){}\[\]⦃⦄,;]+)")
 WORD = re.compile(r"[^\s(){}\[\]⦃⦄,;]+")
@@ -35,7 +37,8 @@ def is_folder(path):
 def named(file):
     """The library's files that this one names, by a whole path or by a path from a folder."""
     text = CHILD.sub("", COMMENT.sub("", file.read_text("utf-8", "replace")))
-    paths = set(PATH.findall(text.replace("package.mathlib.", "mathlib.")))
+    text = text.replace("package.mathlib.", "mathlib.")
+    paths = set(PATH.findall(text))
     own = (
         ".".join(file.relative_to(SRC).with_suffix("").parts)
         if SRC in file.parents
