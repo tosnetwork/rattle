@@ -25,7 +25,10 @@ class ReviewTest(unittest.TestCase):
         def success(target):
             return {
                 "id": {"targetCompleted": {"label": target}},
-                "completed": {"success": True},
+                "completed": {
+                    "success": True,
+                    "outputGroup": [{"name": "default", "fileSets": [{"id": "0"}]}],
+                },
             }
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -49,11 +52,24 @@ class ReviewTest(unittest.TestCase):
         def wrong(target):
             return {
                 "id": {"targetCompleted": {"label": target + ".tests"}},
-                "completed": {"success": True},
+                "completed": {
+                    "success": True,
+                    "outputGroup": [{"name": "default", "fileSets": [{"id": "0"}]}],
+                },
             }
 
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             self.run_with_events(tmp, wrong)
+
+    def test_no_default_output(self):
+        def no_binary(target):
+            return {
+                "id": {"targetCompleted": {"label": target}},
+                "completed": {"success": True, "outputGroup": [{"name": "default"}]},
+            }
+
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            self.run_with_events(tmp, no_binary)
 
     def test_failed_build_does_not_yield_a_report(self):
         failure = subprocess.CalledProcessError(1, "bazel")

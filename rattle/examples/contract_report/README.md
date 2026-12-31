@@ -42,7 +42,8 @@ the changes are
 
 A program verdict is evidence for the selected binary under its build
 rules. Each report requires Bazel success and a matching successful
-target completion. Bazel may reuse cached actions. The report does not
+target completion with a nonempty default output group. Bazel may reuse
+cached actions. The report does not
 claim fresh or independent proof runs for individual functions. Failed
 builds and missing target completions stop the comparison. Old output
 files and axiom sidecars are never used as proof receipts.

@@ -93,6 +93,13 @@ def snapshot(package, output, revision, proved):
             ]
         if len(completed) != 1 or not completed[0].get("success"):
             raise ValueError(f"missing successful target completion: {target}")
+        if not any(
+            group.get("name") == "default"
+            and group.get("fileSets")
+            and not group.get("incomplete")
+            for group in completed[0].get("outputGroup", [])
+        ):
+            raise ValueError(f"missing default outputs: {target}")
         (dest / "completed.json").write_text(json.dumps(completed[0], indent=2))
     for row in rows.values():
         row["proof"] = "program verdict" if proved else "skipped"
