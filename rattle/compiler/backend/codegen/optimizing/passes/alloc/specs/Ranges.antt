@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What keeps the indices of the pass's tables in bounds. The pass is a search, so these are bounds
 -- and no more.
@@ -8,7 +10,7 @@ from Rattle.register_alloc.specs.TheConstants use
     clusters-CLUSTERS as CLUSTERS, order-POINTS as POINTS, vregs-MAX_VREGS as MAX_VREGS,
     vregs-RANGES as RANGES
 from Rattle.register_alloc.types use
-    Scratch, assign-SlotEnds as SlotEnds, operands-Operand as Operand,
+    Scratch, assign-OrderedRange as OrderedRange, assign-SlotEnds as SlotEnds, operands-Operand as Operand,
     operands-Operands as Operands, order-Link as Link, rewrite-RewriteCx as Cx,
     vregs-Assignment as Assignment, vregs-Kind as Kind, vregs-LiveRange as LiveRange,
     vregs-Origin as Origin, vregs-VReg as VReg, vregs-VRegs as VRegs, vregs-Walk as Walk
@@ -141,3 +143,9 @@ ScratchSized s = length s.reserved ≡ POINTS
 abbrev pub IsRow : Option ℕ → Type 0
 IsRow Option.none = Unit {0}
 IsRow (Option.some row) = row < CLUSTERS
+
+-- A buffered span still has to be processed even when the walk has no rows left.
+abbrev pub pending : OrderedRange → ℕ
+pending OrderedRange.End = 0
+pending OrderedRange.Disorder = 1
+pending (OrderedRange.Live start end) = 1
