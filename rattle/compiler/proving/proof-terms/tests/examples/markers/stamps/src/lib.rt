@@ -1,0 +1,52 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
+
+//! A struct with a private field of an associated type, which is `Copy` if that is. `copies` copies it.
+
+pub trait Zone {
+    type Offset;
+}
+
+#[derive(Clone, Copy)]
+pub struct Utc;
+
+impl Zone for Utc {
+    type Offset = Utc;
+}
+
+pub struct Fixed;
+
+#[derive(Clone, Copy)]
+pub struct Seconds(i32);
+
+impl Zone for Fixed {
+    type Offset = Seconds;
+}
+
+pub struct Stamp<Z: Zone> {
+    pub day: u32,
+    offset: Z::Offset,
+}
+
+impl<Z: Zone> Clone for Stamp<Z>
+where
+    Z::Offset: Copy,
+{
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<Z: Zone> Copy for Stamp<Z>
+where
+    Z::Offset: Copy,
+{}
+
+/// Its offset can be moved but does not implement Copy.
+pub struct Local;
+
+impl Zone for Local {
+    type Offset = Local;
+}

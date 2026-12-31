@@ -1,0 +1,8 @@
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+
+use stamps::{Local, Stamp};
+
+pub fn bad_twice(stamp: Stamp<Local>) -> (Stamp<Local>, Stamp<Local>) {
+    (stamp, stamp)
+}

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Impls of `Copy`. Each gets `uses`, for a goal that needs it.
 //!
@@ -285,6 +287,41 @@ pub fn bounded_arguments(implementation: ImplRef<'_>, lang: LangItem) -> Vec<usi
         }
     }
     positions
+}
+
+/// The associated types of the type's arguments that the impl bounds by this trait, as in
+/// `where T::Item: Copy`. Each has an argument's position, and the parts that lead on from that witness.
+/// It has `None` for any other type that isn't a parameter.
+pub fn bounded_parts(
+    implementation: ImplRef<'_>,
+    lang: LangItem,
+) -> Vec<Option<(usize, Vec<u32>)>> {
+    let mut found = Vec::new();
+    for bound in bounds_of(implementation.item()) {
+        if let HeadRef::Bound { of, .. } = bound.head_ref()
+            && implies(of, lang)
+            && let Some(subject) = bound.children().next()
+            && !matches!(subject.head(), Head::Parameter(_))
+        {
+            found.push(path_to_part(implementation, subject));
+        }
+    }
+    found
+}
+
+fn path_to_part(implementation: ImplRef<'_>, part: TypeRef<'_>) -> Option<(usize, Vec<u32>)> {
+    let (mut path, mut at) = (Vec::new(), part);
+    while let Head::Part(index) = at.head() {
+        path.push(index);
+        at = at.children().next()?;
+        for (position, argument) in implementation.self_ty().children().enumerate() {
+            if argument.is(at) {
+                path.reverse();
+                return Some((position, path));
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn is_bounded(item: ItemRef<'_>, index: u32, lang: LangItem) -> bool {

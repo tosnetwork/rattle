@@ -1,0 +1,31 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
+
+//! Copying another crate's struct, whose impl of `Copy` bounds an associated type.
+
+use stamps::{Fixed, Stamp, Utc, Zone};
+
+pub fn pass(stamp: Stamp<Utc>) -> Stamp<Utc> {
+    stamp
+}
+
+pub fn copy(stamp: &Option<Stamp<Fixed>>) -> Option<Stamp<Fixed>> {
+    *stamp
+}
+
+pub fn twice(stamp: Stamp<Fixed>) -> (Stamp<Fixed>, Stamp<Fixed>) {
+    (stamp, stamp)
+}
+
+pub fn copy_of_any<Z: Zone>(stamp: &Stamp<Z>) -> Stamp<Z>
+where
+    Z::Offset: Copy,
+{
+    *stamp
+}
+
+pub fn move_once(stamp: Stamp<stamps::Local>) -> Stamp<stamps::Local> {
+    stamp
+}
