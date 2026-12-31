@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 #![dialect(Rust)]
 
@@ -60,8 +62,20 @@ impl Shape for Triangle {
     }
 
     fn area(&self) -> f64 {
-        let s = self.perimeter() / 2.0;
-        (s * (s - self.0) * (s - self.1) * (s - self.2)).sqrt()
+        // Kahan's stable form of Heron's formula, with the sides sorted
+        // a >= b >= c. The textbook form rounds s - a to zero for a needle
+        // triangle such as (2^52, 2^52, 1) and reports an area of zero.
+        let (mut a, mut b, mut c) = (self.0, self.1, self.2);
+        if a < b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if a < c {
+            std::mem::swap(&mut a, &mut c);
+        }
+        if b < c {
+            std::mem::swap(&mut b, &mut c);
+        }
+        0.25 * ((a + (b + c)) * (c - (a - b)) * (c + (a - b)) * (a + (b - c))).sqrt()
     }
 
     fn perimeter(&self) -> f64 {
@@ -87,4 +101,31 @@ fn main() {
     let average = total / shapes.len() as f64;
     let above = shapes.iter().filter(|s| s.area() > average).count();
     println!("Total area {total:.2}, with {above} shapes above the average of {average:.2}");
+}
+
+#[test]
+fn triangle_areas() {
+    // At 2^52 the half perimeter rounds to the long side. The exact
+    // area sqrt(4 * side^2 - 1) / 4 rounds to side / 2.
+    let side = (1u64 << 52) as f64;
+    for (a, b, c, expected) in [
+        (side, side, 1.0, side / 2.0),
+        (3.0, 4.0, 5.0, 6.0),
+        (1.0, 2.0, 3.0, 0.0),
+        (0.0, 1.0, 1.0, 0.0),
+    ] {
+        for triangle in [
+            Triangle(a, b, c), Triangle(a, c, b), Triangle(b, a, c),
+            Triangle(b, c, a), Triangle(c, a, b), Triangle(c, b, a),
+        ] {
+            let area = triangle.area();
+            if a == side {
+                // The first factor rounds down from 2^53 + 1. Allow one
+                // adjacent f64 value on either side of the rounded reference.
+                assert!(area.to_bits().abs_diff(expected.to_bits()) <= 1);
+            } else {
+                assert_eq!(area, expected);
+            }
+        }
+    }
 }
