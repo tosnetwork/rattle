@@ -1,16 +1,19 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- Where an item in a body ends. It is skipped there, as a body is in a file, and is parsed apart.
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
 from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
 from Rattle.syntax.specs.Input use Input, group_len, past, size
 from Rattle.syntax.specs.Lookahead use
-    Test, at, at_block, at_byte, at_clause, at_list_end, next, second, second_is, token_len, ◌and◌,
+    Test, at, at_block, at_byte, at_clause, at_list_end, at_word, next, second, second_is, token_len, ◌and◌,
     ◌or◌
 from Rattle.syntax.types use
-    CloseBrace, CloseFragment, Identifier, Lifetime, parser-item_text-Part as Part
+    CloseBrace, CloseFragment, Identifier, Lifetime, Static, parser-item_text-Part as Part
 from RattleLemmas.Tests use if◌then◌else◌
+from RattleLemmas.Text use codes
 from std.Bool use not, ◌&&◌, ◌||◌
 from std.Option use Option, get_or, map, none as None, some as Some
 
@@ -23,6 +26,8 @@ ends_in_semicolon =
     next "use"
     or next "type"
     or next "static"
+    or at_word (codes "safe") and second_is Static
+    or next "ghost"
     or next "const" and (second_is Identifier or second "_")
 
 abbrev pub at_function : Test
