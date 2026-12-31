@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 module
 
 public import X86User.Linux.External.AttrUses
@@ -192,8 +194,10 @@ def Param.buffer (words : List U64) (a : U64) : Param → Buffer
   | .pollfds arg => ⟨a, 8 * argNat words arg, .read⟩
   | .fdSet arg => ⟨a, (argNat words arg + 63) / 64 * 8, .read⟩
   | .inIovec arg | .outIovec arg | .outIovecPartial arg =>
-    ⟨a, 16 * min 1 (argNat words arg), .read⟩
-  | .iovcnt arg => ⟨words.getD arg 0#64, 16 * min 1 a.toNat, .read⟩
+    let pairs := argNat words arg
+    ⟨a, if pairs ≤ᵇ UIO_MAXIOV then 16 * min 1 pairs else 0, .read⟩
+  | .iovcnt arg =>
+    ⟨words.getD arg 0#64, if a.toNat ≤ᵇ UIO_MAXIOV then 16 * min 1 a.toNat else 0, .read⟩
   | .optional p | .perhaps p | .checked _ p => p.buffer words a
   | _ => ⟨a, 0, .read⟩
 
