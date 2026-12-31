@@ -493,16 +493,31 @@ pub fn typing(arguments: &Arguments<'_>) -> Result<(), String>
     }
 
     let (inputs, made, untyped, proved) = read_theorem(arguments, &known, path)?;
-    let theorem = prover
-        .check_typing(
-            untyped,
-            &proved,
-            &contracts,
-            &interfaces,
-            &layouts,
-            arguments.limits,
-        )
-        .map_err(without_sources)?;
+    let theorem = match prover.check_typing(
+        untyped,
+        &proved,
+        &contracts,
+        &interfaces,
+        &layouts,
+        arguments.limits,
+    ) {
+        Ok(theorem) => theorem,
+        Err(errors) => {
+            if let [prover::Error::NotTyped(krate, _, reason)] = errors.as_slice()
+                && !reason.contains("step limit")
+                && reason.contains("RattleStatements.Linking.Parts.PartPasses")
+            {
+                let missing = inputs.missing_contracts(&interfaces);
+                if !missing.is_empty() {
+                    return Err(format!(
+                        "error: the MIR of `{}` fails its type check\n    the theorem read interfaces without matching `--contracts` in this step for {missing}\n    {reason}",
+                        krate.as_str()
+                    ));
+                }
+            }
+            return Err(without_sources(errors));
+        }
+    };
 
     // A verdict reads the untyped theorem, and type checks its own slice.
     if arguments.is_sliced {
