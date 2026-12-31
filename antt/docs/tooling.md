@@ -616,5 +616,3 @@ name only. The cache works under the flag. `antt info` and
 server, which takes no such flag: `"native-extensions": ["nat"]` at its top. The flag on the command line and
 that list, as written, together name every extension that a run trusts; the summary line says which of the two enabled each (the flag, where both name it),
 and so does a diagnostic at the top of a document in an editor (information, kind `NativeCode`).
-
-<!-- Modified by TOS Network in 2026. -->
