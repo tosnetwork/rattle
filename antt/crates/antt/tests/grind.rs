@@ -13944,3 +13944,37 @@ fn a_denied_equality_triggers_both_orders() {
     assert_eq!(said["absent"].0, "rejected");
     assert_eq!(said["absent"].1, "grind-goal-fails");
 }
+
+/// Constructor discrimination can prove a denial even when no hypothesis states it.
+#[test]
+fn a_denial_can_follow_from_distinct_constructors() {
+    let said = report(
+        "denial-colors",
+        "mod _ (f g : Color → ℕ)
+    (bound : (x y : Color) → ¬ (x ≡ y) → f x ≤ g y) where
+  distinct : f red ≤ g green
+  distinct = grind bound
+
+  same : f red ≤ g red
+  same = grind bound
+
+data Shade : Type 0 where
+  light : ℕ → Shade
+  dark : ℕ → Shade
+
+mod _ (f g : Shade → ℕ)
+    (bound : (x y : Shade) → ¬ (x ≡ y) → f x ≤ g y) where
+  parts : f (light 0) ≤ g (dark 0)
+  parts = grind bound
+
+  equal : f (dark 0) ≤ g (dark 0)
+  equal = grind bound
+",
+    );
+    assert_eq!(said["distinct"].0, "admitted", "{}", said["distinct"].2);
+    assert_eq!(said["parts"].0, "admitted", "{}", said["parts"].2);
+    for name in ["same", "equal"] {
+        assert_eq!(said[name].0, "rejected");
+        assert_eq!(said[name].1, "grind-not-looked-into");
+    }
+}

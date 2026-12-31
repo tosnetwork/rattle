@@ -500,11 +500,21 @@ impl Search<'_, '_, '_> {
                 ..key(3, &[main])
             }));
             return keys;
-        } else if (self.equated(it)).is_some_and(|two| within(&wanted, &BitSet::from_iter(two)))
-            || it.role.forward_denied().is_some()
-        {
+        } else if (self.equated(it)).is_some_and(|two| within(&wanted, &BitSet::from_iter(two))) {
             return keys;
         }
+        // Avoid the full cross-product for arithmetic rules such as parts_of_ne.
+        // For data types a denial may instead follow from distinct constructors.
+        if let Some(&denied) = it.role.forward_denied() {
+            let Says::Eq(x, _) = self.says(denied) else {
+                return keys;
+            };
+            let ty = self.type_head(x);
+            if self.data_of(ty).is_none() {
+                return keys;
+            }
+        }
+        let fallback = keys.len();
         let (settled, from_below) = match end.first() {
             Some(&first) => self.settled(c, Some(first)),
             None => Default::default(),
@@ -558,6 +568,13 @@ impl Search<'_, '_, '_> {
         }));
         keys.extend(none.then(|| self.at_an_edge(c, &all)).flatten());
         keys.extend(none.then(|| self.by_applied_variables(c, &all)).flatten());
+        // Try actual denials first. A premise may also follow from the arguments themselves,
+        // as for distinct constructors. Keep the ordinary triggers for the late search.
+        if it.role.forward_denied().is_some() {
+            for key in &mut keys[fallback..] {
+                key.stage = key.stage.max(3);
+            }
+        }
         keys
     }
 
@@ -608,8 +625,7 @@ impl Search<'_, '_, '_> {
     }
 
     /// A premise `¬ P` (i.e. `P → ⊥`) whose negated statement `P` shows every non-type variable of the lemma.
-    /// Such rules (e.g. `parts_of_ne`, `parts_of_not-≤`) fire on denials in context (`asked_by_denials`), not on cross-products of
-    /// calls in their conclusion.
+    /// Try denials in context (`asked_by_denials`) before combining calls in the conclusion.
     fn denial_premise(&mut self, it: &Lemma) -> Option<St> {
         let mut wanted = BitSet::from_iter(it.variables());
         for k in it.variables().filter(|&k| it.args[k].a_type) {
@@ -717,7 +733,8 @@ impl Search<'_, '_, '_> {
             let shown = self.shows(c, n).0;
             let leads = calls.is_empty() && !matches!(self.head(n), Head::Op(_));
             let plain = (shown.iter()).all(|k| self.is_an_enumeration(c.it.args[k].ty));
-            if shown.meets(&left) && (leads || !plain) {
+            // A late denial key may need two enumeration arguments to distinguish constructors.
+            if shown.meets(&left) && (leads || !plain || c.it.role.forward_denied().is_some()) {
                 left = left.less(&shown);
                 calls.push(n);
             }
