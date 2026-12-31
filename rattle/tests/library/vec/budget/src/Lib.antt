@@ -1,0 +1,58 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use max, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from native.Nat use le-max_left, le-max_right, max-le, mul-le-mul_right
+from std.Path use ◌≡◌
+
+-- A successful request must fit. Saturation or overflow that returns an error is outside this trace.
+abbrev pub next : ℕ → ℕ → ℕ → ℕ
+next floor needed cap = max (max needed (2 * cap)) floor
+
+-- Each step models successful reservation. A push needs the old length plus one.
+-- The first index is current capacity. The second sums all requested capacities, including reallocations.
+pub data Trace (floor limit : ℕ) : ℕ → ℕ → Type 0 where
+  empty : Trace floor limit 0 0
+  spare : (c paid n : ℕ) → Trace floor limit c paid → n ≤ c → n ≤ limit → Trace floor limit c paid
+  grow : (c paid n : ℕ) → Trace floor limit c paid → c < n → n ≤ limit
+      → Trace floor limit (next floor n c) (paid + next floor n c)
+
+mod _ {floor limit : ℕ} where
+  pub cumulative : (c paid : ℕ) → Trace floor limit c paid → paid ≤ 2 * c
+  cumulative _ _ empty = omega
+  cumulative _ _ (spare c paid n t fits small) = cumulative c paid t
+  cumulative _ _ (grow c paid n t full small) =
+      omega (cumulative c paid t, le-max_right n (2 * c),
+          le-max_left (max n (2 * c)) floor)
+
+  pub capacity : (c paid : ℕ) → Trace floor limit c paid → c ≤ max (2 * limit) floor
+  capacity _ _ empty = omega
+  capacity _ _ (spare c paid n t fits small) = capacity c paid t
+  capacity _ _ (grow c paid n t full small) =
+      max-le (max-le (omega (small, le-max_left (2 * limit) floor))
+          (omega (full, small, le-max_left (2 * limit) floor))) (le-max_right (2 * limit) floor)
+
+  pub client : (c paid size : ℕ) → Trace floor limit c paid
+      → paid * size ≤ (2 * max (2 * limit) floor) * size
+  client c paid size t = mul-le-mul_right size (omega (cumulative c paid t, capacity c paid t))
+
+pub zero_bytes : (paid : ℕ) → paid * 0 ≡ 0
+zero_bytes paid = omega
+
+-- Reserve one slot, push one byte, reserve one more, then reserve eight more.
+pub byte_trace : Trace 8 9 16 24
+byte_trace = grow 8 8 9
+    (spare 8 8 2 (spare 8 8 1 (grow 0 0 1 empty omega omega) omega omega) omega omega)
+    omega omega
+
+-- Zero-sized units grow to four slots, then reuse one. This still makes one zero-byte request.
+pub unit_trace : Trace 4 3 4 4
+unit_trace = spare 4 4 1 (grow 0 0 3 empty omega omega) omega omega
+
+-- Five eight-byte pushes grow on the first and fifth calls.
+pub word_trace : Trace 4 5 8 12
+word_trace = grow 4 4 5
+    (spare 4 4 4
+        (spare 4 4 3 (spare 4 4 2 (grow 0 0 1 empty omega omega) omega omega) omega omega)
+        omega omega)
+    omega omega
