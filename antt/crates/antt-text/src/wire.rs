@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A value as bytes, for a later run of the same build. So this is no format: it
 //! changes with the types, and whoever stores it does so under the build's id.
@@ -30,6 +32,9 @@ pub struct Out {
     bytes: Vec<u8>,
     /// the shared values written so far, each with its number: by address and type, since empty lists of several types may lie at one address
     shared: Map<(usize, std::any::TypeId), u64>,
+    /// Keep each allocation alive until its address is no longer a key. A temporary
+    /// could otherwise give its address to an unrelated value of the same type.
+    kept: Vec<Box<dyn std::any::Any>>,
     /// shared texts go by what they say, so that the bytes do not show which holders happened to share one
     texts: TextMap<Arc<str>, usize>,
     depth: u32,
@@ -100,11 +105,16 @@ impl Out {
     fn shared<T: ?Sized + 'static>(
         &mut self,
         address: usize,
+        owner: Option<&Arc<T>>,
         put: impl FnOnce(&mut Out) -> Option<()>,
     ) -> Option<()> {
         let address = (address, std::any::TypeId::of::<T>());
         if let Some(&number) = self.shared.get(&address) {
             return number.put(self);
+        }
+        // Strings already have an owner in texts. Only clone on a cache miss.
+        if let Some(owner) = owner {
+            self.kept.push(Box::new(Arc::clone(owner)));
         }
         0u64.put(self)?;
         put(self)?;
@@ -234,7 +244,7 @@ impl Wire for Arc<str> {
     fn put(&self, to: &mut Out) -> Option<()> {
         let address = Arc::as_ptr(self).cast::<u8>().addr();
         let first = *to.texts.entry(Arc::clone(self)).or_insert(address);
-        to.shared::<str>(first, |to| to.text(self))
+        to.shared::<str>(first, None, |to| to.text(self))
     }
 
     fn take(from: &mut In<'_>) -> Option<Arc<str>> {
@@ -254,7 +264,9 @@ impl Wire for antt_bytes::reads::ReadKind {
 
 impl<T: Wire + 'static> Wire for Arc<[T]> {
     fn put(&self, to: &mut Out) -> Option<()> {
-        to.shared::<[T]>(Arc::as_ptr(self).cast::<u8>().addr(), |to| to.list(self))
+        to.shared::<[T]>(Arc::as_ptr(self).cast::<u8>().addr(), Some(self), |to| {
+            to.list(self)
+        })
     }
 
     fn take(from: &mut In<'_>) -> Option<Arc<[T]>> {
@@ -264,7 +276,7 @@ impl<T: Wire + 'static> Wire for Arc<[T]> {
 
 impl<T: Wire + 'static> Wire for Arc<T> {
     fn put(&self, to: &mut Out) -> Option<()> {
-        to.shared::<T>(Arc::as_ptr(self).addr(), |to| {
+        to.shared::<T>(Arc::as_ptr(self).addr(), Some(self), |to| {
             to.one_deeper(|to| T::put(self, to))
         })
     }
@@ -506,5 +518,33 @@ mod tests {
         assert!(bytes_of(&deep(DEEPEST - 1)).is_some() && bytes_of(&deep(DEEPEST)).is_none());
         // (a list that claims more than the bytes hold takes no more room than they could fill)
         assert!(value_of::<Vec<u64>>(&bytes_of(&(u64::MAX >> 1)).expect("a number")).is_none());
+    }
+
+    #[test]
+    fn temporary_values_remain_distinct_and_shared_values_stay_shared() {
+        let mut out = Out::default();
+        let write = |out: &mut Out, n: u64| {
+            let scalar = Arc::new(n);
+            let list: Arc<[u64]> = Arc::from([n, n]);
+            for _ in 0..2 {
+                scalar.put(out).unwrap();
+                list.put(out).unwrap();
+            }
+            (Arc::downgrade(&scalar), Arc::downgrade(&list))
+        };
+        let (scalar, list) = write(&mut out, 111);
+        // Check ownership directly: allocator reuse is not deterministic.
+        assert!(scalar.upgrade().is_some() && list.upgrade().is_some());
+        write(&mut out, 222);
+        type Pair = (Arc<u64>, Arc<[u64]>);
+        type Repeated = (Pair, Pair);
+        let (first, second): (Repeated, Repeated) = value_of(&out.bytes).unwrap();
+        for ((a, b), (c, d), n) in [(first.0, first.1, 111), (second.0, second.1, 222)] {
+            assert_eq!(*a, n);
+            assert_eq!(&*b, &[n, n]);
+            assert!(Arc::ptr_eq(&a, &c) && Arc::ptr_eq(&b, &d));
+        }
+        drop(out);
+        assert!(scalar.upgrade().is_none() && list.upgrade().is_none());
     }
 }
