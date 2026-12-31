@@ -1,5 +1,12 @@
 # The record of attack: AnTT's, and the public record of other systems
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
+**Historical scope.** The counts and open cases below describe revision `3237c1496`. In this version, a check stops if it cannot remove old carried parts (C125). It also reports a source inspection error before accepting an interface in place of missing source (part of E291). The other E291 cases remain open.
+
 `overview.md` has the summary; this page has the rows.
 It was first counted on 2026-11-24. Nearly all rows were found by AI agents that attacked or read the code, on made-up text.
 A *wrong yes* is a text that AnTT accepted and should have refused, or that meant another term than it reads.
