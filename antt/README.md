@@ -65,6 +65,24 @@ cargo build --release -p antt -p antt-core
 
 Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the rest of the documentation. [The standard library](lib/README.md) is in `lib/`, `editors/` has grammars for AnTT, and `antt lsp` provides a language server. Files ported from other projects are under `third_party/` and symlinked into the correct locations, so copy folders such as `lib/` with `cp -rL`.
 
+## Standalone Linux checker
+
+From a clean checkout on x86-64 Linux with rustup, GNU coreutils and Bash, run the following from the repository root. Use a fresh absolute Cargo home without configuration overrides. The first build needs network access.
+
+```sh
+set -eu
+git rev-parse HEAD
+CARGO_HOME=$(mktemp -d)
+export CARGO_HOME
+./rattle/bootstrap/antt.sh
+(cd rattle/build/cargo/release && sha256sum --check SHA256SUMS)
+(cd antt && ../rattle/build/cargo/release/antt check --no-cache docs/primer/src/Toy.antt)
+```
+
+Repeat in another checkout of the same revision with a separate Cargo home and compare both SHA256SUMS files. The script uses the nightly-2026-08-15 toolchain in antt/rust-toolchain.toml, its x86_64-unknown-linux-musl target and a copy of antt/Cargo.lock. The stage 0 build substitutes rattle/bootstrap/image/for-antt for mimalloc, reads flags from rattle/bazel/rust.bzl and links with rust-lld through the bootstrap wrapper. It checks the resolved registry sources and checksums against the original lock. It reserves antt/target/for-antt for a link to the allocator. Run it separately from a bootstrap in the same tree because they share build/cargo.
+
+Matching digests test reproducibility under these inputs. Correctness still depends on the build host, toolchain, dependencies, allocator and checker. The example bypasses the trusted cache. See the trusted base below.
+
 ## Trusted base
 
 This repository contains a fast AnTT kernel and a slow AnTT kernel, the latter of which was verified via [Aeneas](https://github.com/AeneasVerif/aeneas)[^5] (an interesting project would be to bootstrap, writing the fast AnTT kernel in Rattle). `antt check` trusts the fast kernel, the serializer and other code that pass terms to it, any cache from previous runs, any enabled native extensions, the third-party crates `libc`, `num-bigint`, and `mimalloc`, and the Rust toolchain. It also trusts that the elaborator and any plugins transform your source into the intended statement. As a final check for an important theorem, you can recheck it with a fresh cache and the slow kernel:
