@@ -1,0 +1,43 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, false, true
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- A logical table indexed by both the hash and the full key.
+abbrev pub Slots : Type 0
+Slots = ℕ → ℕ → Option ℕ
+
+mod _ (hash : ℕ → ℕ → ℕ) (eq : ℕ → ℕ → Bool)
+    (same : (n : ℕ) → eq n n ≡ true) where
+  abbrev pub lookup : ℕ → Slots → ℕ → Option ℕ
+  lookup seed slots key = slots (hash seed key) key
+
+  abbrev pub write : ℕ → Slots → ℕ → Option ℕ → Slots
+  write seed slots key value h k =
+      cond (eq h (hash seed key)) (cond (eq k key) value (slots h k)) (slots h k)
+
+  pub read_write : (s : ℕ) (t : Slots) (k : ℕ) (v : Option ℕ)
+      → lookup s (write s t k v) k ≡ v
+  read_write s t k v = rw (same (hash s k), same k) refl
+
+  pub insert : (s : ℕ) (t : Slots) (k v : ℕ)
+      → lookup s (write s t k (some v)) k ≡ some v
+  insert s t k v = read_write s t k (some v)
+
+  pub remove : (s : ℕ) (t : Slots) (k : ℕ)
+      → lookup s (write s t k none) k ≡ none
+  remove s t k = read_write s t k none
+
+  pub collision : (s : ℕ) (t : Slots) (k q : ℕ) (v : Option ℕ)
+      → hash s q ≡ hash s k → eq q k ≡ false
+      → lookup s (write s t k v) q ≡ lookup s t q
+  collision s t k q v hit distinct = rw (hit, same (hash s k), distinct) refl
+
+  -- Comparing the same key at a different hash position cannot rely on the write.
+  pub other_position : (s r : ℕ) (t : Slots) (k : ℕ) (v : Option ℕ)
+      → eq (hash r k) (hash s k) ≡ false
+      → lookup r (write s t k v) k ≡ lookup r t k
+  other_position s r t k v apart = rw apart refl
