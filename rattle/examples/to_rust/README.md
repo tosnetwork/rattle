@@ -54,3 +54,7 @@ A proof for the Rust artifact would also need a semantics for the Rust source,
 a proof that the translation preserves the contract and an argument connecting
 that source to the executable produced by the Rust toolchain. The comparison
 does not establish resource bounds or termination on other machines.
+
+For a [contract change report](../contract_report/README.md), see what
+happens when a later version drops the requirement to return one of the
+inputs. The new implementation can return 255 even for 2 and 3.
