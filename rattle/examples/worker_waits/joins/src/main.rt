@@ -1,0 +1,15 @@
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+use std::thread;
+
+fn main() {
+    let mut total = 0u32;
+    for i in 0..100u32 {
+        let (a, _) = thread::join(move || i + 17, || ());
+        assert_eq!(a, i + 17);
+        total += 1;
+    }
+    assert_eq!(total, 100);
+}
