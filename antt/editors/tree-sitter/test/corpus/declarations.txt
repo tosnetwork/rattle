@@ -1,3 +1,8 @@
+Copyright 2026 Anthropic PBC
+Copyright 2026 TOS Network
+SPDX-License-Identifier: Apache-2.0
+Modified by TOS Network in 2026.
+
 ================
 Blocks by layout
 ================
@@ -258,6 +263,53 @@ from x = from
     (name))
   (clause
     (name)
+    (name)
+    (sign)
+    (name)))
+
+====================================
+An instances line, and from a name
+====================================
+
+pub instances ring = (ring_monoid, ring_group)
+instances s = (a, b)
+instances = x
+
+---
+
+(source_file
+  (instances_declaration
+    (keyword)
+    (keyword)
+    (name)
+    (sign)
+    (parentheses
+      (name)
+      (name)))
+  (instances_declaration
+    (keyword)
+    (name)
+    (sign)
+    (parentheses
+      (name)
+      (name)))
+  (clause
+    (name)
+    (sign)
+    (name)))
+
+====================================
+A public instances declaration with a single name
+====================================
+
+pub instances defaults = base
+
+---
+
+(source_file
+  (instances_declaration
+    (keyword)
+    (keyword)
     (name)
     (sign)
     (name)))

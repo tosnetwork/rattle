@@ -1,5 +1,7 @@
 ; Copyright 2026 Anthropic PBC
+; Copyright 2026 TOS Network
 ; SPDX-License-Identifier: Apache-2.0
+; Modified by TOS Network in 2026.
 
 ; Of two patterns for one node the later wins.
 
@@ -26,6 +28,7 @@
   name: (name) @function
   (#not-match? @function "^[A-Zℕℤℚℝ]"))
 (ruleset_declaration name: (name) @function)
+(instances_declaration name: (name) @function)
 (data_declaration name: (name) @type)
 (record_declaration name: (name) @type)
 (module_declaration name: (name) @module)
