@@ -1,12 +1,20 @@
 # Running tests
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Changed by the Rattled project: a test may have data. -->
+<!-- Modified by TOS Network in 2026. -->
+
 A `#[test] fn name() { .. }` passes if it returns. Each runs in a process of its own, so an abort or a timeout fails only that test. `#[cfg(test)]` marks other items that only tests use. `stack/BUILD.bazel` shows the `rattle_test` rule, which runs them one at a time with `bazel/run_tests.sh`.
 
 - **A test may have a result,** as `main` may. Then it fails if that is an `Err` or a `u8` other than 0, and nothing can call it. Outside the dialect, one that returns a `Result` has to be `#[unconfined]`.
 - **`#[should_panic]`** makes it pass only if it panics, on any thread. With `(expected = "text")`, the message has to have that text.
 - **`#[ignore]`** compiles and proves it, but doesn't run it.
 
-A crate's `test_deps` are the crates that only its tests name, as in `checked`.
+A crate's `test_deps` are the crates that only its tests name, as in `checked`. Its `rattle_test` lists the files that its tests read in `data`, and they find them by their paths in the workspace.
+
+For example, `checked/BUILD.bazel` declares both a file and a filegroup. The test can read the filegroup's outputs and its own runtime files. When running a built test outside Bazel, start it in the workspace directory inside its runfiles tree.
 
 ## Tests are proved
 

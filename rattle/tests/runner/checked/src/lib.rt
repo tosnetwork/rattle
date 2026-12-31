@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a test reads a file.
+// Modified by TOS Network in 2026.
 
-//! Only the test names `halves`.
+//! Only a test names `halves`.
 
 pub fn quarter(number: u8) -> u8 {
     number / 4
@@ -10,4 +13,14 @@ pub fn quarter(number: u8) -> u8 {
 #[test]
 fn is_two_halves() {
     assert_eq!(quarter(8), halves::half(4));
+}
+
+#[test]
+#[unconfined]
+fn reads_its_data() -> std::io::Result<()> {
+    std::fs::read("tests/runner/checked/BUILD.bazel")?;
+    std::fs::read("tests/runner/checked/src/lib.rt")?;
+    let indirect = std::fs::read("tests/runner/checked/indirect.txt").expect("missing indirect.txt");
+    assert_eq!(indirect.as_slice(), b"Copyright 2026 TOS Network\n");
+    Ok(())
 }

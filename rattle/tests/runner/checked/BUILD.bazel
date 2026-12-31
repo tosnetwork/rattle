@@ -1,5 +1,8 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a test reads a file.
+# Modified by TOS Network in 2026.
 
 load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 
@@ -13,4 +16,14 @@ rattle_test(
     name = "checked_test",
     size = "small",
     crate = ":checked",
+    data = [
+        "BUILD.bazel",
+        ":fixtures",
+    ],
+)
+
+filegroup(
+    name = "fixtures",
+    srcs = ["src/lib.rt"],
+    data = ["indirect.txt"],
 )
