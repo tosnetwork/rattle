@@ -25,7 +25,23 @@ Each line of `crates` has a crate's name, its root file relative to that list, a
 
 `core` alone takes a few minutes, and the compiler about two hours on 12 cores. For large crates, stage 0 writes each import round to the work directory. The next process replays earlier macro expansions with the saved bindings. Use a fresh work directory after changing source files or switching between versions of stage 0.
 
-On x86-64 Linux with `JOBS=2` and `JOB_MEMORY=4`, splitting the imports of `std` reduced the largest process for that step from 3.48 to 2.56 GiB. The sum of the import step times grew from 44.62 to 61.30 seconds. Cutting the compiler's items into batches still needed 7.29 GiB in one process. These are measurements on the compiler at `6715e4085` with and without the change. The job setting does not cap the memory of every step.
+We measured two concurrent source bootstraps on x86-64 Linux, each pinned to two
+logical CPUs with `JOBS=2` and `JOB_MEMORY=4`. Both started with fresh stage 0 work
+directories on `6715e4085`. One included the split imports. Both used
+[`compile_with_antt`](../../bootstrap/steps.sh), which invokes `stage0.sh --unproved`
+to build the first compiler. GNU time recorded elapsed seconds (`%e`) and maximum
+resident set size in KiB (`%M`) separately for each AnTT process.
+
+| Step | Original | Split imports |
+| --- | ---: | ---: |
+| Peak RSS of the largest `std` import process | 3.48 GiB | 2.56 GiB |
+| Sum of elapsed times for the `std` import steps | 44.62 s | 61.30 s |
+| Peak RSS of the process that cuts items into batches (`StepEnds`) | 7.29 GiB | 7.29 GiB |
+
+The split run had three import rounds and a final merge for `std`. Step times can
+overlap. A single process can exceed `JOB_MEMORY`, and concurrently running
+processes can use more memory together. These numbers do not measure total host
+memory or a run with proofs enabled.
 
 | Variable | Meaning | Default |
 |---|---|---|

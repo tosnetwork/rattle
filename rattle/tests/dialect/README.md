@@ -21,6 +21,31 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 - **It may start with a byte order mark or a `#!` line,** which are ignored.
 - **As a root, it makes `core` and `alloc` both name `std`,** if the crate depends on that. The build decides this, so `#![no_std]` changes nothing.
 
+## Joining a thread and locking a mutex
+
+The [Threads example in the guide](../../docs/GUIDE.md#threads) describes plain Rattle.
+Compare [plain Rattle](join_lock_plain/src/main.rt) and [the Rust dialect](join_lock_dialect/src/main.rs).
+Both import `std::thread` and `std::sync::Mutex`, join a worker that returns `42u8`,
+then lock a mutex holding the result and check the value through the guard.
+
+| Call in these examples | Plain Rattle | Rust dialect |
+| --- | --- | --- |
+| `handle.join()` | `u8` | `Result<u8, Infallible>` |
+| `mutex.lock()` | `MutexGuard<u8>` | `Result<MutexGuard<u8>, PoisonError<MutexGuard<u8>>>` |
+
+Use the value and guard directly in the plain version. The Rust dialect example
+uses `unwrap()` on each result. You can also match on the result. These types
+describe Rattle's library wrappers. The [other thread test](threads/src/main.rt)
+explicitly imports `std::lang::rust::native::thread`, so its calls use the native
+thread API even inside a Rust dialect module.
+
+Run both examples from `rattle/` with the default backend, baseline backend and interpreter.
+
+```sh
+bazel test --define checked=off --jobs=4 --nocache_test_results \
+  //tests/dialect/join_lock_plain:all //tests/dialect/join_lock_dialect:all
+```
+
 ## Conditions
 
 A `.rs` file can use `cfg`, `cfg_attr` and `cfg!`, and so can a macro that it calls. A `.rt` file has only `cfg(test)`, so no other condition can add or remove a contract. A contract may still name an item that one chooses, or get an argument from such a macro.
