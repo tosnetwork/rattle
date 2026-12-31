@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Hints {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -17,8 +19,8 @@ parser-hints-after_hints = record {
         (λ at. now.for-counter-initial ≤ now.for-end → at ≤ now.for-end) now.for-counter
         λ end-at.
           (now.end.input ≡ now.args.tokens.now.input)
-          × (after_hints MAX_FILE_BYTES now.is_closure now.args.tokens.now.rest
-              ≡ after_hints (MAX_FILE_BYTES - end-at) now.is_closure now.end.rest);
+          × (after_hints MAX_FILE_BYTES now.is_closure now.args.inner_only now.args.tokens.now.rest
+              ≡ after_hints (MAX_FILE_BYTES - end-at) now.is_closure now.args.inner_only now.end.rest);
 }
 
 abbrev pub parser-hints-skip_bracket : goal.parser-hints-skip_bracket-given {0}

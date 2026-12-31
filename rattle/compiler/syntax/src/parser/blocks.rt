@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Blocks, statements, and the expressions that end in a block.
 
@@ -21,7 +23,7 @@ use crate::error::Error;
 use crate::form::Form;
 use crate::operator::ASSIGNMENT;
 use crate::parser::expressions::{WITH_STRUCTS, condition, expression};
-use crate::parser::hints::hints;
+use crate::parser::hints::{hints, skip_hints};
 use crate::parser::item_text::item_text;
 use crate::parser::items::at_item;
 use crate::parser::macros::{braced_call, starts_braced_call};
@@ -58,7 +60,11 @@ fn open_block(parser: &mut Parser<'_>)
     ensures reads { Advances parser.old parser.new }
 {
     if at_block(parser) {
-        parser.skip()
+        parser.skip();
+        // Inner hints belong to the block, even when it has no statements.
+        if parser.at(Pound) && parser.second_is(Bang) {
+            skip_hints(parser, false, true);
+        }
     } else {
         parser.fail(Error::Expected(OpenBrace))
     }

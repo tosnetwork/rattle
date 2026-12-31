@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- Weakest preconditions for the parser's steps, under the steps' own names.
 pub mod Single
@@ -53,7 +55,7 @@ abbrev pub eat : TokenKind → Rule
 eat kind = after kind nothing ∣ nothing
 
 abbrev pub hints : Rule
-hints = at Pound ⇒ skip_hints false ∣ nothing
+hints = at Pound ⇒ skip_hints false false ∣ nothing
 
 abbrev pub expect : TokenKind → Rule
 expect kind = after kind nothing ∣ fail
