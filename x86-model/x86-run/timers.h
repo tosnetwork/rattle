@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 // The guest's timers belong to the runner.
 #include <signal.h>
 
@@ -15,3 +17,7 @@ int withdrawn_timer(siginfo_t *found);
 
 // The guest took a signal with this count.
 void note_overrun(unsigned timer, int count);
+
+// A forked runner has no timers, so it drops the ones it copied, and any
+// withdrawal not yet heard.
+void forget_timers(void);
