@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A scripted editor session against a stub front end: framing, the request loop, position
 //! and token encoding, and the protocol shapes the editor relies on.
@@ -349,6 +351,35 @@ fn framing_round_trips_and_skips_other_headers() {
     assert_eq!(got, vec![m]);
     assert!(read_message(&mut &b""[..]).unwrap().is_none());
     assert!(read_message(&mut &b"Content-Length: nope\r\n\r\n"[..]).is_err());
+}
+
+#[test]
+fn framing_rejects_an_overlong_header_line_and_a_duplicate_content_length() {
+    // A header line far past the 8 KiB bound is an error, not an allocation: before this
+    // bound, such a line was read whole before `Content-Length` was ever checked.
+    let long = format!("X-Pad: {}\r\n\r\n", "a".repeat(9000));
+    assert!(read_message(&mut long.as_bytes()).is_err());
+    // The same with no newline at all (the input ends inside the line).
+    let unterminated = "a".repeat(9000);
+    assert!(read_message(&mut unterminated.as_bytes()).is_err());
+    // A line exactly at the bound (8192 bytes including the CRLF) is still accepted.
+    let at_limit = format!(
+        "X-Pad: {}\r\nContent-Length: 2\r\n\r\n{{}}",
+        "a".repeat(8192 - "X-Pad: ".len() - 2)
+    );
+    assert_eq!(
+        read_message(&mut at_limit.as_bytes()).unwrap(),
+        Some(b"{}".to_vec())
+    );
+    // One byte past it is not.
+    let past_limit = format!(
+        "X-Pad: {}\r\nContent-Length: 2\r\n\r\n{{}}",
+        "a".repeat(8193 - "X-Pad: ".len() - 2)
+    );
+    assert!(read_message(&mut past_limit.as_bytes()).is_err());
+    // Two Content-Length headers, even agreeing ones, leave the body length ambiguous.
+    assert!(read_message(&mut &b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}"[..]).is_err());
+    assert!(read_message(&mut &b"Content-Length: 2\r\ncontent-length: 99\r\n\r\n{}"[..]).is_err());
 }
 
 #[test]
@@ -1669,4 +1700,75 @@ fn uris_and_paths() {
     assert_eq!(uri_to_path("untitled:Untitled-1"), "untitled:Untitled-1");
     assert_eq!(path_to_uri("/a/b c.antt"), "file:///a/b%20c.antt");
     assert_eq!(uri_to_path(&path_to_uri("/tmp/λ.antt")), "/tmp/λ.antt");
+}
+
+#[test]
+fn framing_keeps_split_messages_separate() {
+    let text = "Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: 4\r\n\r\n\"λ\"Content-Length: 2\r\n\r\n{}";
+    // A BufReader can bypass its buffer for the body. Limit the underlying reader too.
+    struct Bytewise<'a>(&'a [u8]);
+    impl std::io::Read for Bytewise<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = buf.len().min(1);
+            self.0.read(&mut buf[..n])
+        }
+    }
+    let mut input = std::io::BufReader::with_capacity(1, Bytewise(text.as_bytes()));
+    assert_eq!(
+        read_message(&mut input).unwrap().unwrap(),
+        "\"λ\"".as_bytes()
+    );
+    assert_eq!(read_message(&mut input).unwrap().unwrap(), b"{}");
+    assert_eq!(read_message(&mut input).unwrap(), None);
+}
+
+#[test]
+fn framing_reports_invalid_headers_as_protocol_errors() {
+    for text in [
+        "Content-Length: 2\r\ncontent-length: 2\r\n\r\n{}",
+        "Content-Length: 1\r\ncontent-length: 2\r\n\r\n{}",
+        "Content-Length: 2\r\n",
+        "Content-Length: +2\r\n\r\n{}",
+        "Content-Length: 2\r\r\n\r\n{}",
+        "Content-Length: 268435457\r\n\r\n",
+        "Content-Length: \r\n\r\n",
+    ] {
+        let error = read_message(&mut text.as_bytes()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+}
+
+#[test]
+fn framing_counts_the_blank_line_and_resets_the_budget_for_each_message() {
+    let line = |n: usize| format!("X: {}\r\n", "a".repeat(n - 5));
+    let prefix = line(8192).repeat(7);
+    let end = "Content-Length: 2\r\n\r\n";
+    let remaining = 65536 - prefix.len() - end.len();
+    let frame = |n| format!("{prefix}{}{end}{{}}", line(n));
+    let pair = format!("{}{}", frame(remaining), frame(remaining));
+    let mut input = pair.as_bytes();
+    for _ in 0..2 {
+        assert_eq!(read_message(&mut input).unwrap().unwrap(), b"{}");
+    }
+    assert_eq!(read_message(&mut input).unwrap(), None);
+    let error = read_message(&mut frame(remaining + 1).as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn framing_stops_the_request_loop_on_a_duplicate_length() {
+    let mut input = &b"Content-Length: 2\nCONTENT-LENGTH: 2\n\n{}"[..];
+    let mut output = Vec::new();
+    let error = run(&mut input, &mut output, &[&Stub]).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(error.to_string().contains("duplicate Content-Length"));
+    // Stop at the duplicate header, before the blank line and body.
+    assert_eq!(input, b"\n{}");
+    assert!(output.is_empty());
+    assert_eq!(
+        read_message(&mut &b"content-length: 2\n\n{}"[..])
+            .unwrap()
+            .unwrap(),
+        b"{}"
+    );
 }
