@@ -1,0 +1,16 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
+
+load("//tests:defs.bzl", "program_test")
+
+# Check narrowing with both generators and both optimized builds.
+program_test(
+    name = "narrow_inline",
+    deps = ["//library/std"],
+    proved = False,
+    interpret = False,
+    optimize_too = True,
+    output = "expected.out",
+)
