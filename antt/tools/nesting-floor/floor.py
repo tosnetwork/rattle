@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Open Rattle contributors, 2026.
+# Modified by TOS Network in 2026.
 
 """Checks that a build of antt still admits a deep nest of recursive calls: a floor under how deep a text may nest.
 
@@ -283,8 +286,16 @@ def cases():
                 "not",
             ),
         ]:
+            if name == "killed-namelessly" and 40 not in signal.valid_signals():
+                print(
+                    f"{HERE}: the case {name} is left out: this system has no signal 40"
+                )
+                continue
             made[name] = stand_in(d, name, body)
-            got, said = verdict(made[name], 2_000, seconds=1)
+            # (only never-ends tests the time limit; a stand-in that a signal kills may wait for a core dump handler)
+            got, said = verdict(
+                made[name], 2_000, seconds=1 if name == "never-ends" else SECONDS
+            )
             if (
                 got != want
                 or any(w not in said for w in words)
