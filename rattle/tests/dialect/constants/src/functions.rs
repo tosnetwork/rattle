@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A `const fn` gives the same while compiling as at run time.
 
@@ -48,6 +50,7 @@ const NOTHING: Vec<u8> = Vec::new();
 const _: () = assert!(half(8) == 4);
 
 pub fn check() {
+    duration_conversions();
     assert!(SQUARES[5] == 25 && squares()[5] == 25);
     assert!(MIXED == -5 && mix(11, 5) == -5);
     assert!(SHARES.0 == 25 && SHARES.1 == 255);
@@ -55,4 +58,34 @@ pub fn check() {
     assert!(WIDTHS[8] == 3 && UNDEFINED.to_bits() == 0x7fc0_0000);
     assert!(NOTHING.is_empty());
     assert!([0u8; half(6) as usize].len() == 3);
+}
+
+fn duration_conversions() {
+    use std::time::Duration;
+    const SPAN: Duration = Duration::from_millis(1500);
+    const TICK: Duration = Duration::from_nanos(1);
+    const SECONDS: (f64, f32) = (SPAN.as_secs_f64(), TICK.as_secs_f32());
+    const RATIOS: (f64, f32) = (
+        Duration::MAX.div_duration_f64(SPAN),
+        SPAN.div_duration_f32(TICK),
+    );
+    const UNDEFINED_RATIOS: (f64, f32) = (
+        Duration::ZERO.div_duration_f64(Duration::ZERO),
+        Duration::ZERO.div_duration_f32(Duration::ZERO),
+    );
+    const INFINITE_RATIOS: (f64, f32) = (
+        SPAN.div_duration_f64(Duration::ZERO),
+        TICK.div_duration_f32(Duration::ZERO),
+    );
+
+    assert!(SECONDS.0 == 1.5 && SECONDS.0.to_bits() == SPAN.as_secs_f64().to_bits());
+    assert!(SECONDS.1.to_bits() == TICK.as_secs_f32().to_bits());
+    assert!(RATIOS.0.to_bits() == Duration::MAX.div_duration_f64(SPAN).to_bits());
+    assert!(RATIOS.1.to_bits() == SPAN.div_duration_f32(TICK).to_bits());
+    assert!(UNDEFINED_RATIOS.0.is_nan() && UNDEFINED_RATIOS.1.is_nan());
+    let zero = Duration::ZERO;
+    assert!(zero.div_duration_f64(zero).is_nan() && zero.div_duration_f32(zero).is_nan());
+    assert!(INFINITE_RATIOS == (f64::INFINITY, f32::INFINITY));
+    assert!(INFINITE_RATIOS.0 == SPAN.div_duration_f64(zero));
+    assert!(INFINITE_RATIOS.1 == TICK.div_duration_f32(zero));
 }

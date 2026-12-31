@@ -1,5 +1,10 @@
 # core
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
 ## Big ideas
@@ -179,7 +184,8 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 - An operator's trait says what it returns by its member `gives`. `String`'s, `Duration`'s and the numbers' impls give it. Integers' `sub`, `div` and `rem` also say that their check passed, in one form at every width. `Index` and `IndexMut` have `index_gives` and `index_mut_gives`, which only `Simd`'s and `VecDeque`'s impls give, and the maps' `Index`.
 - Integers' arithmetic, division, shifts, powers, logarithms and roots have exact contracts. Those of `usize` and `isize` name the width as `usize_bits`. Every integer says what its bytes are, and how it counts, rotates, swaps and reverses bits, at `usize_bits` for a word. After a wide `count_ones`, a later goal may run the default tactic out of steps, so answer it from what it needs, as in `grind_qf only (it.count_ones.range, it.target-width)` for a cast to `usize`. `isolate_lowest_one` and `isolate_highest_one` have no contracts. The target's own order of bytes is stated as the least significant first, on every target. A `NonZero` says how it is made, what it holds and that it isn't 0, and its methods and operators have their integer's contracts. `Wrapping` and `Saturating` say what their methods and their arithmetic by value give, and nothing of their bitwise, assigning or borrowing operators. A float's bytes are those of its bits. Its `is_normal`, `is_subnormal`, `to_degrees`, `to_radians`, `abs_sub`, `to_int_unchecked` and `algebraic_` methods have no contracts, nor do an integer's `min_value` and `max_value`. `specs/Lemmas/Numbers/Floats.antt` gives a cast's range after `floor` or a comparison.
 - A `MaybeNan` has the arithmetic operators' traits by value, the comparisons and `Default`. `num::casts::FloatCast` casts it to and from any integer, and between the formats, with no precondition.
-- A contract reads a `Duration` as a number of nanoseconds. Its methods on floats say how they round (`specs/Numbers/Int/Duration.antt`).
+- For the sine of an angle `x: MaybeNan<f64>` in radians, use `MaybeNan::<f64>::new(f64::from_bits(x.to_bits()).sin())`. This composition accepts every input. Either infinity and every NaN give a NaN with unspecified bits. Each zero keeps its sign. For other finite inputs, [the scalar contract](src/num/elementary/trig.rt) gives `trig_model.sin` after forgetting NaN bits and requires [`Near64`](specs/Numbers/Elementary.antt). This allows rounding a value within 2^-56 relative error of the real sine. At or below the smallest positive normal magnitude, the value may first round to 53 significant bits. The bound applies before final rounding.
+- A contract reads a `Duration` as a number of nanoseconds. Its methods on floats say how they round (`specs/Numbers/Int/Duration.antt`). The same rules apply in constants and at run time for `as_secs_f32`, `as_secs_f64`, `div_duration_f32` and `div_duration_f64`. Dividing by a zero duration gives positive infinity for a positive numerator and NaN for zero.
 - A proof learns an element's range where the code indexes it. `slice::are_bytes` gives it for all of a `&[u8]`.
 - An `Option<NonZero<T>>` is as large as a `T`, unless that has 128 bits. The library's `#[never_zero]` gives a struct of one integer that range, and what makes or opens one is proved by hand. Other crates can't write code that is generic over `NonZero<T>`, since they can't name its bound.
 - An operator reads a number through a `&`, but a shift's traits have no impls for that. An integer implements them only for an amount that is a `u8`, a `u32`, a `usize`, an `i32` or, up to 64 bits, of its own type. `Shl` and `Shr` also take a `u64`. A look-up that needs any other is refused.
