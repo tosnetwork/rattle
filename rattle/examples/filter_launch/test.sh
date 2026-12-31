@@ -20,7 +20,8 @@ install -m 755 bazel-bin/examples/filter_launch/one "$work/one"
     run before 0 ./one
     run allowed 0 ./policy y
     run denied 41 ./policy n
-    run invalid 0 ./policy i
+    run invalid 0 ./policy i 2>invalid.err
+    printf 'stage=2 errno=22\n' | cmp - invalid.err
     run after 0 ./one
     printf 'filter-ok\n' | cmp - before.out
     cmp before.out allowed.out
