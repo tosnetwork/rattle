@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The request loop and the open-document store.
 
@@ -48,6 +50,9 @@ pub struct Server<'f> {
     front_ends: &'f [&'f dyn FrontEnd],
     docs: HashMap<String, Document>,
     initialized: bool,
+    /// Whether hover texts are plain text: the editor's `textDocument.hover.contentFormat` in
+    /// `initialize` listed `plaintext` before any format that the server supports.
+    plaintext_hover: bool,
     shutdown: bool,
     /// When the files the open documents' analyses read were last checked for changes on disk.
     looked: Option<std::time::Instant>,
@@ -151,6 +156,7 @@ impl<'f> Server<'f> {
             front_ends,
             docs: HashMap::new(),
             initialized: false,
+            plaintext_hover: false,
             shutdown: false,
             looked: None,
             look_every: std::time::Duration::from_secs(1),
@@ -171,7 +177,25 @@ impl<'f> Server<'f> {
         // a save has just written a file, so the check below does not wait out its interval
         let saved = method.as_deref() == Some("textDocument/didSave");
         let id = msg.get("id").cloned();
-        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+        let mut params = msg.get("params").cloned().unwrap_or(Value::Null);
+        // Preserve the editor's spelling of an open URI across requests made through aliases.
+        if let Some(uri) = params["textDocument"]["uri"].as_str()
+            && !self.docs.contains_key(uri)
+            && uri
+                .get(..5)
+                .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+        {
+            let path = uri_to_path(uri);
+            if path.starts_with('/')
+                && let Some(open) = self.docs.keys().find(|key| {
+                    key.get(..5)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+                        && same_document_path(&path, &uri_to_path(key))
+                })
+            {
+                params["textDocument"]["uri"] = Value::String(open.clone());
+            }
+        }
         let mut out = match (method, id) {
             (Some(m), Some(id)) => self.request(&m, id, params),
             (Some(m), None) => self.notification(&m, params),
@@ -203,6 +227,15 @@ impl<'f> Server<'f> {
             )),
             "initialize" => {
                 self.initialized = true;
+                // LSP lists the formats an editor accepts for a hover in its order of preference:
+                // the first one that the server supports is the one it gets, and Markdown when the
+                // editor lists none that it supports.
+                let formats = &params["capabilities"]["textDocument"]["hover"]["contentFormat"];
+                let supported = |k: &&str| matches!(*k, "plaintext" | "markdown");
+                let first = (formats.as_array().into_iter().flatten())
+                    .filter_map(Value::as_str)
+                    .find(supported);
+                self.plaintext_hover = first == Some("plaintext");
                 Ok(self.capabilities())
             }
             "shutdown" => {
@@ -430,7 +463,10 @@ impl<'f> Server<'f> {
     fn offset(doc: &Document, params: &Value) -> Result<u32, RpcError> {
         let p = &params["position"];
         match (p["line"].as_u64(), p["character"].as_u64()) {
-            (Some(l), Some(c)) => Ok(LineIndex::new(&doc.text).offset(l as u32, c as u32) as u32),
+            (Some(l), Some(c)) => Ok(LineIndex::new(&doc.text).offset(
+                u32::try_from(l).unwrap_or(u32::MAX),
+                u32::try_from(c).unwrap_or(u32::MAX),
+            ) as u32),
             _ => Err((INVALID_PARAMS, "missing position".to_owned())),
         }
     }
@@ -502,6 +538,7 @@ impl<'f> Server<'f> {
     }
 
     fn hover(&mut self, params: &Value) -> Result<Value, RpcError> {
+        let plain = self.plaintext_hover;
         let Some((doc, analysis, offset)) = self.doc_at(params)? else {
             return Ok(Value::Null);
         };
@@ -509,19 +546,28 @@ impl<'f> Server<'f> {
             return Ok(Value::Null);
         };
         let idx = LineIndex::new(&doc.text);
+        // (plain text has no code fences)
+        let code = |text: &str| match plain {
+            true => text.to_owned(),
+            false => format!("```antt\n{text}\n```"),
+        };
         let (declared, instantiated) = h.shown();
-        let mut md = format!("```antt\n{declared}\n```");
+        let mut value = code(&declared);
         if let Some(inst) = &instantiated {
-            md += &format!("\n\nat this use:\n```antt\n{inst}\n```");
+            value += &format!("\n\nat this use:\n{}", code(inst));
         }
         if let Some(cx) = &h.context {
-            md += &format!("\n\ncontext:\n```antt\n{cx}\n```");
+            value += &format!("\n\ncontext:\n{}", code(cx));
         }
         if let Some(doc) = &h.doc {
-            md += &format!("\n\n{doc}");
+            value += &format!("\n\n{doc}");
         }
+        let kind = match plain {
+            true => "plaintext",
+            false => "markdown",
+        };
         Ok(json!({
-            "contents": {"kind": "markdown", "value": md},
+            "contents": {"kind": kind, "value": value},
             "range": idx.range_json(h.span.start as usize, h.span.end as usize),
         }))
     }
@@ -542,6 +588,16 @@ impl<'f> Server<'f> {
                     json!({"uri": uri, "range": idx.range_json(span.start as usize, span.end as usize)}),
                 ),
                 DefSite::OtherFile { path, span } => {
+                    // Resolve a parent after a link before returning the URI. Otherwise an
+                    // editor can fold the parent lexically and open a different file.
+                    let target = if path.starts_with('/') && path.split('/').any(|s| s == "..") && !can_fold(&path) {
+                        std::fs::canonicalize(&path)
+                            .ok()
+                            .and_then(|p| p.into_os_string().into_string().ok())
+                            .unwrap_or_else(|| path.clone())
+                    } else {
+                        without_dot_segments(&path)
+                    };
                     // another file's positions need its text: read it, best effort
                     let range = match std::fs::read_to_string(&path) {
                         Ok(text) => {
@@ -551,7 +607,7 @@ impl<'f> Server<'f> {
                             json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}})
                         }
                     };
-                    Some(json!({"uri": path_to_uri(&path), "range": range}))
+                    Some(json!({"uri": path_to_uri(&target), "range": range}))
                 }
                 // (there is no file for an editor to open)
                 DefSite::BuiltIn { .. } | DefSite::Built { .. } => None,
@@ -786,10 +842,27 @@ pub fn token_type_name(k: TokenKind) -> &'static str {
     }
 }
 
-/// `file:///a/b%20c.antt` → `/a/b c.antt`; anything else is returned unchanged (the front end
-/// only looks at the extension).
+/// Decode local file URIs with an absent, empty or localhost authority.
+/// Leave other URIs unchanged.
 pub fn uri_to_path(uri: &str) -> String {
-    let Some(rest) = uri.strip_prefix("file://") else {
+    let Some((scheme, rest)) = uri.split_once(':') else {
+        return uri.to_owned();
+    };
+    if !scheme.eq_ignore_ascii_case("file") {
+        return uri.to_owned();
+    }
+    let rest = if let Some(authority_and_path) = rest.strip_prefix("//") {
+        let Some(i) = authority_and_path.find('/') else {
+            return uri.to_owned();
+        };
+        let (host, path) = authority_and_path.split_at(i);
+        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+            return uri.to_owned();
+        }
+        path
+    } else if rest.starts_with('/') {
+        rest
+    } else {
         return uri.to_owned();
     };
     let bytes = rest.as_bytes();
@@ -823,6 +896,54 @@ pub fn path_to_uri(path: &str) -> String {
         }
     }
     s
+}
+
+/// An editor can name an unsaved file, so the file itself need not exist.
+/// Only fold a parent step across an ordinary directory or a missing component.
+/// Across a directory symlink, the filesystem follows the link before taking
+/// the parent. If inspection fails, keep the two spellings separate.
+fn can_fold(path: &str) -> bool {
+    let mut prefix = std::path::PathBuf::from("/");
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                match std::fs::symlink_metadata(&prefix) {
+                    Ok(meta) if meta.is_dir() => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    _ => return false,
+                }
+                prefix.pop();
+            }
+            name => prefix.push(name),
+        }
+    }
+    true
+}
+
+fn same_document_path(a: &str, b: &str) -> bool {
+    a == b || (without_dot_segments(a) == without_dot_segments(b) && can_fold(a) && can_fold(b))
+}
+
+/// An absolute `path` without its `.`, `..` and empty segments, as RFC 3986 §5.2.4 takes them out of a URI:
+/// `/a/b/../c/./d` → `/a/c/d`. A project file's `"../lib"` leaves such segments in the paths of the files
+/// below it, and an editor knows a document by the text of its URI: with them, a definition would send it to
+/// a second document for a file that it has open. The text alone is read, as an editor reads it, so a `..`
+/// after a symbolic link to a folder names what the editor would open, not what the system would. Any
+/// other path is returned unchanged.
+pub fn without_dot_segments(path: &str) -> String {
+    if !path.starts_with('/') {
+        return path.to_owned();
+    }
+    let mut kept: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => _ = kept.pop(),
+            _ => kept.push(segment),
+        }
+    }
+    format!("/{}", kept.join("/"))
 }
 
 /// The analysis of a document whose front end panicked: one diagnostic, nothing else.
