@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Trees as a host builds them: their bytes, their keys, and the order of a walk.
 
@@ -103,6 +105,24 @@ fn parts_come_first_whatever_their_numbers() {
         met.push(t);
     });
     assert_eq!(met.len(), tree.tms());
+}
+
+#[test]
+fn a_bool_is_only_zero_or_one() {
+    for (value, byte) in [(false, 0), (true, 1)] {
+        let encoded = bytes(&value);
+        assert_eq!(encoded, [byte]);
+        assert_eq!(bool::take(&mut &encoded[..]), Some(value));
+    }
+    // Legacy Vec<Option<bool>> with None, Some(false) and Some(true).
+    let fixture = [3, 0, 1, 0, 1, 1];
+    let values = vec![None, Some(false), Some(true)];
+    assert_eq!(bytes(&values), fixture);
+    assert_eq!(Vec::<Option<bool>>::take(&mut &fixture[..]), Some(values));
+    for byte in 2..=u8::MAX {
+        assert_eq!(bool::take(&mut &[byte][..]), None, "{byte}");
+    }
+    assert_eq!(<Option<u8> as Bytes>::take(&mut &[2u8, 0][..]), None);
 }
 
 #[test]
