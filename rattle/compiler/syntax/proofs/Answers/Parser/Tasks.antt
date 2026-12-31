@@ -1,5 +1,8 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: where a range, return or break ends.
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Tasks {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -345,14 +348,7 @@ parser-tasks-step-returns known = elim known.match-task.branch [
         (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (
           inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (
           inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (
-          inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))
-            )))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) ↦
-      grind usual
-  | inr
-        (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (
-          inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (
-          inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (
-          inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way))))))))
-            )))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) ↦
+          inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way)))))))))))))
+            )))))))))))))))))))))))))))))))))))))))))))))))))))))))) ↦
       grind usual
 ]

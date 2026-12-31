@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: where a range, return or break ends.
 // Modified by TOS Network in 2026.
 
 use crate::show::text_at;
@@ -24,7 +25,7 @@ fn mistakes() {
         "@",
         Error::Expected(TokenKind::CloseBrace),
     );
-    check("{ a..b..c }", "..", Error::Expected(TokenKind::CloseParen));
+    check("{ a..b..c }", "..", Error::Expected(TokenKind::Semicolon));
     check("{ m! a }", "a", Error::ExpectedGroup);
     check("{ &pin a }", "a", Error::Expected(TokenKind::Semicolon));
     check("{ const A: u8 = 1 }", "const", Error::UnendedItem);

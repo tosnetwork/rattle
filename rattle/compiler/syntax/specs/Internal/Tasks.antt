@@ -1,5 +1,8 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: where a range, return or break ends.
+-- Modified by TOS Network in 2026.
 
 -- What the parser's waiting tasks will do, and why they end.
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌^◌
@@ -14,7 +17,7 @@ from Rattle.syntax.specs.Internal.Productions use
     field_patterns_up_to, field_values_up_to, finally, further_alternatives_up_to,
     further_segments_up_to, generic_argument, generic_arguments_up_to, import, imports_up_to,
     initializer, input_list, inputs_up_to, let_else, method_arguments, operators_up_to, path,
-    pattern, pattern_rest, patterns_up_to, plain_parameter, plus, range_end, range_pattern,
+    pattern, pattern_rest, patterns_up_to, plain_parameter, plus, range_pattern,
     result_type, segment, semicolon, statements_up_to, struct_base, trait_path, tuple_pattern_rest,
     tuple_rest, tuple_type_rest, ty, types_up_to
 from Rattle.syntax.specs.Internal.Spans use Gap, gap_of, with_gap
@@ -72,7 +75,6 @@ rule_of (Task.Operators start lowest structs limit) =
     operators_up_to limit start.stack_len lowest structs
 rule_of (Task.CastEnd start) = cast_end start.stack_len
 rule_of (Task.BinaryEnd start level) = binary_end start.stack_len level
-rule_of (Task.RangeEnd start) = range_end start.stack_len
 rule_of (Task.OptionalExpression sign) = optional sign expression
 rule_of (Task.Suffixes start lowest structs limit) =
     after_primary_up_to limit start.stack_len lowest structs
@@ -127,7 +129,6 @@ mark_of (Task.TuplePatternRest start) = Some start.stack_len
 mark_of (Task.Operators start _ _ _) = Some start.stack_len
 mark_of (Task.CastEnd start) = Some start.stack_len
 mark_of (Task.BinaryEnd start _) = Some start.stack_len
-mark_of (Task.RangeEnd start) = Some start.stack_len
 mark_of (Task.Suffixes start _ _ _) = Some start.stack_len
 mark_of (Task.MethodArguments start) = Some start.stack_len
 mark_of (Task.AfterValuePath start _) = Some start.stack_len
@@ -153,7 +154,6 @@ start_of (Task.TuplePatternRest start) = Some (gap_of start)
 start_of (Task.Operators start _ _ _) = Some (gap_of start)
 start_of (Task.CastEnd start) = Some (gap_of start)
 start_of (Task.BinaryEnd start _) = Some (gap_of start)
-start_of (Task.RangeEnd start) = Some (gap_of start)
 start_of (Task.Suffixes start _ _ _) = Some (gap_of start)
 start_of (Task.MethodArguments start) = Some (gap_of start)
 start_of (Task.AfterValuePath start _) = Some (gap_of start)

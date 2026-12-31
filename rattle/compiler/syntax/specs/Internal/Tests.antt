@@ -2,6 +2,7 @@
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 -- Changed by the Rattled project: accept parenthesized arguments after `::`.
+-- Changed by the Rattled project: where a range, return or break ends.
 -- Modified by TOS Network in 2026.
 
 -- The parser's tests of the next tokens.
@@ -11,13 +12,13 @@ from Rattle.syntax.specs.Input use size
 from Rattle.syntax.specs.Lookahead use
     Test, at, at_byte, at_list_end, at_word, non, second_is, third_is, ◌and◌, ◌or◌
 from Rattle.syntax.types use
-    And, AndAnd, Async, Bang, CloseBrace, CloseBracket, CloseFragment, CloseParen, Colon,
-    ColonColon, Comma, Const, Crate, Do, Dot, DotDot, DotDotEq, End, Ensures, Enum, Eq, Extern,
-    False, FatArrow, Final, Fn, For, Ge, Ghost, Gt, Identifier, If, Impl, In, Le, Lifetime, Loop, Lt,
-    Match, Minus, Mod, Mut, Number, OpenBlock, OpenBlockLike, OpenBrace, OpenBracket, OpenParen,
-    OpenPath, OpenType, Pound, Pub, Question, Quoted, Ref, Requires, SelfType, SelfValue, Semicolon,
-    Shl, ShlEq, Star, Static, Struct, Super, Trait, True, TypeKeyword, Underscore, Unsafe, Use,
-    While
+    And, AndAnd, Async, Bang, Break, CloseBrace, CloseBracket, CloseFragment, CloseParen, Colon,
+    ColonColon, Comma, Const, Continue, Crate, Do, Dot, DotDot, DotDotEq, End, Ensures, Enum, Eq,
+    Extern, False, Final, Fn, For, Ge, Ghost, Gt, Identifier, If, Impl, In, Le, Let, Lifetime, Loop, Lt,
+    Match, Minus, Mod, Move, Mut, Number, OpenBlock, OpenBlockLike, OpenBrace, OpenBracket,
+    OpenExpression, OpenParen, OpenPath, OpenType, Or, OrOr, Pound, Pub, Question, Quoted,
+    Ref, Requires, Reserved, Return, SelfType, SelfValue, Semicolon, Shl, ShlEq, Star, Static, Struct,
+    Super, Trait, True, TypeKeyword, Underscore, Unsafe, Use, While
 from RattleLemmas.Text use codes
 from native.Bool use leb
 
@@ -120,21 +121,10 @@ abbrev pub at_global_import : Test
 at_global_import = at ColonColon or at OpenPath and second_is ColonColon
 
 abbrev pub at_prefix : Test
-at_prefix = at Minus or at Bang or at Star or at And or at AndAnd or at_range
+at_prefix = at Minus or at Bang or at Star or at And or at AndAnd
 
 abbrev pub at_suffix : Test
 at_suffix = at OpenParen or at OpenBracket or at Question or at Dot
-
-abbrev pub at_expression_end : Test
-at_expression_end =
-    at Semicolon
-    or at Comma
-    or at CloseParen
-    or at CloseBracket
-    or at CloseBrace
-    or at CloseFragment
-    or at FatArrow
-    or at End
 
 abbrev pub at_prove : Test
 at_prove = at_word (codes "prove") and second_is Bang
@@ -155,6 +145,27 @@ at_block_like =
     or at Do
     or at_const_block
     or at Lifetime
+
+abbrev pub at_expression : Test
+at_expression =
+    at_path
+    or at_literal
+    or at_block_like
+    or at_range
+    or at_prefix
+    or at OpenParen
+    or at OpenBracket
+    or at Or
+    or at OrOr
+    or at Move
+    or at OpenExpression
+    or at Return
+    or at Break
+    or at Continue
+    or at Let
+    or at Async
+    or at Pound
+    or at Reserved
 
 abbrev pub at_macro_rules : Test
 at_macro_rules = at_word (codes "macro_rules") and second_is Bang
