@@ -1,4 +1,7 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- Modified by Anthropic, 2026-12-14
+-- Modified by TOS Network in 2026.
 
 -- The grammar of expressions, statements, blocks and clauses.
 from Prim.Native.Nat use ℕ, ◌+◌
@@ -137,7 +140,7 @@ abbrev pub at_item : Test
 at_item =
     next "#"
     or next "pub"
-    or next "async" and (second "fn" or second "unsafe")
+    or next "async" and (second "fn" or second "unsafe" or second "extern")
     or next "const" and non at_const_block
     or next "final"
     or next "unsafe" and non (second "{") and non (second_is OpenBlock)
@@ -154,6 +157,7 @@ at_item =
     or next "extern"
     or at_macro_rules
     or at_asm
+    or at_word (codes "safe") and (second "fn" or second "static")
 
 abbrev pub else_block : Rule (Ast (Sort.many Sort.statement))
 else_block = λ inner. inner.else_block
