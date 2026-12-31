@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.
@@ -669,7 +671,10 @@ declare_moved 'pub mod X\n'
 is_out_of_date
 run logic
 step contracts --checked-logic "$work/logic"
-refuses logic "doesn't take" --checked-logic "$work/logic"
+# An output alias is rejected before the step checks its options.
+refuses logic "would overwrite an input" --checked-logic "$work/logic"
+mkdir "$work/separate"
+work="$work/separate" refuses logic "doesn't take" --checked-logic "$work/logic"
 
 declare_moved 'pub record X : Type 1 where\n  pub T : Type 0\n'
 is_out_of_date
