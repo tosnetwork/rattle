@@ -1,0 +1,10 @@
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+use std::os::linux;
+
+#[unconfined]
+#[never_panics]
+fn main() -> u8 {
+    let count = linux::write(1, b"filter-ok\n");
+    if count == 10 { 0 } else if count == -1 { 41 } else { 42 }
+}

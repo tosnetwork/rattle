@@ -74,3 +74,9 @@ The [instruction checks](../../x86-model/x86/docs/crypto/README.md) compare
 seven CPU results with AnTT arithmetic and exercise library test vectors when
 extensions are absent. The Linux target makes no AES, PCLMULQDQ or SHA
 requirement. Rattle's baseline SHA-256 steps use ordinary instructions.
+
+## Linux system call filters
+
+The [single-write example](../examples/filter_launch/README.md) tests a
+launch policy against the Linux x86-64 runtime requirements. It also shows
+what happens when installation fails or a required call is denied.
