@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Copies a kernel term out of the arena into a [`Term`]: it looks up the names of the items that the term
 //! mentions, chooses a name for every binder, and recognizes the shapes that have a spelling of their own
@@ -7345,10 +7347,8 @@ impl Walk<'_, '_> {
         }
         let l = short.as_ref().unwrap_or(l);
         l.show_with(&|a| match self.of.level_names.get(a.0 as usize) {
-            Some(n) => match self.of.names {
-                Some(write) if !self.of.levels_written => write(n).into_owned(),
-                _ => n.to_string(),
-            },
+            Some(n) if self.of.levels_written => n.to_string(),
+            Some(n) => self.of.names.unwrap_or(crate::print::as_it_is)(n).into_owned(),
             None => match self.of.spare_levels {
                 Some(name) => name(a.0 - self.of.level_names.len() as u32),
                 None => format!("α{}", a.0),
@@ -8577,13 +8577,11 @@ impl Walk<'_, '_> {
                     }
                     Some((a0, a1)) => {
                         let x = occurs(ts, a, 0).then(|| self.fresh(names, binders[0]));
-                        // (The word `Path` is the prelude's. Where something else is spelled so, the item is written whole, and applied.)
-                        let whole = (x.is_none() && self.is_hidden_from_the_prelude(names, "Path"))
-                            .then(|| {
-                                let path =
-                                    self.reference(names, self.floor, 1, "Prim.Path".into(), None);
-                                self.add(Node::Def(Item::Known(path), [].into()))
-                            });
+                        // (The word `Path` is the prelude's. Where something else is spelled so, the surface text writes
+                        // `Prim.Path`, or `package.Prim.Path` where `Prim` too is hidden; core text's `Path` is a keyword
+                        // that no binder hides.)
+                        let hidden_path =
+                            x.is_none() && self.is_hidden_from_the_prelude(names, "Path");
                         self.typed.push(names.len());
                         names.push(x.clone().unwrap_or_else(|| "_".into()));
                         let from = self.nodes.len();
@@ -8602,13 +8600,10 @@ impl Walk<'_, '_> {
                         let a1 = self.go(names, a1);
                         names.pop();
                         self.typed.pop();
-                        match whole {
-                            Some(path) => {
-                                let f = self.add(Node::App(path, a));
-                                Node::App(self.add(Node::App(f, a0)), a1)
-                            }
-                            None => Node::Path(x, a, a0, a1),
+                        if hidden_path {
+                            self.is_behind_prim(names, NodeId(self.nodes.len() as u32));
                         }
+                        Node::Path(x, a, a0, a1)
                     }
                     None => {
                         self.typed.extend(names.len()..names.len() + binders.len());
