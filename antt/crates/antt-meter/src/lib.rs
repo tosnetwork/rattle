@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! One limit on what the PROCESS holds. antt's own limits count what a task
 //! counts for itself: steps, the bytes of its values. What the elaborator's tables, the scope checker,
@@ -377,7 +379,7 @@ mod tests {
     fn what_is_touched_is_seen() {
         let _alone = alone_with_what_is_resident();
         let before = resident().expect("Linux says");
-        let held = vec![1u8; 64 << 20];
+        let held = std::hint::black_box(vec![1u8; 64 << 20]);
         let after = resident().expect("Linux says");
         assert!(after >= before + (48 << 20), "{before} {after}");
         drop(held);
