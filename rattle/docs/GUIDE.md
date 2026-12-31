@@ -1,5 +1,10 @@
 # A guide to Rattle
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 Rattle should feel familiar if you know Rust. Each value has a single owner, who can lend it to many readers with `&` or to one writer with `&mut`, and the language has structs, enums, pattern matching, generics, traits, closures and `async`.
 
 The main difference is that Rattle asks for a proof wherever the type system can't show that code is safe. You can then use the same machinery to prove that your code is correct. Contracts and proofs are written in AnTT, a proof assistant similar to Agda or Lean, and we explain its syntax as we go. This guide covers the basics, and [the reference](REFERENCE.md) has the detailed rules and edge cases.
@@ -106,6 +111,11 @@ pub fn push(&mut self, value: T)
 A contract never rules out running out of stack, and only [a special limit](../compiler/proving/statements/README.md#what-a-call-may-do) rules out running out of heap. A generic function's contract assumes that the trait methods it calls behave too. [The reference](REFERENCE.md#contracts) has the other limits, including for threads, `async` and IO.
 
 Contracts can also describe [IO](../tests/programs/cat/src/main.rt), [locks](../tests/programs/counter/src/main.rt) and [cancellation](../tests/programs/cancel/src/main.rt). See [the notation table](../library/core/README.md#reading-a-contract) for how to read these, and [the contract reference](../compiler/proving/statements/README.md) for the other clauses.
+
+Before trusting a postcondition, find an input the caller can supply.
+Then change the result to a wrong one and check that the proof fails.
+[The bounds example](../examples/contract_bounds/README.md) shows how
+changing a single bound can make that wrong implementation pass.
 
 ### Invariants and models
 
