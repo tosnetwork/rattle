@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Many short texts in one buffer, which repeat each other's parts and can each be read alone.
 //!
@@ -158,6 +160,17 @@ impl Splicer {
         Splicer {
             bytes: Vec::new(),
             places: vec![0; 0x1_0000 * WAYS],
+            phrases: HashMap::new(),
+        }
+    }
+
+    /// A writer for literal pieces made by `Self::add_plain`, with no repeat history.
+    pub fn for_plain_texts() -> Self
+        ensures { result.bytes ≡ [] }
+    {
+        Splicer {
+            bytes: Vec::new(),
+            places: Vec::new(),
             phrases: HashMap::new(),
         }
     }
