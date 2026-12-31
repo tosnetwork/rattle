@@ -1,14 +1,40 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, usize_bits
 mod Switch {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Table
 pub mod Spans
 pub mod Masks
 pub mod Guarded
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ◌/◌, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 use Rattle.expand.crate.needs {𝓁} as goal
+from Rattle.expand.specs.RawThreshold use
+    stripe, plane_direct, plane_inverse, levels_zero, levels_begin, levels_step, levels_done
+from Rattle.expand.specs.RawThreshold use spread_step, deposit_empty, deposit_blank, chosen_bit
+from RattleLemmas.Bits use deposit, extract
+from native.Nat use mul-add, mul_assoc, mul-zero, mul-one, one-mul
+from native.Bits use bit_or_comm, mul-two-pow-bit_or
+from Rattle.expand.specs.RawThreshold use prefix_start, prefix_done, prefix_next, prefix_skip, fill_next
+from Rattle.expand.specs.RawThreshold use picked, gather_step, extract_empty
+from native.Nat use div-div-eq-div-mul, div-eq_of_lt, pow-suc
+from native.Bits use bit_xor-zero, zero-bit_or, bit_and-two-pow-sub-one
+from Rattle.expand.specs.RawThreshold use extract_range, extract_unique, packed_count
+from Rattle.expand.specs.RawThreshold use RawThresholdOf, raw_threshold
+from Rattle.expand.types use switch-RawThreshold as RawThreshold
+from Rattle.expand.specs.RawThreshold use removes_one, safe_set, next_panel, safe_zeros, fixed_key, cube_size, tally_zero, tally_step, rank_clear
+from Rattle.expand.specs.RawThreshold use rank_of, mark, marked, marked_here, marked_elsewhere, indexed_zero, indexed_next, Indexed, tally, tally_full
+from RattleLemmas.Proofs.Bits.Counting use count_ones-mod-one, count_ones-mod-two-pow-suc, count_ones_parts
+from native.Bits use test_bit, test_bit-bit_xor, test_bit-two-pow-sub-one, zero-test_bit
+from Rattle.expand.specs.RawThreshold use Levels, count_bound
+from native.Bits use bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_and-bit_not-two-pow-sub-one
+from native.Nat use div-add-mod'
+from RattleLemmas.Proofs.Bits.Counting use count_ones-le, count_ones_step, count_ones-zero
+use Rattle.core.specs.Numbers.Bits as Counts
+from RattleLemmas.Bits use count_ones
+from RattleLemmas.Proofs.Numbers use div-two-pow-suc
 from Rattle.expand.specs.Depth use spans_in
 from Rattle.expand.specs.Lemmas.Deciding use goes_within
 from Rattle.expand.specs.Lemmas.Depth use
@@ -16,16 +42,45 @@ from Rattle.expand.specs.Lemmas.Depth use
 from Rattle.expand.specs.Lemmas.Runs use least_above, least_known, not-true
 from Rattle.expand.specs.Lemmas.Words use room_at
 from Rattle.expand.types use switch-Task as Task
-from Rattle.expand_theory.specs.Choosing use else_of, key_at
-from Rattle.expand_theory.specs.Lemmas.Running use Begun-Lines, Begun-opened, Lines-then, lines_none
+from Rattle.expand_theory.specs.Choosing use cases_of, else_of, key_at, no_case, to_at
+from Rattle.expand_theory.specs.Lemmas.Running use Begun-Lines, Begun-label, Begun-opened, Lines-then, lines_none
 from Rattle.expand_theory.specs.Lemmas.Steps use prefix-closed, prefix-labeled, prefix-opened
-from Rattle.expand_theory.specs.Lemmas.Switches.Cases use run_is
+from Rattle.expand_theory.specs.Lemmas.Switches.Cases use run_is, run, target-Lacks, target_found
 from Rattle.expand_theory.specs.Lemmas.Switches.Masks use
     Chooses-set, Placed-gapless, Placed-held, Placed-known, Sifted-bit, Sifted-one
 from Rattle.expand_theory.specs.Lemmas.Switches.Nodes use
     Chooses-span, Chooses-split, Covered-one, Decides-eq, Decides-uge, Decides-ule, Rebased-line,
     Rebased-same, Stays-two, Tests-Rebased, Tests-plain
-from Rattle.expand_theory.specs.Lemmas.Switches.Picking use against
+from Rattle.expand_theory.specs.Lemmas.Switches.Picking use against, Picks-branch_at, picks_at_one, Picks-at_block
+from Rattle.expand_theory.specs.Choosing use Picks, Learns
+from Rattle.expand.specs.RawThreshold use threshold_target, guard_bit, threshold_bit
+from Rattle.mid.specs.Graph use Code, Graph, branch
+from Rattle.mid.specs.Graph use stuck, end_of
+from Rattle.mid.types use Otherwise
+from Rattle.expand_theory.specs.Running use Leaves
+from Rattle.expand_theory.specs.Lemmas.Switches.Switch use picks_switch
+from Rattle.expand_theory.specs.Lemmas.Switches.Tables use else_same
+from std.List use ◌++◌
+from Rattle.mid.specs.Grown use closed, opened
+from Rattle.lower_build.specs.Written use Hand, Extends
+from Rattle.lower_build.specs.Walk use Waits
+from Rattle.lower_build.specs.Lemmas.Steps use Extends-back
+from Rattle.expand_theory.specs.Lemmas.Running use Hand-lines, Into-fresh, Emits-line
+from Rattle.expand_theory.specs.Lemmas.Steps use Step, step_label, step_then, step_fewer, step_so, Fills-of, ends_labeled, Adds-Lines, Goes-of
+from Rattle.mid.specs.Meaning use Regs, test
+from Rattle.mid.types use Test-Type as Test, Reg-Type as Reg
+from Rattle.mid.types use Inst, BinOp, UnOp, Operand
+from Rattle.machine.types use Size
+from Rattle.mid.specs.Meaning use effect
+from Rattle.mid.specs.Ops use bin, un
+from Rattle.expand_theory.specs.Running use Into
+from Rattle.expand_theory.specs.Lemmas.Switches.Masks use Learns-line, Learns-plain, Learns-so
+from Rattle.expand_theory.specs.Lemmas.Switches.Nodes use tested_eq, tested_ult
+from Rattle.ids.types use Run
+from std.Option use Option, none-ne-some
+from std.List use append-nil
+from Rattle.expand_theory.specs.Running use Olds
+from RattleLemmas.Tests use Passes
 from Rattle.expand_theory.specs.Lemmas.Switches.Tables use
     Leaves-Sorted, Numbered-of, Rising-part, Rising-stays, Rowing-join, Rowing-more, Rowing-push,
     Rowing-rebase, case_stays, gap_leads, key_row, pushed_room
@@ -35,40 +90,50 @@ from Rattle.expand_theory.specs.Lemmas.Switches.Tree use
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
-from Rattle.ids.types use Case
+from Rattle.ids.types use Case, Label
 from Rattle.lower_build.specs.Emits use Whole
 from Rattle.lower_build.specs.Lemmas.Pushes use prefix_then
 from Rattle.lower_build.specs.Written use Prefix
 from Rattle.mid.specs.Grown use labeled
-from Rattle.mid.types use Cond, Term
+from Rattle.mid.specs.Meaning use target
+from Rattle.mid.types use Cond, Func, Term
 from Rattle.stack.specs.Lemmas.Contracts use lift
 from RattleLemmas.Proofs.Rules use bounds, bounds as rules
 from RattleLemmas.Widths use Fits, w64
-from native.Bits use two-pow-le-two-pow
-from native.List use length, set
-from std.Bool use false
-from std.List use [], ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
+from RattleLanguage.Proofs.Usable.Lists use split_bool
+from native.Bool use ltb, leb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.Bits use
+    bit_or_assoc, bit_or_left_comm, bit_or_self, bit_or-zero, bit_xor_self,
+    bit_and-le_left, bit_or-lt-two-pow, bit_xor-lt-two-pow, two-pow-le-two-pow, two-pow-lt-two-pow
+from native.Nat use div-one, mod-eq_of_lt, mul-mod_right, pow-add
+from native.List use replicate, get_or, get_elem?, get_elem?-eq-get_or, length, set
+from std.Bool use false, true, Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use none, some, some-injective
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub switch-choose_keeping-run-requires-clause-ready :
     goal.switch-choose_keeping-run-requires-clause-ready-goal
 switch-choose_keeping-run-requires-clause-ready known =
+    let same : known.not-then-not-only_first.out ≡ known.args.out.old = grind in
     let p = known.requires in
     let whole = known.if-full.is in
     lift (known.sorted-sorted.ensures.value.0, p.2,
       Begun-Lines known.args.out.old known.borrow-sorted.new [] known.args.block.id
-        known.sorted-sorted.ensures.value.2.0 p.3,
+        (rw same at known.sorted-sorted.ensures.value.2.0) p.3,
       whole, (known.sorted-sorted.ensures.value.2.1 whole).1,
       fits_at_first known.borrow-sorted.new known.args.otherwise known.sorted-sorted.result (
         omega only ((known.sorted-sorted.ensures.value.2.1 whole).1.0,
           known.sorted-sorted.ensures.value.0.ncases)))
 
 pub switch-choose_keeping-returns : goal.switch-choose_keeping-returns-goal
-switch-choose_keeping-returns known = (known.run.ensures.value.lower.0,
+switch-choose_keeping-returns known =
+    let same : known.not-then-not-only_first.out ≡ known.args.out.old = grind in
+    (known.run.ensures.value.lower.0,
     Leaves-Sorted known.args.f.now known.args.cases known.args.out.old known.borrow-sorted.new
       known.args.out.new known.args.block.id known.args.on known.args.otherwise
-      known.sorted-sorted.result known.sorted-sorted.ensures.value.2
+      known.sorted-sorted.result (rw same at known.sorted-sorted.ensures.value.2)
       (rw (known.between.ensures.value.0, known.between.ensures.value.1) at
         known.run.ensures.value.lower.1))
 
@@ -769,3 +834,1037 @@ switch-within-returns known = elim known.if-lo-hi.branch [
     ]
   ]
 ]
+
+pub switch-radial-gather-loop-mask-init : goal.switch-radial-gather-loop-mask-init-goal
+switch-radial-gather-loop-mask-init known =
+    (omega only (count_ones-le 32 known.args.mask known.ranges.mask), omega, omega)
+
+pub switch-radial-gather-overflow_shl-bits : goal.switch-radial-gather-overflow_shl-bits-goal
+switch-radial-gather-overflow_shl-bits known =
+    let progress = removes_one 32 known.loop-mask.mask known.wrapping_neg.result
+      omega (grind (bounds)) (grind (bounds)) in
+    grind_qf
+
+pub switch-radial-gather-loop-mask-preserved : goal.switch-radial-gather-loop-mask-preserved-goal
+switch-radial-gather-loop-mask-preserved known =
+    let progress = removes_one 32 known.loop-mask.mask known.wrapping_neg.result
+      omega (grind (bounds)) (grind (bounds)) in
+    let m = known.loop-mask.mask in
+    let b = known.wrapping_neg.result in
+    let slot = known.loop-mask.slot in
+    let bits = known.loop-mask.bits in
+    let value = known.args.value in
+    let scale = 2 ^ slot in
+    let one = known.one.result in
+    let lower = known.loop-mask.invariant.1 in
+    let small : slot < 32 = grind_qf in
+    let fits = two-pow-lt-two-pow slot 32 small in
+    let added : known.if-value-ne0.bits ≡ bits + scale * picked value one =
+      elim known.if-value-ne0.branch [
+        | inl yes_bit ↦
+            let put = mul-two-pow-bit_or slot 1 bits lower in
+            let flag : picked value one ≡ 1 = grind_qf in
+            rw (flag, mul-one, yes_bit.bits-is, yes_bit.bits.is, one-mul,
+              mod-eq_of_lt fits, bit_or_comm) (omega (rw (one-mul scale) at put))
+        | inr no_bit ↦
+            let flag : picked value one ≡ 0 = grind_qf in
+            rw (flag, mul-zero, no_bit.bits-is) omega
+      ] in
+    let step = gather_step 32 m b value omega (grind (bounds)) (grind (bounds)) in
+    let more : known.slot.result ≡ suc slot = omega in
+    let total = rw (step, mul-add, ← mul_assoc) at known.loop-mask.invariant.2 in
+    (grind_qf, rw (more, pow-suc, added) (grind_qf (mul-zero scale, mul-one scale)),
+      rw (more, pow-suc, added, known.mask.is, known.one.is) omega)
+
+pub switch-radial-gather-returns : goal.switch-radial-gather-returns-goal
+switch-radial-gather-returns known =
+    let last : known.loop-mask.mask ≡ 0 = grind_qf in
+    let done = rw (last, extract_empty, mul-zero) at known.loop-mask.invariant.2 in
+    omega
+
+pub switch-radial-gather-loop-mask-smaller : goal.switch-radial-gather-loop-mask-smaller-goal
+switch-radial-gather-loop-mask-smaller known =
+    let progress = removes_one 32 known.loop-mask.mask known.wrapping_neg.result
+      omega (grind (bounds)) (grind (bounds)) in
+    grind_qf
+
+pub switch-radial-gather-overflow_add-slot : goal.switch-radial-gather-overflow_add-slot-goal
+switch-radial-gather-overflow_add-slot known =
+    let progress = removes_one 32 known.loop-mask.mask known.wrapping_neg.result
+      omega (grind (bounds)) (grind (bounds)) in
+    grind_qf
+
+pub switch-radial-recognize-loop-hop-smaller : goal.switch-radial-recognize-loop-hop-smaller-goal
+switch-radial-recognize-loop-hop-smaller known =
+    let progress = removes_one 64 known.loop-hop.hop known.wrapping_neg.result
+      omega (grind (bounds)) (grind (bounds)) in
+    grind_qf
+
+pub switch-radial-recognize-loop-hop-preserved : goal.switch-radial-recognize-loop-hop-preserved-goal
+switch-radial-recognize-loop-hop-preserved known =
+    let low = bit_and-le_left known.loop-hop.hop known.wrapping_neg.result in
+    let dim = count_ones known.loop-j.variation in
+    let size = known.loop-j-2.invariant.1 in
+    let a = bit_or-lt-two-pow dim known.loop-hop.left known.axis.result grind_qf grind_qf in
+    let b = bit_xor-lt-two-pow dim known.loop-hop.hop known.axis.result grind_qf grind_qf in
+    grind_qf
+
+pub switch-radial-recognize-color-requires : goal.switch-radial-recognize-color-requires-goal
+switch-radial-recognize-color-requires known =
+    let low = bit_and-le_left known.loop-hop.hop known.wrapping_neg.result in
+    let small = bit_or-lt-two-pow 17 known.loop-hop.left known.axis.result omega grind_qf in
+    grind (bounds)
+
+pub switch-radial-recognize-color-2-requires : goal.switch-radial-recognize-color-2-requires-goal
+switch-radial-recognize-color-2-requires known =
+    let zeros = known.trailing_zeros.ensures.value.zeros in
+    let low : known.loop-i.i < 17 =
+      elim (split_bool (ltb known.loop-i.i 17)) [
+        | inl inside ↦ grind_qf
+        | inr outside ↦
+            let high = two-pow-le-two-pow 18 known.trailing_zeros.result grind_qf in
+            absurd (grind (bounds))
+      ] in
+    let bit = two-pow-lt-two-pow known.loop-i.i 17 low in
+    let small = bit_xor-lt-two-pow 17 known.loop-hop.left known.bit.result omega (grind (bounds)) in
+    grind (bounds)
+
+from_lowest :
+    (total n : ℕ) → Counts.count_ones (suc total) n ≡ n % 2 + Counts.count_ones total (n / 2)
+from_lowest zero n = grind_qf
+from_lowest (suc total) n =
+    grind_qf only (from_lowest total n, ap (λ (it : ℕ). it % 2) (div-two-pow-suc n total))
+
+pub same_ones : (total n : ℕ) → n < 2 ^ total → Counts.count_ones total n ≡ count_ones n
+same_ones zero n small = omega only (count_ones-le 0 n small)
+same_ones (suc total) n small =
+    from_lowest total n ∙ omega only (count_ones_step n, same_ones total (n / 2) (omega only small))
+
+pub switch-radial-recognize-new-panels-requires :
+    goal.switch-radial-recognize-new-panels-requires-goal
+switch-radial-recognize-new-panels-requires known =
+    let zeros = known.trailing_zeros.ensures.value.zeros in
+    let ones = same_ones 64 known.loop-j.variation grind_qf in
+    elim (split_bool (ltb 17 known.trailing_zeros.result)) [
+      | inl large ↦
+          let high = two-pow-le-two-pow 18 known.trailing_zeros.result grind_qf in
+          absurd (grind (bounds))
+      | inr small ↦ grind (bounds)
+    ]
+
+pub switch-radial-impl-Projection-new-loop-i-preserved :
+    goal.switch-radial-impl-Projection-new-loop-i-preserved-goal
+switch-radial-impl-Projection-new-loop-i-preserved known =
+    let next = next_panel known.args.mask known.loop-i.i in
+    let skip = prefix_skip known.args.mask known.loop-i.i known.loop-i.lower
+      known.loop-i.out-parts known.loop-i.out-shifts known.loop-i.out-used
+      grind_qf grind_qf known.loop-i.invariant.3 in
+    (grind (bounds), grind (bounds, count_ones-zero), known.loop-i.invariant.2, grind (bounds))
+
+pub switch-radial-impl-Projection-new-loop-word-preserved :
+    goal.switch-radial-impl-Projection-new-loop-word-preserved-goal
+switch-radial-impl-Projection-new-loop-word-preserved known =
+    let next = next_panel known.args.mask known.loop-i.i in
+    let used = known.loop-i.out-used in
+    let parts = known.loop-word.out-parts in
+    let row = known.element-out-parts.value in
+    let len = known.ranges-loop-word.out-parts-items-length used row known.element-out-parts.is in
+    let room : used < length parts = grind (bounds) in
+    let same = some-injective _ _ (sym (get_elem?-eq-get_or parts [] room) ∙ known.element-out-parts.is) in
+    let full = fill_next known.loop-i.out-parts parts row used known.part.result known.loop-i.lower
+        known.loop-word.word known.gather.result room omega same grind_qf
+        (grind (bounds)) known.gather.ensures.value known.loop-word.invariant in
+    grind (bounds)
+
+pub switch-radial-impl-Projection-new-loop-i-preserved-2 :
+    goal.switch-radial-impl-Projection-new-loop-i-preserved-2-goal
+switch-radial-impl-Projection-new-loop-i-preserved-2 known =
+    let next = next_panel known.args.mask known.loop-i.i in
+    let ones = same_ones 32 known.part.result grind_qf in
+    let full = prefix_next known.args.mask known.loop-i.i known.loop-i.lower
+        known.loop-i.out-parts known.loop-word.out-parts known.loop-i.out-shifts
+        known.loop-i.out-used known.shift.result known.part.result known.loop-word.word
+        grind_qf (grind (bounds)) known.shift.is known.part.is known.part.range
+        known.loop-word-test.is known.loop-i.invariant.3 known.loop-word.invariant in
+    (grind (bounds), grind (bounds),
+      safe_set known.loop-i.out-shifts known.loop-i.out-used known.shift.result
+        known.loop-i.invariant.2 (grind (bounds)), grind (bounds))
+
+pub switch-radial-impl-Projection-new-loop-i-init :
+    goal.switch-radial-impl-Projection-new-loop-i-init-goal
+switch-radial-impl-Projection-new-loop-i-init known =
+    (omega, grind (bounds, div-one known.args.mask), safe_zeros 8,
+      prefix_start known.args.mask (replicate 8 (replicate 256 0)) (replicate 8 0))
+
+pub switch-radial-impl-Projection-new-returns :
+    goal.switch-radial-impl-Projection-new-returns-goal
+switch-radial-impl-Projection-new-returns known =
+    (known.loop-i.invariant.2,
+      prefix_done known.args.mask known.loop-i.lower known.loop-i.out-parts
+        known.loop-i.out-shifts known.loop-i.out-used grind_qf grind_qf (grind (bounds)))
+
+-- After the fixed-bit guard, the population count chooses the original row.
+threshold_picks : (old : ℕ → Bool) (G G' : Graph) (f : Func) (rows : Run) (p : RawThreshold)
+    (d : Option ℕ) (on : ℕ) (t : Test)
+    → RawThresholdOf f rows p
+    → Picks old G G' (cases_of f rows) d on
+        (λ ρ. (guard_bit p (ρ on % 2 ^ 64) ≡ true)
+          × (test ρ t ≡ threshold_bit p (ρ on % 2 ^ 64)))
+        ([], branch t p.below.id p.above.id)
+threshold_picks old G G' f rows p d on t valid =
+    let cs = cases_of f rows in
+    let In : Regs → Type 0 = λ ρ. (guard_bit p (ρ on % 2 ^ 64) ≡ true)
+        × (test ρ t ≡ threshold_bit p (ρ on % 2 ^ 64)) in
+    Picks-branch_at old G G' d on cs In t p.below.id p.above.id
+      (picks_at_one old G G' d on cs _ p.below.id λ ρ l k picked.
+         let choice = threshold_target f rows p d (ρ on % 2 ^ 64) valid omega in
+         some-injective _ _ (sym picked ∙ rw (k.0.0, ← k.0.1, k.1) at choice))
+      (picks_at_one old G G' d on cs _ p.above.id λ ρ l k picked.
+         let choice = threshold_target f rows p d (ρ on % 2 ^ 64) valid omega in
+         some-injective _ _ (sym picked ∙ rw (k.0.0, ← k.0.1, k.1) at choice))
+
+-- The outside edge needs a destination only if the source has a default.
+guard_picks : (old : ℕ → Bool) (G G' : Graph) (f : Func) (rows : Run) (p : RawThreshold)
+    (d : Option ℕ) (on : ℕ) (t : Test) (inside outside : ℕ) (c : Code)
+    → RawThresholdOf f rows p
+    → ((l : ℕ) → d ≡ some l → l ≡ outside)
+    → get_elem? G'.blocks inside ≡ some c
+    → Picks old G G' (cases_of f rows) d on (λ ρ. guard_bit p (ρ on % 2 ^ 64) ≡ true) c
+    → Picks old G G' (cases_of f rows) d on
+        (λ ρ. test ρ t ≡ guard_bit p (ρ on % 2 ^ 64))
+        ([], branch t inside outside)
+guard_picks old G G' f rows p d on t inside outside c valid fallback at next =
+    let cs = cases_of f rows in
+    let In : Regs → Type 0 = λ ρ. test ρ t ≡ guard_bit p (ρ on % 2 ^ 64) in
+    Picks-branch_at old G G' d on cs In t inside outside
+      (Picks-at_block old G G' d on cs _ inside c at
+        (λ area ρ ρ' m l b' agree k picked found.
+           next area ρ ρ' m l b' agree (sym k.0 ∙ k.1) picked found))
+      (picks_at_one old G G' d on cs _ outside λ ρ l k picked.
+         let choice = threshold_target f rows p d (ρ on % 2 ^ 64) valid omega in
+         let miss : target cs d (ρ on % 2 ^ 64) ≡ d = rw (← k.0, k.1) at choice in
+         fallback l (sym miss ∙ picked))
+
+-- Inside the guard, remove the default while following the generated lines.
+inside_picks : (old : ℕ → Bool) (G G' : Graph) (f : Func) (rows : Run) (p : RawThreshold)
+    (d : Option ℕ) (on : Reg) (t : Test) (o g : Func)
+    (learn : Learns o g on 0 (2 ^ 64 - 1)
+      (λ ρ. test ρ t ≡ threshold_bit p (ρ on.id % 2 ^ 64)))
+    → RawThresholdOf f rows p → Whole g → Olds old o.nregs → Passes (old on.id)
+    → Picks old G G' (cases_of f rows) d on.id (λ ρ. guard_bit p (ρ on.id % 2 ^ 64) ≡ true)
+        (learn.0, branch t p.below.id p.above.id)
+inside_picks old G G' f rows p d on t o g learn valid whole below read =
+    let cs = cases_of f rows in
+    let last = threshold_picks old G G' f rows p none on.id t valid in
+    let run = learn.2 whole old G G' cs none ([], branch t p.below.id p.above.id) below read
+      (λ area ρ ρ' m l b' agree k picked found.
+         let x = ρ' on.id % 2 ^ 64 in
+         let choice = threshold_target f rows p none x valid omega in
+         let yes : guard_bit p x ≡ true =
+           elim (split_bool (guard_bit p x)) [
+             | inl hit ↦ hit
+             | inr miss ↦ absurd (none-ne-some l (sym (rw (miss) at choice) ∙ picked))
+           ] in
+         last area ρ ρ' m l b' agree (yes, k.1) picked found) in
+    let start = rw (append-nil learn.0) at run in
+    λ area ρ ρ' m l b' agree hit picked found.
+      let x = ρ' on.id % 2 ^ 64 in
+      let same : target cs none x ≡ target cs d x =
+        rw (threshold_target f rows p none x valid omega, threshold_target f rows p d x valid omega,
+            hit) refl in
+      start area ρ ρ' m l b' agree (omega, omega) (same ∙ picked) found
+
+abbrev SameInput : ℕ → ℕ → Type 0
+SameInput x y = (x < 2 ^ 64) × (y % 2 ^ 64 ≡ x)
+
+abbrev Turned : RawThreshold → ℕ → ℕ → Type 0
+Turned p x y = (x < 2 ^ 64) × (y % 2 ^ 64 ≡ bit_xor x p.bias)
+
+guard_learns : (o g : Func) (on fixed : Reg) (p : RawThreshold)
+    → p.fixed < 2 ^ 64
+    → Into o g (Inst.Bin BinOp.And Size.S64 fixed (Operand.Reg on)
+        (Operand.Imm (2 ^ 64 - 1 - p.varying))) fixed
+    → Learns o g on 0 (2 ^ 64 - 1)
+        (λ ρ. test ρ (against Cond.Eq fixed p.fixed) ≡ guard_bit p (ρ on.id % 2 ^ 64))
+unfolding effect bin
+guard_learns o g on fixed p fits into =
+    let mask = 2 ^ 64 - 1 - p.varying in
+    let limit : mask < 2 ^ 64 = omega in
+    let learned = Learns-line o o g on 0 (2 ^ 64 - 1) on fixed
+      (Inst.Bin BinOp.And Size.S64 fixed (Operand.Reg on) (Operand.Imm mask))
+      (λ y. bit_and (y % 2 ^ 64) (mask % 2 ^ 64)) SameInput
+      (λ x z. z % 2 ^ 64 ≡ bit_and x mask)
+      (Learns-plain o on 0 (2 ^ 64 - 1) _ (λ ρ k. (omega, refl))) into
+      (λ area ρ m. refl)
+      (λ x y k.
+         let low : bit_and x mask < 2 ^ 64 = omega (k.0, bit_and-le_left x mask) in
+         rw (k.1, mod-eq_of_lt limit, mod-eq_of_lt low) refl) in
+    Learns-so o g on 0 (2 ^ 64 - 1) _ _ learned λ ρ k same.
+      tested_eq fixed p.fixed ρ fits ∙ rw (same) refl
+
+turn_learns : (o g : Func) (on turned : Reg) (p : RawThreshold)
+    → p.bias < 2 ^ 64
+    → Into o g (Inst.Bin BinOp.Xor Size.S64 turned (Operand.Reg on) (Operand.Imm p.bias)) turned
+    → Learns o g on 0 (2 ^ 64 - 1) (λ ρ. Turned p (ρ on.id % 2 ^ 64) (ρ turned.id))
+unfolding effect bin
+turn_learns o g on turned p fits into =
+    Learns-line o o g on 0 (2 ^ 64 - 1) on turned
+      (Inst.Bin BinOp.Xor Size.S64 turned (Operand.Reg on) (Operand.Imm p.bias))
+      (λ y. bit_xor (y % 2 ^ 64) (p.bias % 2 ^ 64)) SameInput (Turned p)
+      (Learns-plain o on 0 (2 ^ 64 - 1) _ (λ ρ k. (omega, refl))) into
+      (λ area ρ m. refl) λ x y k.
+        (k.0, rw (k.1, mod-eq_of_lt fits) (mod-eq_of_lt (bit_xor-lt-two-pow 64 x p.bias k.0 fits)))
+
+inside_learns : (o a b g : Func) (on turned selected count : Reg) (p : RawThreshold)
+    → p.varying < 2 ^ 64 → p.bias < 2 ^ 64 → p.cut < 2 ^ 64
+    → Learns o a on 0 (2 ^ 64 - 1) (λ ρ. Turned p (ρ on.id % 2 ^ 64) (ρ turned.id))
+    → Into a b (Inst.Bin BinOp.And Size.S64 selected (Operand.Reg turned) (Operand.Imm p.varying)) selected
+    → Into b g (Inst.Un UnOp.CountOnes Size.S64 count selected) count
+    → Learns o g on 0 (2 ^ 64 - 1)
+        (λ ρ. test ρ (against Cond.Ult count p.cut) ≡ threshold_bit p (ρ on.id % 2 ^ 64))
+unfolding effect bin un
+inside_learns o a b g on turned selected count p varies bias cut start mask pop =
+    let masked = λ (x : ℕ). bit_and (bit_xor x p.bias) p.varying in
+    let K : ℕ → ℕ → Type 0 = λ x y. (masked x < 2 ^ 64) × (y % 2 ^ 64 ≡ masked x) in
+    let first = Learns-line o a b on 0 (2 ^ 64 - 1) turned selected
+      (Inst.Bin BinOp.And Size.S64 selected (Operand.Reg turned) (Operand.Imm p.varying))
+      (λ y. bit_and (y % 2 ^ 64) (p.varying % 2 ^ 64)) (Turned p) K start mask
+      (λ area ρ m. refl) (λ x y k.
+         let low : masked x < 2 ^ 64 = omega (bit_xor-lt-two-pow 64 x p.bias k.0 bias,
+            bit_and-le_left (bit_xor x p.bias) p.varying) in
+         (low, rw (k.1, mod-eq_of_lt varies) (mod-eq_of_lt low))) in
+    let second = Learns-line o b g on 0 (2 ^ 64 - 1) selected count
+      (Inst.Un UnOp.CountOnes Size.S64 count selected)
+      (λ y. count_ones (y % 2 ^ 64)) K (λ x z. z % 2 ^ 64 ≡ count_ones (masked x))
+      first pop (λ area ρ m. refl) (λ x y k.
+        let small : count_ones (masked x) < 2 ^ 64 = omega (count_ones-le 64 (masked x) k.0) in
+        rw (k.1) (mod-eq_of_lt small)) in
+    Learns-so o g on 0 (2 ^ 64 - 1) _ _ second λ ρ k same.
+      tested_ult count p.cut ρ cut ∙ rw (same) refl
+
+turn_zero : (o : Func) (on : Reg) (p : RawThreshold)
+    → p.bias ≡ 0
+    → Learns o o on 0 (2 ^ 64 - 1) (λ ρ. Turned p (ρ on.id % 2 ^ 64) (ρ on.id))
+turn_zero o on p zero_bias =
+    Learns-plain o on 0 (2 ^ 64 - 1) _ λ ρ k.
+      (omega, rw (zero_bias, bit_xor-zero) refl)
+
+-- Keep the inside label pending until its block is opened, even when
+-- the fallback needs its own Stuck block first.
+abbrev GuardEnd : Func → Func → ℕ → Test → Label → Label → Type 0
+GuardEnd g out h t inside outside =
+    Step (suc inside.id) g out (λ w. w.here ≡ some h) λ w v.
+      (v.here ≡ none)
+      × ((G : Graph) → Extends v G → Hand w G ([], branch t inside.id outside.id))
+      × Waits v inside.id
+
+abbrev NamedBlock : Func → Func → Label → Type 0
+NamedBlock g out l = Whole out →
+    (out ≡ labeled g) × (l.id ≡ g.nblocks) × (g.nblocks < length g.blocks)
+
+guard_goto : (g a out : Func) (h : ℕ) (t : Test) (inside outside : Label)
+    → NamedBlock g a inside
+    → (Whole out → out ≡ closed a h (Term.Branch t inside outside))
+    → GuardEnd g out h t inside outside
+guard_goto g a out h t inside outside named end =
+    let n = suc inside.id in
+    ends_labeled g g a a out h inside.id [] [] (Term.Branch t inside outside)
+      (branch t inside.id outside.id)
+      (Adds-Lines n g g (some h) [] (lines_none g)) named
+      (Adds-Lines n a a (some h) [] (lines_none a)) end (λ f p. refl)
+
+guard_stuck : (g a b c e out : Func) (h : ℕ) (t : Test) (inside outside : Label)
+    → NamedBlock g a inside → NamedBlock a b outside
+    → (Whole c → c ≡ closed b h (Term.Branch t inside outside))
+    → e ≡ opened c outside.id
+    → (Whole out → out ≡ closed e outside.id Term.Stuck)
+    → GuardEnd g out h t inside outside
+guard_stuck g a b c e out h t inside outside first second ended start last whole =
+    let we : Whole e = rw (last whole) at whole in
+    let wc : Whole c = rw start at we in
+    let wb : Whole b = rw (ended wc) at wc in
+    let wa : Whole a = rw (second wb).0 at wb in
+    let n = suc inside.id in
+    let room : n ≤ outside.id = rw ((second wb).1, (first wa).0, (first wa).1) omega in
+    let middle = step_fewer (suc outside.id) n a c _ _ (λ w. omega)
+      (ends_labeled a a b b c h outside.id [] [] (Term.Branch t inside outside)
+        (branch t inside.id outside.id)
+        (Adds-Lines (suc outside.id) a a (some h) [] (lines_none a)) second
+        (Adds-Lines (suc outside.id) b b (some h) [] (lines_none b)) ended (λ f p. refl)) in
+    let finish = Fills-of n c e e out outside.id [] Term.Stuck stuck
+      (λ w. room) start (Adds-Lines n e e (some outside.id) [] (lines_none e)) last (λ f p. refl) in
+    let tail = step_then n a c out _ _ _ _ middle finish λ w v here k. (k.0, k.2) in
+    step_so n g out _ _ _
+      (step_then n g a out _ _ _ _ (step_label n g a (some h) inside.id first)
+        tail λ w v here k. k.0.here ∙ here)
+      (λ w u here (v, (add, pending), went, (x, (gone, hand, wait), more, (done, block))).
+        (done, λ G ext. Hand-lines w v [] G ([], branch t inside.id outside.id)
+          add.here add.lines (hand G (Extends-back x u G more.1 ext)),
+          went.2 inside.id omega pending)) whole
+
+radial_leaves : (f : Func) (rows : Run) (on : Reg) (ot : Otherwise) (p : RawThreshold)
+    (o g a b c out : Func) (h : ℕ) (t u : Test) (inside outside : Label)
+    → RawThresholdOf f rows p
+    → ((l : ℕ) → else_of ot ≡ some l → l ≡ outside.id)
+    → Learns o g on 0 (2 ^ 64 - 1)
+        (λ ρ. test ρ t ≡ guard_bit p (ρ on.id % 2 ^ 64))
+    → (Whole a → inside.id ≡ g.nblocks)
+    → GuardEnd g a h t inside outside
+    → b ≡ opened a inside.id
+    → Learns b c on 0 (2 ^ 64 - 1)
+        (λ ρ. test ρ u ≡ threshold_bit p (ρ on.id % 2 ^ 64))
+    → (Whole out → out ≡ closed c inside.id (Term.Branch u p.below p.above))
+    → Leaves o out h (end_of f (Term.Switch on rows ot))
+radial_leaves f rows on ot p o g a b c out h t u inside outside valid fallback guard named end start body last whole =
+    let wc : Whole c = rw (last whole) at whole in
+    let wb = (body.1.0 wc).0 in
+    let wa : Whole a = rw start at wb in
+    let wg = (end wa).0 in
+    let blocks = (guard.1.1 wg).1 in
+    let m = o.nblocks in
+    let n = suc inside.id in
+    let far : m ≤ inside.id = omega (named wa) in
+    let up : o.nregs ≤ b.nregs =
+      let before = (guard.1.1 wg).2.0 in
+      let after = (end wa).2.0 in
+      rw (start) omega in
+    let head = step_then n o g a _ _ _ _
+      (Adds-Lines n o g (some h) guard.0 guard.1) end λ w v here k. k.here ∙ here in
+    let tail = Fills-of m a b c out inside.id body.0 (Term.Branch u p.below p.above)
+      (branch u p.below.id p.above.id) (λ w. far) start
+      (Adds-Lines m b c (some inside.id) body.0 body.1) last (λ f' pre. refl) in
+    let cs = cases_of f rows in
+    let d = else_of ot in
+    let front = branch t inside.id outside.id in
+    let back = branch u p.below.id p.above.id in
+    Goes-of o out (some h) _
+      (step_so m o out _ _ _
+        (step_then m o a out _ _ _ _ (step_fewer n m o a _ _ (λ w. omega) head) tail
+          λ w v here k. (k.3.0, k.3.2))
+        λ w z here (v, (y, added, moves, (gone, hand, wait)), went, (done, holds)).
+          (done, λ old G below read G' ext.
+            let nested = inside_picks old G G' f rows p d on u b c body valid wc
+              (λ x k. omega (below x k)) read.0 in
+            let pick = guard_picks old G G' f rows p d on.id t inside.id outside.id
+              (body.0, back) valid fallback (holds G' ext) nested in
+            let both = guard.2 wg old G G' cs d ([], front) below read.0
+              (λ area ρ ρ' mem l block agree k. pick area ρ ρ' mem l block agree k.1) in
+            ((guard.0 ++ [], front),
+              Hand-lines w y guard.0 G' ([], front) added.here added.lines
+                (hand G' (Extends-back v z G' went.1 ext)),
+              rw (else_same f ot)
+                (picks_switch old G G' cs d on.id (guard.0 ++ [], front) cs read.0 (λ x. refl)
+                  (λ area ρ ρ' mem l block agree k.
+                    both area ρ ρ' mem l block agree (omega, omega))))))
+      whole
+
+pub switch-radial-try_lower-returns : goal.switch-radial-try_lower-returns-goal
+switch-radial-try_lower-returns known =
+    let o = known.args.out.old in
+    let g = known.borrow-bin.new in
+    let a = known.if-matches.out in
+    let b = known.borrow-start-2.new in
+    let c = known.borrow-push.new in
+    let h = known.args.block.id in
+    let on = known.args.on in
+    let ot = known.args.otherwise in
+    let p = known.in-Some.field-0 in
+    let inside = known.label-inside.result in
+    let outside = known.match-otherwise.outside in
+    let t = known.test.result in
+    let u = known.test-2.result in
+    let label = known.label-inside.ensures.value in
+    let fixed = known.bin-fixed.ensures.value in
+    let first : NamedBlock g known.borrow-label.new inside = λ w.
+      ((label.2 w).0, (label.2 w).1, room_at g fixed.0 label.1 (label.2 w).1) in
+    let ready : (((l : ℕ) → else_of ot ≡ some l → l ≡ outside.id)
+        × (Whole a → inside.id ≡ g.nblocks) × GuardEnd g a h t inside outside) =
+      elim known.match-otherwise.branch [
+        | inl way ↦ elim known.if-matches.branch [
+            | inl bad ↦ absurd grind_qf
+            | inr direct ↦
+                let close = rw (way.out-is) at known.branch.ensures.value.1 in
+                (λ l chosen. rw (way.outside-is)
+                   (some-injective _ _ (sym (rw (way.in-Goto.is) at chosen))),
+                 λ w. (first (rw (direct.out-is, close (rw direct.out-is at w)) at w)).1,
+                 rw direct.out-is (guard_goto g known.borrow-label.new known.borrow-branch.new h t
+                    inside outside first close))
+          ]
+        | inr way ↦ elim known.if-matches.branch [
+            | inr bad ↦ absurd grind_qf
+            | inl extra ↦
+                let outer = way.label-outside.ensures.value in
+                let second : NamedBlock known.borrow-label.new known.match-otherwise.out outside =
+                  rw (way.out-is, way.outside-is)
+                    (λ w. ((outer.2 w).0, (outer.2 w).1,
+                       room_at known.borrow-label.new label.0 outer.1 (outer.2 w).1)) in
+                let close = known.branch.ensures.value.1 in
+                let begin = extra.start.ensures.value.1 in
+                let finish = extra.end.ensures.value.1 in
+                (λ l chosen. absurd (none-ne-some l (rw (way.in-Stuck.is) at chosen)),
+                 λ w.
+                    let w₁ = rw extra.out-is at w in
+                    let w₂ = rw (finish w₁, begin) at w₁ in
+                    let w₃ = rw (close w₂) at w₂ in
+                    (first (rw (second w₃).0 at w₃)).1,
+                 rw extra.out-is (guard_stuck g known.borrow-label.new known.match-otherwise.out
+                    known.borrow-branch.new extra.borrow-start.new extra.borrow-end.new h t
+                    inside outside first second close begin finish))
+          ]
+      ] in
+    let turned = known.if-bias-eq0.turned in
+    let start : Learns b known.if-bias-eq0.out on 0 (2 ^ 64 - 1)
+        (λ ρ. Turned p (ρ on.id % 2 ^ 64) (ρ turned.id)) =
+      elim known.if-bias-eq0.branch [
+        | inl same ↦ rw (same.out-is, same.turned-is) (turn_zero b on p same.if-bias-eq0.is)
+        | inr change ↦ rw (change.out-is, change.turned-is)
+            (turn_learns b change.borrow-bin-else-bias-eq0.new on change.bin-turned.result p
+               known.ranges-plan.plan-bias
+               (rw change.imm-else-bias-eq0.ensures.value at change.bin-turned.ensures.value.1))
+      ] in
+    let fresh = known.fresh-count.ensures.value in
+    let count = Into-fresh _ _ _ _ _ _ fresh.1
+      (Emits-line _ _ _ fresh.0.0.insts known.push.ensures.value.1 tt refl) in
+    let body = inside_learns b known.if-bias-eq0.out known.borrow-bin-2.new c on turned
+      known.bin-selected.result known.fresh-count.result p known.ranges-plan.plan-varying
+      known.ranges-plan.plan-bias (grind (bounds)) start
+      (rw known.imm-2.ensures.value at known.bin-selected.ensures.value.1) count in
+    let guard = guard_learns o g on known.bin-fixed.result p known.ranges-plan.plan-fixed
+      (rw known.imm.ensures.value at fixed.1) in
+    let valid = rw known.in-Some.is at known.recognize-plan.ensures.value in
+    (known.branch-2.ensures.value.0,
+      λ yes. radial_leaves known.args.f.now known.args.cases on ot p o g a b c known.args.out.new
+        h t u inside outside valid ready.0 (rw known.test.ensures.value guard) ready.1 ready.2
+        known.start-2.ensures.value.1 (rw known.test-2.ensures.value body) known.branch-2.ensures.value.1,
+      λ no. absurd grind_qf)
+
+pub switch-radial-try_lower-branch-requires : goal.switch-radial-try_lower-branch-requires-goal
+switch-radial-try_lower-branch-requires known =
+    let h = known.args.block.id in
+    let o₁ = known.borrow-bin.new in
+    let o₂ = known.borrow-label.new in
+    let bin = known.bin-fixed.ensures.value in
+    let inside = known.label-inside.ensures.value in
+    let first = Begun-Lines known.args.out.old o₁ _ h bin.1.0 known.requires.3 in
+    let second = Begun-label o₁ o₂ h (λ w.
+      ((inside.2 w).0, room_at o₁ bin.0 inside.1 (inside.2 w).1)) first in
+    elim known.match-otherwise.branch [
+      | inl way ↦ rw way.out-is (inside.0, known.requires.2, second)
+      | inr way ↦
+          let outside = way.label-outside.ensures.value in
+          let last = Begun-label o₂ way.borrow-label-in-Stuck.new h (λ w.
+            ((outside.2 w).0, room_at o₂ inside.0 outside.1 (outside.2 w).1)) second in
+          rw way.out-is (outside.0, known.requires.2, last)
+    ]
+
+-- Every key seen so far differs from the origin only in bits of variation.
+pub switch-radial-recognize-loop-j-init : goal.switch-radial-recognize-loop-j-init-goal
+switch-radial-recognize-loop-j-init known =
+    let first = known.first.result in
+    let origin = known.element-f-cases.value in
+    let is = bridge.element_is known.args.f.now.cases first origin no_case known.element-f-cases.is in
+    (grind (bounds), λ i before.
+      let same : first + i ≡ first = omega in
+      rw (same, is, bit_xor_self origin.key, bit_or-zero 0) refl,
+      λ i before other.
+        let same : first + i ≡ first = omega in
+        absurd (other (rw (same, is) refl)))
+
+pub switch-radial-recognize-loop-j-preserved : goal.switch-radial-recognize-loop-j-preserved-goal
+switch-radial-recognize-loop-j-preserved known =
+    let first = known.first.result in
+    let origin = known.element-f-cases.value in
+    let j = known.loop-j.j in
+    let row = known.element-f-cases-2.value in
+    let bits = known.loop-j.variation in
+    let diff = bit_xor row.key origin.key in
+    let is = bridge.element_is known.args.f.now.cases (first + j) row no_case known.element-f-cases-2.is in
+    (grind (bounds), λ i before.
+      elim (split_bool (ltb i j)) [
+        | inl earlier ↦
+            let prev = known.loop-j.invariant.1 i grind_qf in
+            let old = bit_xor (key_at known.args.f.now (first + i)) origin.key in
+            rw (known.variation.is, ← bit_or_assoc old bits diff, prev) refl
+        | inr here ↦
+            let same : i ≡ j = grind (bounds) in
+            rw (known.variation.is, same, is, bit_or_left_comm diff bits diff, bit_or_self diff) refl
+      ],
+      λ i before other.
+        elim (split_bool (ltb i j)) [
+          | inl earlier ↦
+              let prior = known.loop-j.invariant.2 i grind_qf other in
+              elim known.if-id-id.branch [
+                | inl changed ↦ elim changed.after-match-second.branch [
+                    | inl kept ↦ changed.second-is ∙ kept.second-is ∙ prior
+                    | inr new ↦ absurd (cc (prior, new.in-None.is))
+                  ]
+                | inr kept ↦ kept.second-is ∙ prior
+              ]
+          | inr here ↦
+              let same : i ≡ j = grind (bounds) in
+              rw (same, is) (elim known.if-id-id.branch [
+                | inl changed ↦ elim changed.after-match-second.branch [
+                    | inl kept ↦
+                        let label : ℕ → Label = λ n. record { id = n } in
+                        let eq = ap (λ (id : ℕ). some (label id))
+                          kept.if-id-id-in-Some.is in
+                        changed.second-is ∙ kept.second-is ∙ kept.in-Some.is ∙ eq
+                    | inr new ↦ changed.second-is ∙ new.second-is
+                  ]
+                | inr kept ↦ absurd (other (rw (same, is) kept.if-id-id.is))
+              ])
+        ])
+
+-- No row can intercept the default branch outside the fixed bits.
+pub outside_threshold : (f : Func) (first n origin mask word : ℕ)
+    → first + n ≤ length f.cases
+    → mask < 2 ^ 64
+    → ((i : ℕ) → i < n → bit_or (bit_xor (key_at f (first + i)) origin) mask ≡ mask)
+    → bit_and word (2 ^ 64 - 1 - mask) ≢ bit_and origin (2 ^ 64 - 1 - mask)
+    → target (cases_of f (run first n)) none word ≡ none
+outside_threshold f first n origin mask word room fits varied outside =
+    target-Lacks f first n word none room λ i lo hi hit.
+      let offset : first + (i - first) ≡ i = omega in
+      let contained = rw offset at (varied (i - first) omega) in
+      outside (rw hit at (fixed_key (key_at f i) origin mask fits contained))
+
+pub switch-radial-recognize-loop-j-2-init : goal.switch-radial-recognize-loop-j-2-init-goal
+switch-radial-recognize-loop-j-2-init known =
+    let digit = (known.trailing_zeros.ensures.value.below_one omega).1 in
+    let size = cube_size known.n.result known.trailing_zeros.result omega known.if-n-ne0.is digit in
+    let ones = same_ones 64 known.loop-j.variation grind_qf in
+    let dim : count_ones known.loop-j.variation ≡ known.trailing_zeros.result = grind (bounds) in
+    (omega, rw dim size, λ i before other.
+      let prior = known.loop-j.invariant.2 i omega other in
+      some-injective _ _ (sym prior ∙ known.in_ok-second.is), tally_zero 2048 known.n.result,
+      indexed_zero _ _ 2048)
+
+pub switch-radial-recognize-loop-j-2-preserved :
+    goal.switch-radial-recognize-loop-j-2-preserved-goal
+switch-radial-recognize-loop-j-2-preserved known =
+    let words = known.loop-j-2.occupied in
+    let i = known.read-rank.result in
+    let room : i / 64 < length words = grind (bounds) in
+    let lookup = bridge.element_is words known.word.result known.element-occupied.value 0
+      known.element-occupied.is in
+    let get = rw known.word.is at lookup in
+    let low = two-pow-lt-two-pow (i % 64) 64 omega in
+    let bit : known.bit.result ≡ 2 ^ (i % 64) = grind (bounds, mod-eq_of_lt low) in
+    let clear = rank_clear words i (rw (get, ← bit) known.if-occupied-ne0.is) in
+    let count = tally_step words known.n.result i room known.if-rank-n.is clear in
+    let j = known.loop-j-2.j in
+    let panels = known.new-panels.result in
+    let f = known.args.f.now in
+    let first = known.first.result in
+    let row = known.element-f-cases-2.value in
+    let row_is = bridge.element_is f.cases (first + j) row no_case known.element-f-cases-2.is in
+    let rank : ℕ → ℕ = λ t. rank_of panels.parts panels.shifts panels.used (key_at f (first + t)) in
+    let color : ℕ → Bool = λ t. eqb (to_at f (first + t)) known.in_ok-second.field-0.id in
+    let key : i ≡ rank j = rw row_is known.read-rank.ensures.value in
+    let colors = known.loop-j-2.colors in
+    let after = known.if-id-id-2.colors in
+    let prior = known.loop-j-2.invariant.4 in
+    let paint : (marked after i ≡ color j)
+        × ((t : ℕ) → t ≢ i → marked after t ≡ marked colors t) =
+      elim known.if-id-id-2.branch [
+        | inl way ↦
+            let got = bridge.element_is colors known.word.result way.element-colors.value 0
+              way.element-colors.is in
+            let same : after ≡ mark colors i = grind_qf in
+            let space : i / 64 < length colors = grind (bounds) in
+            rw same (marked_here colors i space ∙ grind_qf,
+              λ t other. marked_elsewhere colors i t space other)
+        | inr way ↦
+            rw way.colors-is (prior.0 i clear ∙ grind_qf, λ t other. refl)
+      ] in
+    let next = indexed_next rank color j i words colors after prior key room clear paint.0 paint.1 in
+    (grind (bounds), known.loop-j-2.invariant.1, known.loop-j-2.invariant.2,
+      grind (bounds), grind (bounds))
+
+-- On a complete table, invert the requested rank and use uniqueness to
+-- exclude an earlier matching key, as required by first-wins switches.
+pub inside_threshold : (f : Func) (first n a b word : ℕ)
+    (compress : ℕ → ℕ) (used colors : List ℕ)
+    → first + n ≤ length f.cases
+    → Indexed (λ i. compress (key_at f (first + i))) (λ i. eqb (to_at f (first + i)) b)
+        n used colors
+    → tally used n ≡ n
+    → ((i : ℕ) → i < n → to_at f (first + i) ≢ a → to_at f (first + i) ≡ b)
+    → compress word < n
+    → ((i : ℕ) → i < n → compress (key_at f (first + i)) ≡ compress word
+        → key_at f (first + i) ≡ word)
+    → target (cases_of f (run first n)) none word
+        ≡ some (cond (marked colors (compress word)) b a)
+inside_threshold f first n a b word compress used colors room indexed full pair small exact =
+    let witness = indexed.2 (compress word) (tally_full used n (compress word) full small) in
+    let i = witness.0 in
+    let hit = exact i witness.1 witness.2 in
+    let before : (j : ℕ) → first ≤ j → j < first + i → key_at f j ≢ word =
+      λ j lo hi same.
+        let offset : first + (j - first) ≡ j = omega in
+        let same_rank = ap compress (ap (key_at f) offset ∙ same) in
+        let earlier : j - first < n = omega witness.1 in
+        let impossible = witness.4 (j - first) earlier same_rank in
+        absurd omega in
+    let found = target_found f first n word (first + i) none room omega (omega witness.1) hit before in
+    let destination = to_at f (first + i) in
+    let choice : destination ≡ cond (eqb destination b) b a =
+      elim (split_bool (eqb destination a)) [
+        | inl is_a ↦ grind_qf
+        | inr not_a ↦
+            let is_b = pair i witness.1 (λ same. absurd grind_qf) in
+            grind_qf
+      ] in
+    rw witness.3 (found ∙ ap some choice)
+
+-- Separate the facts about the input table from the two bit algorithms.
+-- Compression must distinguish keys within the fixed bits, and the count
+-- computed from a compressed rank must agree with the deposited bias.
+pub table_threshold : (f : Func) (first n origin a b : ℕ) (p : RawThreshold)
+    (compress : ℕ → ℕ) (used colors : List ℕ) (bias : ℕ) (reverse : Bool)
+    → first + n ≤ f.ncases
+    → first + n ≤ length f.cases
+    → p.varying < 2 ^ 64
+    → p.fixed ≡ bit_and origin (2 ^ 64 - 1 - p.varying)
+    → p.below.id ≡ cond reverse b a
+    → p.above.id ≡ cond reverse a b
+    → ((i : ℕ) → i < n → bit_or (bit_xor (key_at f (first + i)) origin) p.varying ≡ p.varying)
+    → Indexed (λ i. compress (key_at f (first + i))) (λ i. eqb (to_at f (first + i)) b)
+        n used colors
+    → tally used n ≡ n
+    → ((i : ℕ) → i < n → to_at f (first + i) ≢ a → to_at f (first + i) ≡ b)
+    → ((x : ℕ) → x < 2 ^ 64 → compress x < n)
+    → ((i : ℕ) → i < n → key_at f (first + i) < 2 ^ 64)
+    → ((x y : ℕ) → x < 2 ^ 64 → y < 2 ^ 64
+        → bit_and x (2 ^ 64 - 1 - p.varying) ≡ bit_and y (2 ^ 64 - 1 - p.varying)
+        → compress x ≡ compress y → x ≡ y)
+    → ((x : ℕ) → x < 2 ^ 64
+        → count_ones (bit_xor (compress x) bias)
+          ≡ count_ones (bit_and (bit_xor x p.bias) p.varying))
+    → ((k : ℕ) → k < n
+        → marked colors k ≡ cond (ltb (count_ones (bit_xor k bias)) p.cut) reverse
+            (cond reverse false true))
+    → RawThresholdOf f (run first n) p
+table_threshold f first n origin a b p compress used colors bias reverse
+    valid room fits fixed below above varied indexed full pair small keys inject count classified =
+    (valid, λ word bounded.
+      let mask = 2 ^ 64 - 1 - p.varying in
+      elim (split_bool (eqb (bit_and word mask) p.fixed)) [
+        | inl inside ↦
+            let same = (eqb-eq-true_iff _ _).0 inside ∙ fixed in
+            let pick = inside_threshold f first n a b word compress used colors room indexed full
+              pair (small word bounded) (λ i before eq.
+                inject (key_at f (first + i)) word (keys i before) bounded
+                  (fixed_key _ origin p.varying fits (varied i before) ∙ sym same) eq) in
+            let color = classified (compress word) (small word bounded) in
+            rw (inside, pick, color, count word bounded, below, above)
+              (elim (split_bool reverse) [
+                | inl when_set ↦ grind_qf
+                | inr when_clear ↦ grind_qf
+              ])
+        | inr outside ↦
+            let miss = outside_threshold f first n origin p.varying word room fits varied
+              (λ hit. (eqb-eq-false_iff _ _).0 outside (hit ∙ sym fixed)) in
+            rw (outside, miss) refl
+      ])
+
+-- Match the source table against the six bit planes computed from lane numbers.
+abbrev plane_words : List ℕ
+plane_words = [ stripe 0 0 64, stripe 1 0 64, stripe 2 0 64,
+    stripe 3 0 64, stripe 4 0 64, stripe 5 0 64 ]
+
+plane_entry : (bit word : ℕ)
+    → get_elem? plane_words bit ≡ some word → word ≡ stripe bit 0 64
+plane_entry zero word found = sym (some-injective _ _ found)
+plane_entry (suc zero) word found = sym (some-injective _ _ found)
+plane_entry (suc (suc zero)) word found = sym (some-injective _ _ found)
+plane_entry (suc (suc (suc zero))) word found = sym (some-injective _ _ found)
+plane_entry (suc (suc (suc (suc zero)))) word found = sym (some-injective _ _ found)
+plane_entry (suc (suc (suc (suc (suc zero))))) word found = sym (some-injective _ _ found)
+plane_entry (suc (suc (suc (suc (suc (suc n)))))) word found = absurd cc
+
+pub switch-radial-threshold_words-loop-bit-init : goal.switch-radial-threshold_words-loop-bit-init-goal
+switch-radial-threshold_words-loop-bit-init known = (omega, levels_zero known.args.bias)
+
+pub switch-radial-threshold_words-loop-degree-init :
+    goal.switch-radial-threshold_words-loop-degree-init-goal
+switch-radial-threshold_words-loop-degree-init known =
+    let bias = known.args.bias in
+    let bit = known.loop-bit.bit in
+    (grind_qf, elim known.if-bias-eq0.branch [
+      | inl way ↦
+          let entry = plane_entry bit way.element-value.value way.element-value.is in
+          rw (way.plane-is, entry) (plane_direct bias bit way.if-bias-eq0.is)
+      | inr way ↦
+          let entry = plane_entry bit way.element-value.value way.element-value.is in
+          rw (way.plane-is, way.plane.is, entry) (plane_inverse bias bit way.if-bias-eq0.is grind_qf)
+    ], rw known.degree.is (levels_begin bias bit known.loop-bit.words known.loop-bit-test.is
+      known.loop-bit.invariant.1))
+
+pub switch-radial-threshold_words-loop-degree-preserved :
+    goal.switch-radial-threshold_words-loop-degree-preserved-goal
+switch-radial-threshold_words-loop-degree-preserved known =
+    let words = known.loop-degree.words in
+    let degree = known.loop-degree.degree in
+    let old = known.loop-degree.invariant in
+    let former = bridge.element_is words (degree - 1) known.element-words-2.value 0 known.element-words-2.is in
+    let current = bridge.element_is words degree known.element-words-3.value 0 known.element-words-3.is in
+    let step = levels_step known.args.bias known.loop-bit.bit known.if-bias-eq0.plane degree words
+      grind_qf grind_qf grind_qf old.1 old.2 in
+    (grind_qf, old.1, rw (known.degree-2.is, ← current, ← former) step)
+
+pub switch-radial-threshold_words-loop-bit-preserved :
+    goal.switch-radial-threshold_words-loop-bit-preserved-goal
+switch-radial-threshold_words-loop-bit-preserved known =
+    let done = levels_done known.args.bias known.loop-bit.bit known.loop-degree.words
+      (rw known.loop-degree-test.is at known.loop-degree.invariant.2) in
+    (grind (bounds), grind (bounds))
+
+low_count : (width n : ℕ) → count_ones (n % 2 ^ width) ≡ Counts.count_ones width n
+low_count zero n = count_ones-mod-one n
+low_count (suc width) n =
+    rw (count_ones-mod-two-pow-suc n width, low_count width (n / 2), from_lowest width n) refl
+
+-- The upper part is shared across the 64 lanes of a bitmap word.
+pub split_count : (bias k : ℕ) → bias < 2 ^ 64 → k < 131072
+    → count_ones (bit_xor k bias)
+        ≡ count_ones (bit_and (bit_xor (k / 64 * 64) bias) (2 ^ 64 - 1 - 63))
+          + Counts.count_ones 6 (bit_xor (k % 64) bias)
+split_count bias k fits small =
+    let n = bit_xor k bias in
+    let base = k / 64 * 64 in
+    let big = bit_xor base bias in
+    let range = bit_xor-lt-two-pow 64 base bias omega fits in
+    let upper : big / 64 ≡ n / 64 =
+      rw (bit_xor-div-two-pow 6 base bias, bit_xor-div-two-pow 6 k bias)
+        (ap (λ x. bit_xor x (bias / 64)) omega) in
+    let high : bit_and big (2 ^ 64 - 1 - 63) ≡ n / 64 * 64 =
+      rw (bit_and-bit_not-two-pow-sub-one 64 6 big range, upper) refl in
+    let lower : n % 64 ≡ bit_xor (k % 64) bias % 64 =
+      rw (bit_xor-mod-two-pow 6 k bias, bit_xor-mod-two-pow 6 (k % 64) bias)
+        (ap (λ x. bit_xor x (bias % 64)) omega) in
+    let parts = ap count_ones (sym (div-add-mod' n 64)) ∙ count_ones_parts 6 (n / 64) (n % 64) omega in
+    let top : count_ones (n / 64 * 64) ≡ count_ones (n / 64) =
+      let padding : n / 64 * 64 ≡ n / 64 * 2 ^ 6 + 0 = omega in
+      ap count_ones padding ∙ count_ones_parts 6 (n / 64) 0 omega ∙ omega only count_ones-zero in
+    rw (parts, high, top, lower, low_count 6 (bit_xor (k % 64) bias)) refl
+
+-- Thresholds above the six low bits select no lanes. The complement
+-- changes which target is represented by a set bit.
+pub classified_lane : (bias k cut high need above complement : ℕ) (reverse : Bool)
+    (masks colors : List ℕ)
+    → bias < 2 ^ 64 → k < 131072
+    → high ≡ count_ones (bit_and (bit_xor (k / 64 * 64) bias) (2 ^ 64 - 1 - 63))
+    → need ≡ cut - high
+    → Levels bias 6 masks
+    → (need < 8 → above ≡ get_or masks need 0)
+    → (8 ≤ need → above ≡ 0)
+    → complement ≡ cond reverse (2 ^ 64 - 1) 0
+    → bit_xor (get_or colors (k / 64) 0) complement ≡ above
+    → marked colors k ≡ cond (ltb (count_ones (bit_xor k bias)) cut) reverse (cond reverse false true)
+classified_lane bias k cut high need above complement reverse masks colors
+    fits small high_is need_is levels within past flip matches =
+    let lane = k % 64 in
+    let low = Counts.count_ones 6 (bit_xor lane bias) in
+    let total = split_count bias k fits small in
+    let selected : test_bit above lane ≡ leb cut (high + low) =
+      elim (split_bool (ltb need 8)) [
+        | inl inside ↦
+            let room : need < 8 = grind_qf in
+            rw (within room, levels need room lane omega) grind_qf
+        | inr outside ↦
+            let bound = count_bound 6 (bit_xor lane bias) in
+            rw (past grind_qf, zero-test_bit lane) grind_qf
+      ] in
+    let observed = sym (test_bit-bit_xor (get_or colors (k / 64) 0) complement lane)
+      ∙ ap (λ x. test_bit x lane) matches in
+    let inverted : test_bit complement lane ≡ reverse =
+      elim (split_bool reverse) [
+        | inl yes_flip ↦ rw (flip, yes_flip, test_bit-two-pow-sub-one 64 lane) grind_qf
+        | inr no_flip ↦ rw (flip, no_flip, zero-test_bit lane) refl
+      ] in
+    grind_qf
+
+pub switch-radial-recognize-loop-j-4-init : goal.switch-radial-recognize-loop-j-4-init-goal
+switch-radial-recognize-loop-j-4-init known = (omega, λ k earlier. absurd omega)
+
+pub switch-radial-recognize-loop-j-4-preserved :
+    goal.switch-radial-recognize-loop-j-4-preserved-goal
+switch-radial-recognize-loop-j-4-preserved known =
+    let j = known.loop-j-4.j in
+    let bias = known.loop-i.bias in
+    let high = known.high.result in
+    let need = known.saturating_sub-need.result in
+    let above = known.if-need-len.above in
+    let complement = known.if-at_zero.complement in
+    let masks = known.threshold_words-masks.result in
+    let colors = known.loop-j-2.colors in
+    let value = bit_and (bit_xor (j * 64) bias) (2 ^ 64 - 1 - 63) in
+    let limit = bit_and-le_left (bit_xor (j * 64) bias) (2 ^ 64 - 1 - 63) in
+    let small = bit_xor-lt-two-pow 64 (j * 64) bias (grind (bounds)) (grind (bounds)) in
+    let ones = same_ones 64 value omega in
+    let space = sym known.target-width ∙ known.wide_words.address_space in
+    let width : usize_bits ≡ 64 =
+      elim (split_bool (ltb usize_bits 64)) [
+        | inl narrower ↦ absurd (omega (two-pow-lt-two-pow usize_bits 64 grind_qf))
+        | inr wider ↦ elim (split_bool (ltb 64 usize_bits)) [
+            | inl larger ↦ absurd (omega (two-pow-lt-two-pow 64 usize_bits grind_qf))
+            | inr same ↦ grind_qf
+          ]
+      ] in
+    let count : high ≡ count_ones value =
+      known.high.is ∙ (rw (width, known.wide_words.address_space) at known.count_ones-3.ensures.value.0) ∙ ones in
+    let which : (need < 8 → above ≡ get_or masks need 0) × (8 ≤ need → above ≡ 0) =
+      elim known.if-need-len.branch [
+        | inl way ↦
+            let entry = bridge.element_is masks need way.element-masks.value 0 way.element-masks.is in
+            (λ room. way.above-is ∙ sym entry, λ far. absurd (grind (bounds)))
+        | inr way ↦ (λ room. absurd (grind (bounds)), λ far. way.above-is)
+      ] in
+    let flip : complement ≡ cond known.at_zero.result (2 ^ 64 - 1) 0 =
+      elim known.if-at_zero.branch [
+        | inl set_bit ↦ grind_qf
+        | inr clear_bit ↦ grind_qf
+      ] in
+    let word = bridge.element_is colors j known.element-colors-2.value 0 known.element-colors-2.is in
+    (grind (bounds), λ k before.
+      elim (split_bool (ltb (k / 64) j)) [
+        | inl earlier ↦ known.loop-j-4.invariant.1 k grind_qf
+        | inr here ↦
+            let same : k / 64 ≡ j = grind (bounds) in
+            classified_lane bias k known.cut.result high need above complement known.at_zero.result
+              masks colors (grind (bounds)) (grind (bounds)) (rw same count) grind_qf
+              known.threshold_words-masks.ensures.value which.0 which.1 flip
+              (rw (same, word) known.if-colors-above.is)
+      ])
+
+-- The final loop compares complete words only. No partial word is left over
+-- because the admitted table sizes are powers of two and at least 512.
+pub complete_words : (n dim k : ℕ)
+    → 512 ≤ n → n ≡ 2 ^ dim → k < n → k / 64 < n / 64
+complete_words n dim k large size inside =
+    let plenty : 6 ≤ dim =
+      elim (split_bool (ltb dim 6)) [
+        | inl small ↦ absurd (omega (two-pow-lt-two-pow dim 6 grind_qf))
+        | inr enough ↦ grind_qf
+      ] in
+    let split : dim ≡ 6 + (dim - 6) = omega in
+    let multiple : n ≡ 64 * 2 ^ (dim - 6) =
+      size ∙ ap (λ x. 2 ^ x) split ∙ pow-add 2 6 (dim - 6) in
+    let whole : n % 64 ≡ 0 = rw multiple (mul-mod_right 64 (2 ^ (dim - 6))) in
+    omega
+
+pub switch-radial-recognize-loop-hop-init : goal.switch-radial-recognize-loop-hop-init-goal
+switch-radial-recognize-loop-hop-init known =
+    elim known.after-loop-j-3.branch [
+      | inl found ↦
+          let bound = (found.trailing_zeros-then-different-ne0.ensures.value.below_one grind_qf).0 in
+          let at = some-injective _ _ (sym known.in_ok-end.is ∙ found.end-is) in
+          (omega, omega)
+      | inr absent ↦ absurd (cc (known.in_ok-end.is, absent.end-is))
+    ]
+
+pub switch-radial-recognize-loop-i-init : goal.switch-radial-recognize-loop-i-init-goal
+switch-radial-recognize-loop-i-init known = (omega, known.loop-hop.invariant.1)
+
+pub switch-radial-recognize-loop-i-preserved : goal.switch-radial-recognize-loop-i-preserved-goal
+switch-radial-recognize-loop-i-preserved known =
+    let digit = (known.trailing_zeros.ensures.value.below_one omega).1 in
+    let size = cube_size known.n.result known.trailing_zeros.result omega known.if-n-ne0.is digit in
+    let dim = known.dim.result in
+    let smaller = two-pow-lt-two-pow known.loop-i.i dim known.loop-i-test.is in
+    let low : known.bit.result < 2 ^ dim = grind (bounds) in
+    let toggled = bit_xor-lt-two-pow dim known.loop-i.bias known.bit.result grind_qf low in
+    (grind (bounds), elim known.if-color-at_zero-2.branch [
+      | inl changed ↦ grind_qf
+      | inr kept ↦ grind_qf
+    ])
+
+pub switch-radial-recognize-returns : goal.switch-radial-recognize-returns-goal
+switch-radial-recognize-returns known =
+    let f = known.args.f.now in
+    let n = known.n.result in
+    let first = known.first.result in
+    let origin = known.element-f-cases.value in
+    let a = origin.to.id in
+    let b = known.in_ok-second.field-0.id in
+    let mask = known.loop-j.variation in
+    let fits = known.ranges-loop-j.variation in
+    let panels = known.new-panels.result in
+    let compress = rank_of panels.parts panels.shifts panels.used in
+    let projection = known.new-panels.ensures.value.1 in
+    let reverse = known.at_zero.result in
+    let bias = known.loop-i.bias in
+    let p : RawThreshold = record {
+        varying = mask; fixed = bit_and origin.key (2 ^ 64 - 1 - mask);
+        bias = known.deposit.result; cut = known.cut.result;
+        below = known.if-at_zero-2.value-field-0; above = known.if-at_zero-2.value-field-1
+      } in
+    let labels : (p.below.id ≡ cond reverse b a) × (p.above.id ≡ cond reverse a b) =
+      elim known.if-at_zero-2.branch [
+        | inl flipped ↦ grind_qf
+        | inr direct ↦ grind_qf
+      ] in
+    let rows = known.loop-j-2.invariant in
+    let valid : first + n ≤ f.ncases = grind_qf in
+    let room : first + n ≤ length f.cases = omega (known.requires.0.ncases, known.requires.0.cases) in
+    let done : known.loop-j-2.j ≡ n = omega in
+    let size = rows.1 in
+    let keys : (i : ℕ) → i < n → key_at f (first + i) < 2 ^ 64 = λ i before.
+      known.ranges.f-cases-items-key (first + i) (get_or f.cases (first + i) no_case)
+        (get_elem?-eq-get_or f.cases no_case omega) in
+    let solved = table_threshold f first n origin.key a b p compress known.loop-j-2.occupied
+      known.loop-j-2.colors bias reverse valid room fits refl labels.0 labels.1
+      (λ i before. known.loop-j.invariant.1 i omega)
+      (rw done at rows.4) (rows.3 ∙ done)
+      (λ i before other. ap (λ (l : Label). l.id) (rows.2 i before other))
+      (λ x small. rw (projection x small, size) (extract_range 64 mask x fits))
+      keys
+      (λ x y left right fixed same.
+        extract_unique 64 mask (2 ^ 64 - 1 - mask) x y omega left right fixed
+          (sym (projection x left) ∙ same ∙ projection y right))
+      (λ x small. rw (projection x small, known.deposit.ensures.value)
+        (packed_count 64 mask x bias fits (rw (← size) known.loop-i.invariant.1)))
+      (λ k inside.
+        let word = complete_words n (count_ones mask) k omega size inside in
+        known.loop-j-4.invariant.1 k omega) in
+    rw (known.first.is, known.n.is) at solved
+
+pub switch-radial-deposit-loop-mask-init : goal.switch-radial-deposit-loop-mask-init-goal
+switch-radial-deposit-loop-mask-init known =
+    (omega, rw (div-one known.args.rank, zero-bit_or) refl)
+
+pub switch-radial-deposit-loop-mask-preserved : goal.switch-radial-deposit-loop-mask-preserved-goal
+switch-radial-deposit-loop-mask-preserved known =
+    let m = known.loop-mask.mask in
+    let b = known.wrapping_neg.result in
+    let slot = known.loop-mask.slot in
+    let bits = known.loop-mask.bits in
+    let rank = known.args.rank in
+    let r = rank / 2 ^ slot in
+    let step = spread_step 64 m b r omega (grind (bounds)) (grind (bounds)) in
+    let low = bit_and-two-pow-sub-one 1 r in
+    let pick : known.if-rank-ne0.bits ≡ bit_or bits (chosen_bit r (bit_and m b)) =
+      elim known.if-rank-ne0.branch [
+        | inl set_bit ↦ grind_qf
+        | inr clear_bit ↦ grind_qf (bit_or-zero bits)
+      ] in
+    let more : known.slot.result ≡ suc slot = omega in
+    let next : rank / 2 ^ known.slot.result ≡ r / 2 =
+      rw (more, pow-suc 2 slot, ← div-div-eq-div-mul rank (2 ^ slot) 2) refl in
+    (omega, rw (pick, next, known.mask.is, known.one.is, bit_or_assoc, ← step)
+      known.loop-mask.invariant.1)
+
+pub switch-radial-deposit-returns : goal.switch-radial-deposit-returns-goal
+switch-radial-deposit-returns known =
+    let r = known.args.rank / 2 ^ known.loop-mask.slot in
+    let empty : deposit 64 r known.loop-mask.mask ≡ 0 =
+      elim known.not-then-mask-ne0.branch [
+        | inl finished ↦ rw finished.if-mask-ne0.is (deposit_empty 64 r)
+        | inr limit ↦
+            let fits : known.args.rank < 2 ^ known.loop-mask.slot =
+              omega (two-pow-le-two-pow 64 known.loop-mask.slot limit.if-slot-lt64.is,
+                known.wide_words.address_space) in
+            rw (div-eq_of_lt fits) (deposit_blank 64 known.loop-mask.mask)
+      ] in
+    rw (empty, bit_or-zero) at known.loop-mask.invariant.1

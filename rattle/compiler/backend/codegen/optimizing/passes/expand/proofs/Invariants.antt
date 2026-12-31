@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 mod invariants {𝓁} where
 pub mod Switch
@@ -43,7 +45,10 @@ pub from Rattle.expand.crate.invariants.Switch.Guarded {𝓁} use
     switch-guarded-is_key, switch-guarded-mask_of_keys, switch-guarded-moved
 pub from Rattle.expand.crate.invariants.Switch.Masks {𝓁} use
     switch-masks-first_to, switch-masks-leads, switch-masks-mask_for, switch-masks-row_to_test
-pub from Rattle.expand.crate.invariants.Switch {𝓁} use switch-rows
+pub from Rattle.expand.crate.invariants.Switch {𝓁} use
+    switch-radial-deposit, switch-radial-gather, switch-radial-impl-Projection-new,
+    switch-radial-impl-Projection-read,
+    switch-radial-recognize, switch-radial-threshold_words, switch-rows
 pub from Rattle.expand.crate.invariants.Switch.Spans {𝓁} use
     switch-spans-count, switch-spans-first_end, switch-spans-insert, switch-spans-insert_band,
     switch-spans-insert_lower_bands, switch-spans-samples, switch-spans-start, switch-spans-without
