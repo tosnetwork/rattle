@@ -193,3 +193,23 @@ fn the_header_of_the_report_is_refused() {
         )
     );
 }
+
+#[test]
+fn a_digest_before_the_head_is_remembered_when_parsing_resumes() {
+    let resume = |text: &str| {
+        let end = text.find("--@ interface ").unwrap();
+        let bytes = text.as_bytes();
+        Stated::default()
+            .parsed_on(None, &bytes[..end], 0, (true, true), &mut ())
+            .unwrap()
+            .parsed_on(Some(FORMAT.to_string()), bytes, end, (false, true), &mut ())
+    };
+
+    let one = header();
+    assert!(resume(&one).is_ok());
+    let two = one.replacen("--@ head ", "--@ digest earlier\n--@ head ", 1);
+    let number = two.lines().count() - 1; // The body line follows the second digest.
+    let expected = format!("two digest lines (second at line {number})");
+    assert_eq!(Stated::parse(two.as_bytes()).unwrap_err(), expected);
+    assert_eq!(resume(&two).unwrap_err(), expected);
+}

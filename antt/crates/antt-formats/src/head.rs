@@ -192,7 +192,8 @@ impl Stated {
                 ));
             }
             if let Some(bit) = stands_once(key) {
-                if stood_once & bit != 0 {
+                // Parsing may resume just after head. Only digest can occur on both sides.
+                if stood_once & bit != 0 || (key == "digest" && h.digest.is_some()) {
                     let number = bytes[..line_start].iter().filter(|&&b| b == b'\n').count() + 1;
                     return Err(format!("two {key} lines (second at line {number})"));
                 }
