@@ -1,5 +1,8 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a size's lemma takes the declarations.
+-- Modified by TOS Network in 2026.
 
 -- The functions of `btree_map/leaves.rt` that stay within a leaf.
 from RattleGenerated.Prelude use ThisTarget
@@ -117,8 +120,8 @@ collections-btree_map-leaves-end_leaf-loop-node-init _ it =
 
 pub collections-btree_map-leaves-end_leaf-loop-node-settled :
     needs.collections-btree_map-leaves-end_leaf-loop-node-settled-goal
-collections-btree_map-leaves-end_leaf-loop-node-settled g _ ends models =
-    sym (settled g.K g.V ends models.node) ∙ settled g.K g.V _ models.node
+collections-btree_map-leaves-end_leaf-loop-node-settled g D ends models =
+    sym (settled D g.K g.V ends models.node) ∙ settled D g.K g.V _ models.node
 
 pub collections-btree_map-leaves-end_leaf-loop-node-smaller :
     needs.collections-btree_map-leaves-end_leaf-loop-node-smaller-goal
@@ -166,8 +169,8 @@ collections-btree_map-leaves-end_leaf_mut-loop-node-init _ it =
 
 pub collections-btree_map-leaves-end_leaf_mut-loop-node-settled :
     needs.collections-btree_map-leaves-end_leaf_mut-loop-node-settled-goal
-collections-btree_map-leaves-end_leaf_mut-loop-node-settled g _ ends models =
-    sym (settled g.K g.V ends (mut_now models.node)) ∙ settled g.K g.V _ (mut_now models.node)
+collections-btree_map-leaves-end_leaf_mut-loop-node-settled g D ends models =
+    sym (settled D g.K g.V ends (mut_now models.node)) ∙ settled D g.K g.V _ (mut_now models.node)
 
 pub collections-btree_map-leaves-end_leaf_mut-loop-node-smaller :
     needs.collections-btree_map-leaves-end_leaf_mut-loop-node-smaller-goal
@@ -218,8 +221,8 @@ collections-btree_map-leaves-leaf_at-loop-node-init _ it = (lends_root it.args.r
 
 pub collections-btree_map-leaves-leaf_at-loop-node-settled :
     needs.collections-btree_map-leaves-leaf_at-loop-node-settled-goal
-collections-btree_map-leaves-leaf_at-loop-node-settled g _ ends models =
-    sym (settled g.K g.V ends (mut_now models.node)) ∙ settled g.K g.V _ (mut_now models.node)
+collections-btree_map-leaves-leaf_at-loop-node-settled g D ends models =
+    sym (settled D g.K g.V ends (mut_now models.node)) ∙ settled D g.K g.V _ (mut_now models.node)
 
 pub collections-btree_map-leaves-leaf_at-loop-node-smaller :
     needs.collections-btree_map-leaves-leaf_at-loop-node-smaller-goal
