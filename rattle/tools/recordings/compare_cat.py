@@ -6,9 +6,10 @@ import argparse
 import hashlib
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from pathlib import Path
 
 from recordings import parse_keep, parse_run
@@ -22,29 +23,36 @@ def describe(binary):
     print(binary, hashlib.sha256(binary.read_bytes()).hexdigest())
 
 
-def capture(binary, case, data, trace):
+def capture(binary, case, data, trace, *, timeout=30):
     with (
         open("/dev/full", "wb")
         if case == "full"
-        else nullcontext(subprocess.PIPE) as output
-    ):
-        result = subprocess.run(
+        else nullcontext(subprocess.PIPE) as output,
+        subprocess.Popen(
             ["strace", "-xx", "-s", "200000", "-o", trace, "--", binary],
-            input=data,
+            stdin=subprocess.PIPE,
             stdout=output,
             stderr=subprocess.PIPE,
             env={"LC_ALL": "C", "PATH": os.defpath},
-            timeout=30,
-            check=False,
-        )
+            start_new_session=True,
+        ) as process,
+    ):
+        try:
+            stdout, stderr = process.communicate(data, timeout=timeout)
+        except BaseException:
+            # The tracer and its tracee may both hold the output pipes open.
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            raise
     run = parse_run(trace.read_text(), KEEP)
-    if run.status != result.returncode:
+    if run.status != process.returncode:
         raise SystemExit(f"{binary} {case}: process and recording disagree on exit")
-    if case != "full" and result.stdout != data:
-        raise SystemExit(f"{binary} {case}: unexpected pipe output {result.stdout!r}")
+    if case != "full" and stdout != data:
+        raise SystemExit(f"{binary} {case}: unexpected pipe output {stdout!r}")
     print(
         f"{case} {binary}: exit {run.status}, kept {len(run.calls)}, "
-        f"dropped {dict(sorted(run.dropped.items()))}, stderr {len(result.stderr)} bytes"
+        f"dropped {dict(sorted(run.dropped.items()))}, stderr {len(stderr)} bytes"
     )
     return run
 

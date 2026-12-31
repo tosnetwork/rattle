@@ -6,8 +6,7 @@ Copyright 2026 TOS Network
 <!-- Modified by TOS Network in 2026. -->
 
 This program copies standard input to standard output. It exercises the recording
-workflow from [the upstream example](https://github.com/anthropics/rattle/pull/391)
-by @Jayman391. It takes no file operands or options.
+workflow adapted from @Jayman391’s example at `cd98db224`. It takes no file operands or options.
 
 ## Reproduce the comparison
 
@@ -21,6 +20,7 @@ trap 'rm -rf "$tmp"' EXIT
 python3 ../../recordings.py convert runs/empty.strace runs/full.strace runs/small.strace --keep read:0,write:1 --output "$tmp/Runs.antt"
 cmp proofs/Runs.antt "$tmp/Runs.antt"
 bazel test //tools/recordings:recordings_test :cat_test :cat.baseline_test :cat.o3_test :cat.o3_crates_test
+python3 ../../test_compare_cat.py
 python3 ../../compare_cat.py "$(bazel info bazel-bin)/tools/recordings/bench/cat/cat"
 sh ../must_not_build.sh
 ```
