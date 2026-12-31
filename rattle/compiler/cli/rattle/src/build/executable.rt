@@ -134,10 +134,12 @@ impl Executable {
 
     #[never_panics]
     #[unconfined]
-    fn write(&self, update: &Update) -> Result<(), String> {
+    fn write(&mut self, update: &Update) -> Result<(), String> {
         match update {
             Update::Whole(bytes) => {
                 self.clean_up()?;
+                // A failed replacement also releases the old name before the next request.
+                self.partial = None;
                 disk::write_executable(&self.path, bytes)
             }
             Update::Patches(patches) => self

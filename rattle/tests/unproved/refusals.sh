@@ -174,6 +174,31 @@ wait "$pid"
 [[ $(cat app.1.partial) == reused ]]
 [[ -x app ]]
 
+# Force a whole replacement to fail after it releases the old scratch name.
+coproc limited_build {
+    trap '' XFSZ
+    ulimit -f 1
+    "$rattle" build --unproved --incremental --threads 1 --crate-name app --library-crates core \
+        --output limited "core=$core" app=app.rt,core 2> limited.errors
+}
+pid=$limited_build_PID
+writer=${limited_build[1]}
+read -r reply <&"${limited_build[0]}"
+[[ $reply == failed ]]
+# Startup removes an existing output. Only a later request sets it aside.
+echo old > limited
+echo >&"$writer"
+read -r reply <&"${limited_build[0]}"
+[[ $reply == failed ]]
+[[ $(grep -cF "can't write limited:" limited.errors) == 2 ]]
+[[ ! -e limited && ! -e limited.0.partial ]]
+echo reused > limited.0.partial
+exec {writer}>&-
+status=0
+wait "$pid" || status=$?
+[[ $status == 1 ]]
+[[ $(cat limited.0.partial) == reused ]]
+
 # Distinct paths still produce the same two artifacts.
 step codegen-interface app --interface core.interface --codegen-interface core.codegen-interface app.rt
 step interface app --interface core.interface --codegen-interface core.codegen-interface \
