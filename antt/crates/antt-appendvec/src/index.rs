@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A fixed-capacity hash index from caller-hashed keys to `u32` ids, written by one thread (the
 //! holder of its [`IndexWriter`]) and probed lock-free by any number of readers — the dedup
@@ -37,6 +39,8 @@ fn tiers(cap: usize) -> impl Iterator<Item = (usize, usize)> {
 }
 
 pub struct AtomicIndex {
+    /// Immutable after construction. Only the prefix published by the writer is probed.
+    bounds: Box<[(usize, usize)]>,
     slots: *const AtomicU64,
     /// a power of two
     cap: usize,
@@ -91,6 +95,7 @@ impl AtomicIndex {
             .map_err(|errno| ReserveError::CommitRefused { bytes, errno })?;
         let slots = region.start().cast::<AtomicU64>().as_ptr().cast_const();
         let index = Arc::new(AtomicIndex {
+            bounds: tiers(cap).collect(),
             slots,
             cap,
             all_slots,
@@ -128,7 +133,7 @@ impl AtomicIndex {
     #[inline]
     pub fn find(&self, hash: u64, visible: u32, mut is_it: impl FnMut(u32) -> bool) -> Option<u32> {
         let tag = tag_of(hash);
-        for (at, size) in tiers(self.cap).take(self.in_use.load(Ordering::Acquire)) {
+        for &(at, size) in &self.bounds[..self.in_use.load(Ordering::Acquire)] {
             let mask = size - 1;
             let mut i = (hash as usize) & mask;
             // the writer keeps each tier at most half full, so an empty slot always ends the run
@@ -196,4 +201,46 @@ impl IndexWriter {
 /// The slot's upper word for `hash`: the occupied bit and 31 bits of the hash.
 fn tag_of(hash: u64) -> u64 {
     OCCUPIED | ((hash >> 33) << 32)
+}
+
+/// Force two tier changes, then fill the index. At a transition, both the last
+/// id in the old tier and the first id in the new one must remain visible.
+#[test]
+fn lookup_across_tier_boundaries_respects_publication() {
+    for cap in [16, FIRST_TIER * 32] {
+        let (index, mut writer) = AtomicIndex::with_capacity(cap).unwrap();
+        let hash = |id: u32| u64::from(id).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut used = 0;
+        for (tier, (_, size)) in tiers(cap).enumerate() {
+            let start = used;
+            let end = (start + size / 2).min(cap / 2);
+            assert!(start < end);
+            assert_eq!(index.in_use.load(Ordering::Acquire), tier.max(1));
+            for n in start..end {
+                let id = n as u32;
+                writer.insert(hash(id), id).unwrap();
+                if n == start || n + 1 == end {
+                    assert_eq!(index.in_use.load(Ordering::Acquire), tier + 1);
+                    assert_eq!(
+                        index.find(hash(id), id, |other| {
+                            assert!(other < id);
+                            false
+                        }),
+                        None
+                    );
+                    for key in [id.saturating_sub(1), id] {
+                        assert_eq!(index.find(hash(key), id + 1, |k| k == key), Some(key));
+                    }
+                    assert_eq!(index.find(hash(id + 1), id + 1, |k| k == id + 1), None);
+                }
+            }
+            used = end;
+        }
+        assert_eq!(used, cap / 2);
+        assert_eq!(
+            writer.insert(hash(used as u32), used as u32),
+            Err(IndexFull { cap })
+        );
+        assert_eq!(index.find(hash(0), used as u32, |k| k == 0), Some(0));
+    }
 }
