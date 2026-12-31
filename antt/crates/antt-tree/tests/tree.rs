@@ -129,9 +129,19 @@ fn a_bool_is_only_zero_or_one() {
 fn values_come_back_and_bytes_that_end_early_are_none() {
     for n in [0, 127, 128, u64::from(u32::MAX), u64::MAX] {
         assert_eq!(u64::take(&mut &bytes(&n)[..]), Some(n));
+        assert_eq!(u32::take(&mut &bytes(&n)[..]), u32::try_from(n).ok());
+        assert_eq!(usize::take(&mut &bytes(&n)[..]), usize::try_from(n).ok());
     }
     assert_eq!(u32::take(&mut &bytes(&(1u64 << 32))[..]), None);
     assert_eq!(u64::take(&mut &[0x80; 11][..]), None);
+    // (ten bytes whose last holds more than bit 63: 2^64 and 2^70 - 1 are refused, not read as 0 and u64::MAX)
+    let past = |tenth: u8| [&[0x80; 9][..], &[tenth]].concat();
+    assert_eq!(u64::take(&mut &past(0x01)[..]), Some(1 << 63));
+    assert_eq!(u64::take(&mut &past(0x02)[..]), None);
+    assert_eq!(
+        u64::take(&mut &[&[0xff; 9][..], &[0x7f]].concat()[..]),
+        None
+    );
     assert_eq!(String::take(&mut &[1, 0xff][..]), None);
     assert_eq!(Kernel::take(&mut &[99][..]), None);
     let implicit = Implicit {

@@ -48,7 +48,8 @@ impl<'a> Reader<'a> {
             let b = self.u8()?;
             v |= u128::from(b & 127) << shift;
             if b < 128 {
-                return Ok(v);
+                // (the nineteenth byte holds bits 126 and 127 alone, as in the judge's rank)
+                return want(shift < 126 || b < 4, CUT.0).map(|()| v);
             }
         }
         Err(CUT)
@@ -89,6 +90,43 @@ impl<'a> Reader<'a> {
         let (n, pairs) = (self.uint()?, self.list(|r| Ok((r.u32()?, r.uint()?)))?);
         Ok(b.level(n, pairs))
     }
+}
+
+#[test]
+fn narrower_reads_respect_their_own_width() {
+    for n in [
+        0,
+        u128::from(u32::MAX),
+        1 << 32,
+        u128::from(u64::MAX),
+        1 << 64,
+        u128::MAX,
+    ] {
+        let mut bytes = Vec::new();
+        crate::write::put(&mut bytes, n);
+        assert_eq!(Reader(&bytes).u32(), u32::try_from(n).map_err(|_| CUT));
+        assert_eq!(Reader(&bytes).uint(), u64::try_from(n).map_err(|_| CUT));
+        assert_eq!(Reader(&bytes).wide(), Ok(n));
+    }
+}
+
+/// Nineteen bytes whose last holds more than bits 126 and 127 are a number past `u128::MAX`: they are refused, as the judge refuses them, not read as what is left of it.
+#[test]
+fn a_number_past_u128_max_is_refused() {
+    let past = |last: u8| [&[0x80; 18][..], &[last]].concat();
+    for last in 0..=u8::MAX {
+        let fits = (last < 4).then(|| u128::from(last) << 126).ok_or(CUT);
+        assert_eq!(Reader(&past(last)).wide(), fits, "{last:#04x}");
+    }
+    // (2^128 would read as 0, which uint would take for a number of 64 bits, and 2^133 - 1 as `u128::MAX`)
+    assert_eq!(Reader(&past(0x04)).uint(), Err(CUT));
+    let most = |last: u8| [&[0xff; 18][..], &[last]].concat();
+    assert_eq!(Reader(&most(0x7f)).wide(), Err(CUT));
+    assert_eq!(Reader(&most(0x03)).wide(), Ok(u128::MAX));
+    assert_eq!(Reader(&[0x80; 20]).wide(), Err(CUT));
+    // (the largest number of eighteen bytes ends in 7f: a nineteenth byte alone is held to 3)
+    let eighteen = [&[0xff; 17][..], &[0x7f]].concat();
+    assert_eq!(Reader(&eighteen).wide(), Ok((1 << 126) - 1));
 }
 
 /// A node of the part, whose children are `Nodes::kids` from `at` on; those of an application are `at` and `len`.
