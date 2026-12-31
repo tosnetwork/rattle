@@ -13918,4 +13918,29 @@ mod _ (Box : Type 0) (val : Box → ℕ)
         "box_counterexample should refuse cleanly: {}",
         said["box_counterexample"].2
     );
+    assert_eq!(said["box_counterexample"].1, "grind-not-looked-into");
+}
+
+/// Denying an equality works in either order even when the conclusion distinguishes the arguments.
+#[test]
+fn a_denied_equality_triggers_both_orders() {
+    let said = report(
+        "denial-orders",
+        "mod _ (A : Type 0) (f g : A → ℕ)
+    (bound : (x y : A) → ¬ (x ≡ y) → f x ≤ g y) where
+  direct : (a b : A) → ¬ (a ≡ b) → f a ≤ g b
+  direct a b h = grind bound
+
+  reverse : (a b : A) → ¬ (a ≡ b) → f b ≤ g a
+  reverse a b h = grind bound
+
+  absent : (a b : A) → f b ≤ g a
+  absent a b = grind bound
+",
+    );
+    for name in ["direct", "reverse"] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["absent"].0, "rejected");
+    assert_eq!(said["absent"].1, "grind-goal-fails");
 }

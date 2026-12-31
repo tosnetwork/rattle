@@ -360,8 +360,8 @@ impl Search<'_, '_, '_> {
             || self.monotonicity(&all, &all, [-1, -1])?)
     }
 
-    /// Compares a quotient with another factor, the sum of two or a small number, and a divisor with a small number; with `any`, each
-    /// factor with 0.
+    /// Compares a quotient with another factor, a sum of two to four terms or a small number.
+    /// Also compares a divisor with a small number and, with `any`, each factor with 0.
     fn against_near_numbers(
         &mut self,
         all: &[Choice],

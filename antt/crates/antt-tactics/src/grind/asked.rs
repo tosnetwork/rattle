@@ -140,7 +140,8 @@ impl Search<'_, '_, '_> {
             match self.says(negated) {
                 Says::Eq(x, y) => {
                     let wanted = self.top_of_type(x);
-                    for &(a, b) in &denied_eqs {
+                    // A denial is symmetric, but the conclusion of the lemma need not be.
+                    for (a, b) in denied_eqs.iter().flat_map(|&(a, b)| [(a, b), (b, a)]) {
                         if wanted.is_some() && self.top_of_type(a) != wanted {
                             continue;
                         }
