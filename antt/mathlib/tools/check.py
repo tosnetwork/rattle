@@ -32,6 +32,7 @@ import traceback
 from array import array
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
 from itertools import islice
 from pathlib import Path
 
@@ -48,8 +49,19 @@ EPS = f'axiom "{CHOICE}.eps" {{ℓ}} : "{CHOICE}.Eps" {{ℓ}}\n'
 EPS_EXISTS = f' : "Prim.∥◌∥₁" {{ℓ + 1}} ("{CHOICE}.Eps" {{ℓ}})\n'
 GRH = '"bridge.Riemann.grh" : "bridge.Statement.GeneralizedRiemannHypothesis"\n'
 TOP = Path(__file__).resolve().parent.parent
+
+
+def processors():
+    """How many processors this process may use. Where Python can't tell, as on macOS, all of them."""
+    ours = getattr(os, "sched_getaffinity", None)
+    if ours:
+        with suppress(OSError, NotImplementedError):
+            return len(ours(0)) or 1
+    return os.cpu_count() or 1
+
+
 try:
-    JOBS = int(os.environ.get("JOBS") or len(os.sched_getaffinity(0)))
+    JOBS = int(os.environ.get("JOBS") or processors())
     BATCH = int(os.environ.get("BATCH_MB") or 400) * 10**6
 except ValueError:
     print("JOBS and BATCH_MB must be whole numbers", file=sys.stderr)
