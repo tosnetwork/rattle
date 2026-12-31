@@ -1,0 +1,7 @@
+-- expect: accept
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+-- Changing one endpoint changes the face, even after reordering.
+
+check : (P : (φ : 𝔽) → Type 0) (i j k : 𝕀) → P ((i = 0) ∧ ((j = 1) ∧ (k = 0))) → P (((k = 0) ∧ (i = 0)) ∧ (j = 1))
+check = λ P (i j k : 𝕀) p. p

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The calls of the wire (docs/kernel/wire.md).
 
@@ -48,6 +50,8 @@ struct Hand {
     kept: usize,
     /// steps, bytes and the floor of the stack
     limits: (u64, u64, usize),
+    // A checked item occupies one frame. Retries and larger heaps share its allowance.
+    factor_probes: u32,
     buf: Buffers,
     /// what the terms of the part in hand mention
     own: Box<[u32]>,
@@ -236,6 +240,7 @@ impl Hand {
             room,
             most: most_room(),
             kept: 0,
+            factor_probes: 0,
             limits,
             buf,
             own,
@@ -254,6 +259,7 @@ impl Hand {
     ) -> Res {
         let r = &mut Reader(frame);
         self.limits = (r.uint()?, r.uint()?, floor);
+        self.factor_probes = 4096;
         let mut said = Said::Yes;
         (self.own, self.declared) = Default::default();
         self.m.with(|m| m.reads.reset());
@@ -348,6 +354,7 @@ impl Hand {
             let said = self.m.with(|m| {
                 m.begin(self.limits.0, self.limits.1, self.limits.2);
                 m.session = session;
+                m.conv.cof_factor_probe_left = self.factor_probes;
                 m.first.clear();
                 m.first.extend(first);
                 m.first.sort_unstable();
@@ -358,6 +365,7 @@ impl Hand {
                     Err(Some(limit)) => Err(limit),
                     Err(None) => Ok(Err(BROKE)),
                 });
+                self.factor_probes = m.conv.cof_factor_probe_left;
                 said
             });
             let last = std::mem::replace(&mut wider, (16 * self.room).min(self.most));
@@ -713,6 +721,35 @@ impl Hand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_larger_room_does_not_give_the_same_item_another_allowance() {
+        let kernel = Kernel::open();
+        let g = &kernel.0.as_ref().expect("a session").g;
+        let mut hand = Hand::new(g).expect("room");
+        hand.most = LEAST * 2;
+        let mut frame = Vec::new();
+        put(&mut frame, 1 << 20);
+        put(&mut frame, 1 << 20);
+        let mut told = Told::default();
+        for _ in 0..2 {
+            hand.answer(g, &mut told, &frame, 0, &mut Vec::new())
+                .unwrap();
+            assert_eq!(hand.factor_probes, 4096);
+            let retry = hand.room < hand.most;
+            let said = hand.task(&[], &mut (0, 0), |m| {
+                if retry && m.conv.cof_factor_probe_left == 4096 {
+                    m.conv.cof_factor_probe_left = 7;
+                    crate::limit::limit(Limit::Memory);
+                }
+                let left = m.conv.cof_factor_probe_left;
+                m.conv.cof_factor_probe_left = 0;
+                Ok(left == if retry { 7 } else { 4096 })
+            });
+            assert!(matches!(said, Ok(Said::Yes)));
+            assert_eq!(hand.factor_probes, 0);
+        }
+    }
 
     #[test]
     fn the_built_in_definitions_are_typed() {

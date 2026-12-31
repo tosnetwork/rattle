@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Cofibrations. Nothing is ever assumed: a hypothesis is split into clauses, and the solution of each is substituted
 //! into what is in hand. So a cofibration holds exactly when it is `TOP`.
@@ -382,7 +384,59 @@ impl<'h> Machine<'h> {
         }
     }
 
+    /// Compare the exact set of factors of one repeated associative connective.
+    /// A miss or a large form leaves the implication procedure unchanged.
+    fn same_factors(&mut self, a: Val, b: Val, kind: Kind) -> bool {
+        let mut sides = [Set::default(), Set::default()];
+        for (root, leaves) in [a, b].into_iter().zip(sides.iter_mut()) {
+            let mut seen = Set::default();
+            let mut work = vec![root];
+            while let Some(w) = work.pop() {
+                // Keep this optional, read-only work in its own per-item allowance.
+                // A miss must leave the existing implication meter untouched.
+                let Some(left) = self.conv.cof_factor_probe_left.checked_sub(1) else {
+                    return false;
+                };
+                self.conv.cof_factor_probe_left = left;
+                if !seen.insert(w) {
+                    continue;
+                }
+                if self.kind_of(w) == Some(kind) {
+                    work.extend([self.part(w, 0), self.part(w, 1)]);
+                } else {
+                    leaves.insert(w);
+                }
+            }
+        }
+        sides[0] == sides[1]
+    }
+
     pub fn equivalent(&mut self, a: Val, b: Val) -> bool {
+        if a == b {
+            return true;
+        }
+        if !cfg!(antt_plain_way)
+            && let Some(kind @ (Kind::CofAnd | Kind::CofOr)) = self.kind_of(a)
+            && self.kind_of(b) == Some(kind)
+        {
+            let (a0, a1, b0, b1) = (
+                self.part(a, 0),
+                self.part(a, 1),
+                self.part(b, 0),
+                self.part(b, 1),
+            );
+            if a0 == b1 && a1 == b0 {
+                return true;
+            }
+            if self.conv.cof_factor_probe_left > 0
+                && [a0, a1, b0, b1]
+                    .into_iter()
+                    .any(|w| self.kind_of(w) == Some(kind))
+                && self.same_factors(a, b, kind)
+            {
+                return true;
+            }
+        }
         self.entails(a, b) && self.entails(b, a)
     }
 
@@ -398,5 +452,114 @@ impl<'h> Machine<'h> {
             }
         }
         any
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{globals::Globals, machine::Memory};
+
+    fn variable(n: u32) -> Val {
+        Val::imm(Imm::CofVar, n)
+    }
+
+    #[test]
+    fn nested_factors_agree_with_implication() {
+        let (g, memory) = (Globals::new(1 << 16), Memory::new(1 << 22).expect("room"));
+        let mut m = Machine::new(&g, &memory);
+        m.begin(u64::MAX, u64::MAX, 0);
+        let mut terms = vec![Val::TOP, Val::BOT];
+        for a in [variable(0), variable(1), variable(2)] {
+            for b in [variable(0), variable(1), variable(2)] {
+                let meet = m.cof_and(a, b);
+                let join = m.cof_or(a, b);
+                for c in [variable(0), variable(1), variable(2)] {
+                    terms.push(m.cof_and(meet, c));
+                    terms.push(m.cof_or(join, c));
+                    terms.push(m.cof_and(join, c));
+                    terms.push(m.cof_or(meet, c));
+                }
+            }
+        }
+        for &a in &terms {
+            for &b in &terms {
+                let expected = m.entails(a, b) && m.entails(b, a);
+                for allowance in [0, 1, 9, 10, 4096] {
+                    m.conv.cof_factor_probe_left = allowance;
+                    assert_eq!(m.equivalent(a, b), expected, "{a:?}, {b:?}, {allowance}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(not(antt_plain_way))]
+    fn both_sides_and_repeated_comparisons_share_the_allowance() {
+        let (g, memory) = (Globals::new(1 << 16), Memory::new(1 << 20).expect("room"));
+        let mut m = Machine::new(&g, &memory);
+        m.begin(u64::MAX, u64::MAX, 0);
+        let [a, b, c] = [0, 1, 2].map(variable);
+        let ab = m.cof_and(a, b);
+        let bc = m.cof_and(b, c);
+        let left = m.cof_and(ab, c);
+        let right = m.cof_and(a, bc);
+        let swapped = m.cof_and(c, ab);
+
+        m.conv.cof_factor_probe_left = 19;
+        assert!(m.equivalent(left, left));
+        assert!(m.equivalent(left, swapped));
+        assert_eq!(m.conv.cof_factor_probe_left, 19);
+        let cost = m.cost();
+        assert!(m.equivalent(left, right));
+        assert_eq!(m.cost(), cost);
+        assert_eq!(m.conv.cof_factor_probe_left, 9);
+        assert!(m.equivalent(right, left));
+        assert_eq!(m.conv.cof_factor_probe_left, 0);
+        assert!(!m.equivalent(left, ab));
+    }
+
+    #[test]
+    #[cfg(not(antt_plain_way))]
+    fn a_single_large_comparison_can_exhaust_the_allowance() {
+        let (g, memory) = (Globals::new(1 << 16), Memory::new(1 << 20).expect("room"));
+        let mut m = Machine::new(&g, &memory);
+        m.begin(u64::MAX, u64::MAX, 0);
+        // 1025 atoms and 1024 branches on each side. Higher cofibration atoms are odd.
+        let atoms = (0..1025).map(|n| variable(15 + 2 * n));
+        let left = atoms.clone().fold(Val::BOT, |a, b| m.cof_or(a, b));
+        let right = atoms.rev().fold(Val::BOT, |a, b| m.cof_or(a, b));
+        m.conv.cof_factor_probe_left = 4096;
+        let cost = m.cost();
+        assert!(!m.same_factors(left, right, Kind::CofOr));
+        assert_eq!(m.conv.cof_factor_probe_left, 0);
+        assert_eq!(m.cost(), cost);
+        m.conv.cof_factor_probe_left = 4098;
+        assert!(m.same_factors(left, right, Kind::CofOr));
+        assert_eq!(m.conv.cof_factor_probe_left, 0);
+    }
+
+    #[test]
+    fn probing_preserves_the_cost_of_a_fallback() {
+        let (g, memory) = (Globals::new(1 << 16), Memory::new(1 << 20).expect("room"));
+        let mut m = Machine::new(&g, &memory);
+        let mut compare = |allowance: Option<u32>, last| {
+            m.begin(u64::MAX, u64::MAX, 0);
+            let [a, b, c] = [0, 1, 2].map(variable);
+            let ab = m.cof_or(a, b);
+            let bc = m.cof_or(b, variable(last));
+            let left = m.cof_or(ab, c);
+            let right = m.cof_or(a, bc);
+            let yes = if let Some(leftover) = allowance {
+                m.conv.cof_factor_probe_left = leftover;
+                m.equivalent(left, right)
+            } else {
+                m.entails(left, right) && m.entails(right, left)
+            };
+            (yes, m.cost())
+        };
+        // The tenth visit would prove equality. A changed factor must fail even with ample budget.
+        assert_eq!(compare(Some(9), 2), compare(None, 2));
+        assert_eq!(compare(Some(4096), 3), compare(None, 3));
     }
 }

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Conversion. It is typed, but a type is made only where η asks for it or a variable is bound.
 //!
@@ -298,6 +300,8 @@ pub struct State<'h> {
     pub trees: (u64, u64),
     /// what `clauses` found, and under `*` how far `holds_under` reads a long face
     pub clauses: Pairs,
+    /// Remaining optional factor-set traversal work for this item.
+    pub cof_factor_probe_left: u32,
     /// of record types, whether they were seen to have one element; types that were not cheap
     units: Pairs,
     /// fields of calls that were met applied: the application's place, or ⊥ once they have been tried as functions
@@ -2011,6 +2015,26 @@ mod tests {
         assert!(con(&mut m, 3) == c && m.mk(Kind::Con, 0, [c]) == over && m.part(over, 0) == c);
         m.note_yes(c, a, UNTYPED);
         assert!(m.was_yes(c, a).is_some() && m.was_yes(b, a).is_none());
+    }
+
+    #[test]
+    fn changing_conversion_strategy_does_not_replenish_factor_probes() {
+        let (g, memory) = (Globals::new(1 << 16), Memory::new(1 << 20).expect("room"));
+        let mut m = Machine::new(&g, &memory);
+        m.begin(1 << 20, 1 << 20, 0);
+        m.conv.cof_factor_probe_left = 10;
+        let mut budgets = Vec::new();
+        let (answer, _) = m.in_some_way(true, |m| {
+            budgets.push(m.conv.cof_factor_probe_left);
+            if budgets.len() == 1 {
+                m.conv.marked = true;
+                m.conv.cof_factor_probe_left = 3;
+                return Err(Limit::Steps);
+            }
+            Ok(())
+        });
+        assert_eq!(answer, Ok(()));
+        assert_eq!(budgets, [10, 3]);
     }
 
     #[test]

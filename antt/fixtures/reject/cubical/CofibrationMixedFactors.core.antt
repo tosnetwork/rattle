@@ -1,0 +1,7 @@
+-- expect: reject [TypeMismatch] check
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+-- A disjunction inside a conjunction is one factor. Its own order may change.
+
+check : (P : (φ : 𝔽) → Type 0) (α β γ δ : 𝔽) → P ((α ∨ β) ∧ (γ ∧ δ)) → P ((δ ∧ α) ∧ (γ ∨ β))
+check = λ P (α β γ δ : 𝔽) p. p
