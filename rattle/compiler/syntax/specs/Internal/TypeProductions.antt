@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: accept parenthesized arguments after `::`.
 -- Modified by TOS Network in 2026.
 
 -- The part of `Productions` that reads paths and types.
@@ -13,7 +14,7 @@ from Rattle.syntax.specs.Internal.Steps use
     ◌⇒◌, ◌∣◌
 from Rattle.syntax.specs.Internal.Tests use
     at_angle_end, at_block, at_bound, at_further_segment, at_input_name, at_literal, at_name, at_path, at_pin,
-    at_plain_path, at_turbofish, at_type_arguments
+    at_plain_path, at_separated_inputs, at_turbofish, at_type_arguments
 from Rattle.syntax.specs.Lookahead use at, at_byte, at_list_end, holds, non, second_is, ◌and◌, ◌or◌
 from Rattle.syntax.specs.TheConstants use operator-ASSIGNMENT as ASSIGNMENT
 from Rattle.syntax.types use
@@ -133,7 +134,8 @@ after_type_arguments start =
 
 unfoldable pub segment_arguments : (start : Mark) (is_type : Bool) → Rule
 segment_arguments start is_type =
-    holds is_type and at OpenParen ⇒ type_list >> result_type >> close start Form.FnSegment
+    (holds is_type and at OpenParen) or at_separated_inputs
+      ⇒ eat ColonColon >> type_list >> result_type >> close start Form.FnSegment
     ∣ at_turbofish ⇒ skip >> generic_argument_list >> close start Form.Segment
     ∣ holds is_type and at_type_arguments ⇒ generic_argument_list >> after_type_arguments start
     ∣ nothing

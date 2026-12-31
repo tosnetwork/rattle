@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: accept parenthesized arguments after `::`.
 // Modified by TOS Network in 2026.
 
 //! Paths, types and bounds.
@@ -24,7 +25,7 @@ ghost { from Rattle.syntax.specs.Internal.Tasks use rank };
 ghost {
   from Rattle.syntax.specs.Internal.Tests use
     at_angle_end, at_bound, at_clause, at_clause_word, at_further_segment, at_input_name, at_name,
-    at_path, at_pin, at_plain_path, at_turbofish, at_type_arguments
+    at_path, at_pin, at_plain_path, at_separated_inputs, at_turbofish, at_type_arguments
 };
 ghost { from Rattle.syntax.specs.Internal.TypeProductions use after_type_arguments };
 
@@ -156,7 +157,7 @@ pub(super) fn further_segments(parser: &mut Parser<'_>, is_type: bool, limit: u3
     }
 }
 
-/// A `::` before a name. A path ends before any other `::`, as the one of `k :: { x }`.
+/// After segment arguments, only a `::` followed by a name continues the path.
 fn at_further_segment(parser: &Parser<'_>) -> bool
     ensures passes { result ≡ passes at_further_segment parser.now }
     ensures text { result ≡ true → 0 < size parser.now.tokens.rest }
@@ -177,6 +178,14 @@ pub(super) fn segment(parser: &mut Parser<'_>, is_type: bool)
     segment_arguments(parser, start, is_type);
 }
 
+/// A path can take parenthesized inputs after `::` even in an expression fragment.
+/// Without the separator, `k(a)` in an expression is a call.
+fn at_separated_inputs(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes at_separated_inputs parser.now }
+{
+    parser.at(ColonColon) && parser.second_is(OpenParen)
+}
+
 fn at_type_arguments(parser: &Parser<'_>) -> bool
     ensures { result ≡ passes at_type_arguments parser.now }
 {
@@ -195,7 +204,8 @@ pub(super) fn segment_arguments(parser: &mut Parser<'_>, start: Mark, is_type: b
         Extends start (segment_arguments start.stack_len is_type) (rank 2) parser.old parser.new
     }
 {
-    if is_type && parser.at(OpenParen) {
+    if (is_type && parser.at(OpenParen)) || at_separated_inputs(parser) {
+        parser.eat(ColonColon);
         parser.later(&[Task::ResultType, Task::Close(start, Form::FnSegment)]);
         type_list(parser);
     } else if at_turbofish(parser) {

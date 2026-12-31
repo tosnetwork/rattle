@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Paths in the body of `f`.
 
@@ -164,6 +166,7 @@ fn assert_value(text: &str, expected: Result<&str, Error>) {
 #[test]
 fn constructors() {
     assert_value("Alias::B::<u8>", Err(Error::WrongArguments));
+    assert_value("Alias::B::(u8)", Err(Error::WrongArguments));
     assert_value("E::<u8>::A::<u8>", Err(Error::WrongArguments));
     assert_value("Unit", Err(Error::ExpectedValue));
     assert_value("E::B", Ok("variant 1"));

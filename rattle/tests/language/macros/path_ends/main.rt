@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by TOS Network in 2026.
 
-//! A path ends before a `::` that no name follows, so `$a:expr` doesn't match `k :: { x }`, and
-//! the next arm does.
+//! A path ends before grouped and glob imports. It continues through a name or
+//! parenthesized inputs after `::`, so the expression arm matches those forms.
 
 #![dialect(Rust)]
 
@@ -23,6 +23,15 @@ macro_rules! named {
     (k :: x) => { 2 };
 }
 
+macro_rules! callable {
+    ($a:expr) => { 1 };
+    ($($rest:tt)*) => { false };
+}
+
+fn apply(f: &dyn Fn::(u8) -> u8) -> u8 {
+    f(1)
+}
+
 mod k {
     pub const x: i32 = 0;
 }
@@ -31,5 +40,8 @@ fn main() {
     let braced: i32 = braced!(k :: { x });
     let starred: i32 = starred!(k :: *);
     let named: i32 = named!(k :: x);
+    let selected: i32 = callable!(k :: ( a ));
+    assert_eq!(selected, 1);
+    assert_eq!(apply(&|x| x + 1), 2);
     println!("{braced} {starred} {named}");
 }
