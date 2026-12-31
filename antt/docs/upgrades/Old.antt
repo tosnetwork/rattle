@@ -1,0 +1,17 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+
+abbrev pub accepts : ℕ → Type 0
+accepts x = x < 100
+
+abbrev pub promises : ℕ → ℕ → Type 0
+promises x y = x ≤ y
+
+pub f : ℕ → ℕ
+f x = x
+
+pub sound : (x : ℕ) → accepts x → promises x (f x)
+unfolding f
+sound x valid = omega

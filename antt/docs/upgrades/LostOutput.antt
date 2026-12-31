@@ -1,0 +1,8 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+use trial.New as New
+use trial.Old as Old
+
+pub witness : Old.accepts 1 × New.accepts 1 × New.promises 1 0 × (Old.promises 1 0 → ⊥)
+witness = (omega, omega, omega, λ h. omega)

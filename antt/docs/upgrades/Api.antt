@@ -1,0 +1,19 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+use trial.New as New
+use trial.Old as Old
+
+pub inputs : (x : ℕ) → Old.accepts x → New.accepts x
+inputs x valid = omega
+
+pub outputs : (x y : ℕ) → Old.accepts x → New.promises x y → Old.promises x y
+outputs x y valid given = omega
+
+pub f : ℕ → ℕ
+f x = New.f x
+
+pub bound : (x : ℕ) → Old.accepts x → Old.promises x (f x)
+unfolding f
+bound x valid = outputs x (New.f x) valid (New.sound x (inputs x valid))
