@@ -112,6 +112,18 @@ fn main() { outer!(); }
     if data["error_count"] != 105 or len(data["diagnostics"]) != 100:
         raise ValueError(data)
 
+    for file, prefix in (("two.rt", ""), ("kept.rt", "#[cfg(test)]\n")):
+        two = work / file
+        two.write_text(
+            f"{prefix}fn a(x: MissingA) {{}}\n{prefix}fn b(x: MissingB) {{}}\n",
+            encoding="utf-8",
+        )
+        data = invoke("theorem", ["--tests", "--untracked", two])
+        if data["error_count"] != 2 or [
+            (entry["kind"], entry["location"]) for entry in data["diagnostics"]
+        ] != [("resolve", at(file, name)) for name in (b"MissingA", b"MissingB")]:
+            raise ValueError(data)
+
     logic = ["--logic-hashes", os.environ["LOGIC_HASHES"]]
     for name, root in zip(sys.argv[2::2], sys.argv[3::2]):
         logic.extend(["--logic", f"{name}={root}"])

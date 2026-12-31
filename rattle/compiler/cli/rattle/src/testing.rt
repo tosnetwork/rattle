@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Finding a crate's tests, for `bazel/run_tests.sh` to run.
 
+use crate::build::Failure;
 use cli::arguments::Arguments;
 use cli::{disk, render, steps};
 use codegen::Unit;
@@ -17,7 +20,7 @@ pub fn list(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let mut session = steps::open_lazily(arguments, Tests::Kept, pool)?;
     if session.tests_what_ships() {
         let without = steps::open_lazily(arguments, Tests::Compared, pool)?;
-        let (_, shipped) = with_mir(arguments, without, pool)?;
+        let (_, shipped) = with_mir(arguments, without, pool).map_err(|failure| failure.into_text())?;
         let outcome = session.check_unchanged(&shipped, pool);
         steps::check_layouts(arguments, &session)?;
         outcome.map_err(|errors| render::errors(&session, &errors))?;
@@ -35,13 +38,13 @@ pub fn list(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 /// Whether `--tests` adds anything to what the crate's ordinary theorem covers.
 #[never_panics]
 #[unconfined]
-pub fn has_test_code(arguments: &Arguments<'_>, pool: &Pool) -> Result<bool, String> {
+pub fn has_test_code(arguments: &Arguments<'_>, pool: &Pool) -> Result<bool, Failure> {
     let without = steps::open_with(arguments, Tests::Compared, pool)?;
     let (shipped, mir) = with_mir(arguments, without, pool)?;
     let mut session = steps::open_with(arguments, Tests::Kept, pool)?;
     session
         .has_test_code(&mir, shipped.items(), pool)
-        .map_err(|errors| render::errors(&session, &errors))
+        .map_err(|errors| Failure::from_diagnostics(&session, &errors, arguments.json_diagnostics))
 }
 
 /// Whether `with_io_tests` lists anything, given these interfaces. Its list comes from `add_tests` too.
@@ -67,10 +70,10 @@ fn with_mir(
     arguments: &Arguments<'_>,
     mut session: Session,
     pool: &Pool,
-) -> Result<(Session, Vec<Arc<Unit>>), String> {
+) -> Result<(Session, Vec<Arc<Unit>>), Failure> {
     let outcome = session.check(pool);
     steps::check_layouts(arguments, &session)?;
-    let mir = outcome.map_err(|errors| render::errors(&session, &errors))?;
+    let mir = outcome.map_err(|errors| Failure::from_diagnostics(&session, &errors, arguments.json_diagnostics))?;
     Ok((session, mir))
 }
 
