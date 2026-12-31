@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The means for one statement, the cheap ones first; and the later steps of a call.
 
@@ -356,7 +358,7 @@ impl Call<'_, '_, '_> {
         let (from, left) = (self.tc.steps(), self.later.functions);
         let functions = (left > 0).then(|| self.functions(items));
         self.later.functions = left.saturating_sub(self.tc.steps() - from);
-        let serves = |it: &Rc<Lemma>| it.at_atoms || it.backward && self.later.turns;
+        let serves = |it: &Rc<Lemma>| it.at_atoms || it.role.is_backward() && self.later.turns;
         let at_atoms = functions.into_iter().flatten().filter(serves);
         listed.iter().cloned().chain(at_atoms).collect()
     }

@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 pub mod Adapter
 pub mod AtField
@@ -21,6 +23,7 @@ pub mod LinearExamples
 pub mod ModuleExamples
 pub mod Modules
 pub mod NativeExamples
+pub mod NativeIntExamples
 pub mod NormalExamples
 pub mod NormNumExamples
 pub mod NumbersExamples

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The goal taken apart by its form: functions, records, orders, and equations by their parts.
 
@@ -508,8 +510,19 @@ impl Search<'_, '_, '_> {
                 says => atoms.push(says),
             }
         }
-        for says in atoms.into_iter().filter(|_| binds) {
-            let open = match says {
+        for says in &atoms {
+            if !binds {
+                if let Says::Eq(a, b) = *says
+                    && !self.is_a_number(a)
+                {
+                    let split = self.turned_equation_split(a, b)?;
+                    if let open @ Some(_) = self.unless_made(split, goal) {
+                        return Ok(open);
+                    }
+                }
+                continue;
+            }
+            let open = match *says {
                 Says::Le(a, b) => {
                     let above = self.suc(b);
                     let told =
@@ -520,7 +533,8 @@ impl Search<'_, '_, '_> {
                 Says::Eq(a, b) if self.is_a_number(a) => Some(Split::Equal(a, b)),
                 Says::Eq(a, b) => ([a, b].into_iter())
                     .find(|&n| self.form(n).is_none() && self.may_be_split(n))
-                    .map(Split::Term),
+                    .map(Split::Term)
+                    .or(self.turned_equation_split(a, b)?),
                 _ => None,
             };
             if let open @ Some(_) = self.unless_made(open, goal) {

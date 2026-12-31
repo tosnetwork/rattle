@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What is at hand: the list's terms, the goal's binders, the variables in reach, and the fields of those that are records.
 
@@ -261,7 +263,7 @@ impl Call<'_, '_, '_> {
         let (rules, mut any) = (self.listed_lemmas(), false);
         for &id in items
             .into_iter()
-            .filter(|_| rules.iter().any(|it| it.forward))
+            .filter(|_| rules.iter().any(|it| it.role.is_forward()))
         {
             let (cx, given) = (self.hand.items[id].cx, self.hand.items[id].given);
             let turned = self.turned_from(cx, &rules, 0, given);
