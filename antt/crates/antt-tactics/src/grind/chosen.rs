@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The choice of a lemma's keys: the calls at which it is taken. A call *shows* the variables that stand in it.
 
@@ -8,6 +10,7 @@ use super::keys::{Key, Lemma, With};
 use super::says::{Predicate, Says, St};
 use super::terms::{Code, Head, N};
 use crate::int::Int;
+use crate::roles::TurnRole;
 use antt_values::cube::FIELDS;
 use antt_values::data::any_node;
 use antt_values::{BitSet, Map, Node, Set, Tag, Val};
@@ -500,6 +503,20 @@ impl Search<'_, '_, '_> {
         } else if (self.equated(it)).is_some_and(|two| within(&wanted, &BitSet::from_iter(two))) {
             return keys;
         }
+        // Avoid the full cross-product for arithmetic rules such as parts_of_ne.
+        // For data types a denial may instead follow from distinct constructors.
+        if let Some(&denied) = it.role.forward_denied() {
+            let Says::Eq(x, _) = self.says(denied) else {
+                return keys;
+            };
+            let ty = self.type_head(x);
+            if self.data_of(ty).is_none() {
+                return keys;
+            }
+        }
+        // For denials keep lookup keys at the front, outside the late search.
+        let denial = it.role.forward_denied().is_some();
+        let fallback = if denial { keys.len() } else { 0 };
         let (settled, from_below) = match end.first() {
             Some(&first) => self.settled(c, Some(first)),
             None => Default::default(),
@@ -522,7 +539,7 @@ impl Search<'_, '_, '_> {
             keys.extend(fixed.map(|_| key(2, &calls)));
             let settled = settled.clone();
             keys.insert(
-                0,
+                fallback,
                 Key {
                     settled,
                     known_equal: fixed,
@@ -533,7 +550,7 @@ impl Search<'_, '_, '_> {
                 let at_the_greatest = Key {
                     at_the_greatest: true,
                     stage: 2,
-                    ..keys[0].clone()
+                    ..keys[fallback].clone()
                 };
                 keys.push(at_the_greatest);
             }
@@ -553,6 +570,13 @@ impl Search<'_, '_, '_> {
         }));
         keys.extend(none.then(|| self.at_an_edge(c, &all)).flatten());
         keys.extend(none.then(|| self.by_applied_variables(c, &all)).flatten());
+        // Try actual denials first. A premise may also follow from the arguments themselves,
+        // as for distinct constructors. Keep the ordinary triggers for the late search.
+        if denial {
+            for key in &mut keys[fallback..] {
+                key.stage = key.stage.max(3);
+            }
+        }
         keys
     }
 
@@ -571,13 +595,77 @@ impl Search<'_, '_, '_> {
         keys
     }
 
-    /// For an end `x ≡ y` between variables that are no numbers: their places.
-    pub(super) fn equated(&mut self, it: &Lemma) -> Option<[usize; 2]> {
+    /// Classifies a lemma into its turning role (shared with `omega`): forward denial rule, backward non-number equation rule, or
+    /// key/atom lemma. Computed once when the lemma is read.
+    pub(super) fn role_of(&mut self, it: &Lemma) -> TurnRole<St, (N, N)> {
+        if let Some(pattern) = self.denial_premise(it) {
+            TurnRole::Forward {
+                pattern,
+                denied: true,
+            }
+        } else if let Some((a, b)) = self.ends_in_an_equation(it) {
+            TurnRole::Backward((a, b))
+        } else {
+            TurnRole::AtAtoms
+        }
+    }
+
+    /// For an end `x ≡ y` or `c ≡ x` that is not of numbers, with `c` a variable of the context: its sides.
+    fn ends_in_an_equation(&mut self, it: &Lemma) -> Option<(N, N)> {
         let Says::Eq(a, b) = self.says(it.end) else {
             return None;
         };
-        let (a, b) = (self.place(it, a)?, self.place(it, b)?);
-        (!self.is_a_number(it.args[a].hole)).then_some([a, b])
+        let hole = |n| self.place(it, n).is_some();
+        let bare = |n| hole(n) || matches!(self.head(n), Head::Var(..));
+        (bare(a) && bare(b) && (hole(a) || hole(b)) && !self.is_a_number(a)).then_some((a, b))
+    }
+
+    /// For a backward equation rule `x ≡ y` between two variables of the lemma: their places.
+    fn equated(&self, it: &Lemma) -> Option<[usize; 2]> {
+        let &(a, b) = it.role.backward()?;
+        Some([self.place(it, a)?, self.place(it, b)?])
+    }
+
+    /// A premise `¬ P` (i.e. `P → ⊥`) whose negated statement `P` shows every non-type variable of the lemma.
+    /// Try denials in context (`asked_by_denials`) before combining calls in the conclusion.
+    fn denial_premise(&mut self, it: &Lemma) -> Option<St> {
+        let mut wanted = BitSet::from_iter(it.variables());
+        for k in it.variables().filter(|&k| it.args[k].a_type) {
+            if (it.variables()).any(|j| !it.args[j].a_type && it.args[j].names.has(k)) {
+                wanted.remove(k);
+            }
+        }
+        if wanted.is_empty() {
+            return None;
+        }
+        for p in it.premises() {
+            let Says::Implies(negated, empty) = self.says(p) else {
+                continue;
+            };
+            if self.says(empty) != Says::Empty {
+                continue;
+            }
+            let shown = match self.says(negated) {
+                Says::Eq(a, b) => {
+                    let (Some(a), Some(b)) = (self.place(it, a), self.place(it, b)) else {
+                        continue;
+                    };
+                    if self.is_a_number(it.args[a].hole) {
+                        continue;
+                    }
+                    BitSet::from_iter([a, b])
+                }
+                Says::Opaque | Says::Record => {
+                    let ty = self.type_term(negated);
+                    self.shown_in(ty, it.first, &mut Map::default()).0
+                }
+                _ => continue,
+            };
+            if within(&wanted, &shown) {
+                return Some(negated);
+            }
+        }
+        None
     }
 
     /// The place of a bare variable among the lemma's arguments.
@@ -647,7 +735,8 @@ impl Search<'_, '_, '_> {
             let shown = self.shows(c, n).0;
             let leads = calls.is_empty() && !matches!(self.head(n), Head::Op(_));
             let plain = (shown.iter()).all(|k| self.is_an_enumeration(c.it.args[k].ty));
-            if shown.meets(&left) && (leads || !plain) {
+            // A late denial key may need two enumeration arguments to distinguish constructors.
+            if shown.meets(&left) && (leads || !plain || c.it.role.forward_denied().is_some()) {
                 left = left.less(&shown);
                 calls.push(n);
             }

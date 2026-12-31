@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! One search: what its work costs, its tries, and the order of its means within a case. The *late* means come in stages, and
 //! only where no split is left.
@@ -543,7 +545,8 @@ impl<'a, 'h> Search<'_, 'a, 'h> {
         if self.fields_of_calls()?
             || self.at_the_goals_variables(false)?
             || self.two_arguments()?
-            || self.asked_by_equal_terms()?
+            || self.asked_by_denials()?
+            || self.asked_by_equal_terms(goal)?
             || self.pointwise()?
             || self.join_proofs()?
             || self.join_across(goal)?

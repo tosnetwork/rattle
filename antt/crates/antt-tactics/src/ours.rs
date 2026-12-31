@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! antt's own tactics. They get what a plug-in's tactic gets: `tests/calls.rs` compiles these files as a crate of its own,
 //! so all that they name of the rest is public.
@@ -8,6 +10,7 @@ pub(crate) mod fields;
 pub(crate) mod iff;
 pub(crate) mod int;
 pub(crate) mod linear;
+pub(crate) mod roles;
 pub(crate) mod rules;
 
 pub(crate) mod assumption;

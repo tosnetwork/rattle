@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What counts as a lemma, and when it comes into use. chosen.rs chooses its keys, matching.rs fits them to terms, levels.rs makes
 //! the instances, and instances.rs says where and how often.
@@ -13,6 +15,7 @@ use super::trail::kept;
 use super::trail::{Flag, Number, Once, Row, Stack, Table, undone};
 use super::{Search, Try};
 use crate::matcher::{Key as Named, Var};
+use crate::roles::TurnRole;
 use antt_values::{BitSet, Level, Levels, Map, Val, View};
 use std::rc::Rc;
 
@@ -58,6 +61,8 @@ pub struct Lemma {
     /// the level of the first argument's hole; the others follow in a row
     pub first: u32,
     pub end: St,
+    /// whether this lemma turns denials forward or equations backward (shared vocabulary with `omega`)
+    pub(super) role: TurnRole<St, (N, N)>,
     pub keys: Vec<Key>,
     /// it is named in the list, bare
     pub listed: bool,
@@ -502,6 +507,7 @@ impl Search<'_, '_, '_> {
             args,
             first,
             end,
+            role: TurnRole::AtAtoms,
             keys,
             listed,
             large,
@@ -510,6 +516,7 @@ impl Search<'_, '_, '_> {
             powers: Vec::new(),
         };
         if !self.ground {
+            it.role = self.role_of(&it);
             it.keys = self.keys_of(&it);
             it.powers = self.powers_in(before);
             it.bundles = self.bundles_of(&it, before);

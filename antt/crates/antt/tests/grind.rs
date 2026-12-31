@@ -13856,3 +13856,125 @@ no_such = grind
     assert_eq!(said["no_such"].0, "rejected", "{}", said["no_such"].2);
     assert_eq!(said["no_such"].1, "grind-outside-the-fragment");
 }
+
+/// Same-base numeral powers past `FACTORS`, multi-quotient Euclidean mod uniqueness, and generic denial-premise / extensionality turning.
+#[test]
+fn powers_apart_quotient_sums_and_denial_extensionality() {
+    let said = report(
+        "powers-quotients-ext",
+        "pow_step : (a : ℕ) → a ^ 40 * a ≡ a ^ 41
+pow_step a = grind
+
+pow_asym : (a : ℕ) → a ^ 40 * a ^ 13 ≡ a ^ 53
+pow_asym a = grind
+
+pow_double : (a : ℕ) → (a + 1) ^ 8 ≡ (a + 1) ^ 4 * (a + 1) ^ 4
+pow_double a = grind
+
+pow_compound : (a b : ℕ) → (a + b) ^ 12 * (a + b) ^ 8 ≡ (a + b) ^ 20
+pow_compound a b = grind
+
+pow_congr : (a b c : ℕ) → a ^ 40 * b ≡ c → a ^ 41 * b ≡ a * c
+pow_congr a b c h = grind
+
+add_mod_var : (a b m : ℕ) → 0 < m → (a + b) % m ≡ (a % m + b % m) % m
+add_mod_var a b m hm = grind
+
+shift_mod_var : (a k m : ℕ) → 0 < m → (a + k * m) % m ≡ a % m
+shift_mod_var a k m hm = grind
+
+add_div_var : (a b m : ℕ) → 0 < m → (a + b) / m ≡ a / m + b / m + (a % m + b % m) / m
+add_div_var a b m hm = grind
+
+mod _ (Box : Type 0) (val : Box → ℕ)
+    (box_ext : (x y : Box) → val x ≡ val y → x ≡ y)
+    (box_ne : (x y : Box) → ¬ (x ≡ y) → ¬ (val x ≡ val y)) where
+  box_strict : (x y : Box) → val x ≤ val y → ¬ (x ≡ y) → val x < val y
+  box_strict x y h k = grind (box_ext, box_ne)
+
+  box_split : (x y z : Box) → val x ≤ val y → val y ≤ val x + 1 → val z ≡ val x + 1 → (y ≡ x) ⊎ (y ≡ z)
+  box_split x y z h k hz = grind (box_ext, box_ne)
+
+  box_counterexample : (x y z : Box) → val x ≤ val y → val y ≤ val x + 2 → val z ≡ val x + 1 → (y ≡ x) ⊎ (y ≡ z)
+  box_counterexample x y z h k hz = grind (box_ext, box_ne)
+",
+    );
+    for name in [
+        "pow_step",
+        "pow_asym",
+        "pow_double",
+        "pow_compound",
+        "pow_congr",
+        "add_mod_var",
+        "shift_mod_var",
+        "add_div_var",
+        "box_strict",
+        "box_split",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(
+        said["box_counterexample"].0, "rejected",
+        "box_counterexample should refuse cleanly: {}",
+        said["box_counterexample"].2
+    );
+    assert_eq!(said["box_counterexample"].1, "grind-not-looked-into");
+}
+
+/// Denying an equality works in either order even when the conclusion distinguishes the arguments.
+#[test]
+fn a_denied_equality_triggers_both_orders() {
+    let said = report(
+        "denial-orders",
+        "mod _ (A : Type 0) (f g : A → ℕ)
+    (bound : (x y : A) → ¬ (x ≡ y) → f x ≤ g y) where
+  direct : (a b : A) → ¬ (a ≡ b) → f a ≤ g b
+  direct a b h = grind bound
+
+  reverse : (a b : A) → ¬ (a ≡ b) → f b ≤ g a
+  reverse a b h = grind bound
+
+  absent : (a b : A) → f b ≤ g a
+  absent a b = grind bound
+",
+    );
+    for name in ["direct", "reverse"] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["absent"].0, "rejected");
+    assert_eq!(said["absent"].1, "grind-goal-fails");
+}
+
+/// Constructor discrimination can prove a denial even when no hypothesis states it.
+#[test]
+fn a_denial_can_follow_from_distinct_constructors() {
+    let said = report(
+        "denial-colors",
+        "mod _ (f g : Color → ℕ)
+    (bound : (x y : Color) → ¬ (x ≡ y) → f x ≤ g y) where
+  distinct : f red ≤ g green
+  distinct = grind bound
+
+  same : f red ≤ g red
+  same = grind bound
+
+data Shade : Type 0 where
+  light : ℕ → Shade
+  dark : ℕ → Shade
+
+mod _ (f g : Shade → ℕ)
+    (bound : (x y : Shade) → ¬ (x ≡ y) → f x ≤ g y) where
+  parts : f (light 0) ≤ g (dark 0)
+  parts = grind bound
+
+  equal : f (dark 0) ≤ g (dark 0)
+  equal = grind bound
+",
+    );
+    assert_eq!(said["distinct"].0, "admitted", "{}", said["distinct"].2);
+    assert_eq!(said["parts"].0, "admitted", "{}", said["parts"].2);
+    for name in ["same", "equal"] {
+        assert_eq!(said[name].0, "rejected");
+        assert_eq!(said[name].1, "grind-not-looked-into");
+    }
+}
