@@ -1,7 +1,11 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A running `antt` has transparent huge pages turned off, however its allocator was built.
+//! Linux only: transparent huge pages are Linux's, and `no_huge_pages` does nothing elsewhere.
+#![cfg(target_os = "linux")]
 
 mod common;
 
