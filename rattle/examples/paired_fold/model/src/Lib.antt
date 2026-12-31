@@ -1,0 +1,51 @@
+-- Copyright 2026 TOS Network
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from std.List use List, [], foldl, foldl-append, ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- Both reducers consume the same input in order. No associativity is needed to resume.
+mod _ {A B C : Type 0} where
+  abbrev pub paired_step : (B → A → B) → (C → A → C) → B × C → A → B × C
+  paired_step f g state x = (f state.0 x, g state.1 x)
+
+  pub independent : (f : B → A → B) (g : C → A → C) (b : B) (c : C) (xs : List A)
+      → foldl (paired_step f g) (b, c) xs ≡ (foldl f b xs, foldl g c xs)
+  independent f g b c [] = refl
+  independent f g b c (x ∷ xs) = independent f g (f b x) (g c x) xs
+
+  pub resume : (f : B → A → B) (g : C → A → C) (b : B) (c : C) (xs ys : List A)
+      → foldl (paired_step f g) (b, c) (xs ++ ys)
+      ≡ foldl (paired_step f g) (foldl f b xs, foldl g c xs) ys
+  resume f g b c xs ys =
+      rw (foldl-append (paired_step f g) (b, c) xs ys, independent f g b c xs) refl
+
+abbrev counted : ℕ → ℕ → ℕ
+counted n _ = suc n
+
+abbrev added : ℕ → ℕ → ℕ
+added s x = s + x
+
+pub count_sum : (xs : List ℕ)
+    → foldl (paired_step counted added) (0, 0) xs ≡ (foldl counted 0 xs, foldl added 0 xs)
+count_sum xs = independent counted added 0 0 xs
+
+pub empty : foldl (paired_step counted added) (0, 0) [] ≡ (0, 0)
+empty = refl
+
+-- For these two reducers, partial results computed from zero can also be added.
+pub count_offset : (xs : List ℕ) (n : ℕ) → foldl counted n xs ≡ n + foldl counted 0 xs
+count_offset [] n = omega
+count_offset (x ∷ xs) n = omega (count_offset xs (suc n), count_offset xs (suc 0))
+
+pub sum_offset : (xs : List ℕ) (n : ℕ) → foldl added n xs ≡ n + foldl added 0 xs
+sum_offset [] n = omega
+sum_offset (x ∷ xs) n = omega (sum_offset xs (n + x), sum_offset xs (0 + x))
+
+pub independent_partitions : (xs ys : List ℕ)
+    → foldl (paired_step counted added) (0, 0) (xs ++ ys)
+    ≡ (foldl counted 0 xs + foldl counted 0 ys, foldl added 0 xs + foldl added 0 ys)
+independent_partitions xs ys =
+    rw (resume counted added 0 0 xs ys,
+        independent counted added (foldl counted 0 xs) (foldl added 0 xs) ys,
+        count_offset ys (foldl counted 0 xs), sum_offset ys (foldl added 0 xs)) refl
