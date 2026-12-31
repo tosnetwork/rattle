@@ -1,0 +1,10 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.joins.crate.given use main-given
+from std.Path use ◌≡◌
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record { loop-i = λ s. s.total ≡ s.i }
