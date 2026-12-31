@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 // The offside rule for blocks of declarations (crates/antt-elab/src/layout.rs), comments that nest, and the
 // words that are not reserved. A 'do' block is left flat: its lines continue the declaration around it.
@@ -10,7 +12,7 @@
 #include <string.h>
 
 // The order is that of 'externals' in grammar.js.
-enum Token { BLOCK_OPEN, SEPARATOR, BLOCK_CLOSE, INSTANCE, PATTERN, FROM, BLOCK_COMMENT, ERROR_SENTINEL };
+enum Token { BLOCK_OPEN, SEPARATOR, BLOCK_CLOSE, INSTANCE, PATTERN, FROM, INSTANCES, BLOCK_COMMENT, ERROR_SENTINEL };
 
 enum { MAX_BLOCKS = 64, WORD_SIZE = 16 };
 
@@ -113,10 +115,37 @@ static void eat_word(TSLexer *lexer, char *word, bool ends_the_token) {
 
 static bool is(const char *word, const char *other) { return strcmp(word, other) == 0; }
 
-// 'pattern' before 'abbrev', and 'instance' before another mark or a signature.
-static bool scan_mark(TSLexer *lexer) {
+// Look ahead past the same comments as the grammar's extras, leaving mark_end at 'instances'.
+// The comments themselves are scanned again as nodes when the parser reaches them.
+static bool instance_word(TSLexer *lexer, bool want_equal) {
+    char word[WORD_SIZE];
+    for (;;) {
+        while (is_blank(lexer->lookahead)) advance(lexer);
+        if (eat(lexer, '{')) {
+            if (!eat(lexer, '-')) return false;
+            eat_block_comment(lexer);
+        } else if (eat(lexer, '-')) {
+            if (!eat(lexer, '-')) {
+                // A name starting with a single dash cannot be ':' or '='.
+                eat_word(lexer, word, false);
+                return !want_equal;
+            }
+            while (!lexer->eof(lexer) && lexer->lookahead != '\n') advance(lexer);
+        } else {
+            eat_word(lexer, word, false);
+            return want_equal ? is(word, "=") : *word && !is(word, ":") && !is(word, "=");
+        }
+    }
+}
+
+// 'pattern' before 'abbrev', 'instance' before another mark or a signature, and 'instances' before a name and '='.
+static bool scan_mark(TSLexer *lexer, const bool *valid) {
     char first[WORD_SIZE], second[WORD_SIZE], third[WORD_SIZE];
     eat_word(lexer, first, true);
+    if (is(first, "instances")) {
+        lexer->result_symbol = INSTANCES;
+        return valid[INSTANCES] && instance_word(lexer, false) && instance_word(lexer, true);
+    }
     eat_word(lexer, second, false);
     // the levels of a signature
     if (eat(lexer, '{')) {
@@ -162,10 +191,10 @@ bool tree_sitter_antt_external_scanner_scan(void *payload, TSLexer *lexer, const
     Scanner *scanner = payload;
     bool in_recovery = valid[ERROR_SENTINEL];
     // Where a mark may stand, a declaration is beginning, so the layout has been read.
-    if (!in_recovery && !valid[INSTANCE]) return scan_layout(scanner, lexer, valid);
+    if (!in_recovery && !valid[INSTANCE] && !valid[INSTANCES]) return scan_layout(scanner, lexer, valid);
     while (is_blank(lexer->lookahead)) lexer->advance(lexer, true);
-    if (!in_recovery && valid[INSTANCE] && (lexer->lookahead == 'i' || lexer->lookahead == 'p')) {
-        return scan_mark(lexer);
+    if (!in_recovery && (valid[INSTANCE] || valid[INSTANCES]) && (lexer->lookahead == 'i' || lexer->lookahead == 'p')) {
+        return scan_mark(lexer, valid);
     }
     if (!in_recovery && valid[FROM] && lexer->lookahead == 'f') return scan_from(scanner, lexer);
     if (eat(lexer, '{') && eat(lexer, '-')) {

@@ -1,3 +1,8 @@
+Copyright 2026 Anthropic PBC
+Copyright 2026 TOS Network
+SPDX-License-Identifier: Apache-2.0
+Modified by TOS Network in 2026.
+
 ================
 Blocks by layout
 ================
@@ -261,3 +266,110 @@ from x = from
     (name)
     (sign)
     (name)))
+
+====================================
+A public instance set and ordinary clauses
+====================================
+
+pub instances ring = (ring_monoid, ring_group)
+instances s = (a, b)
+instances = x
+
+---
+
+(source_file
+  (instances_declaration
+    (keyword)
+    (keyword)
+    (name)
+    (sign)
+    (parentheses
+      (name)
+      (name)))
+  (clause
+    (name)
+    (name)
+    (sign)
+    (parentheses
+      (name)
+      (name)))
+  (clause
+    (name)
+    (sign)
+    (name)))
+
+====================================
+A public instances declaration with a single name
+====================================
+
+pub instances defaults = base
+
+---
+
+(source_file
+  (instances_declaration
+    (keyword)
+    (keyword)
+    (name)
+    (sign)
+    (name)))
+
+====================================
+A function named instances with two clauses
+====================================
+
+instances : N → N
+instances z = z
+instances n = n
+
+---
+
+(source_file
+  (signature
+    (name)
+    (sign)
+    (term
+      (name)
+      (sign)
+      (name)))
+  (clause
+    (name)
+    (name)
+    (sign)
+    (name))
+  (clause
+    (name)
+    (name)
+    (sign)
+    (name)))
+
+====================================
+Comments inside public instance sets
+====================================
+
+pub instances {- first {- nested -} -} ring {- second -} = base
+pub instances -- before the name
+  group -- before the equals sign
+  = (a, b)
+
+---
+
+(source_file
+  (instances_declaration
+    (keyword)
+    (keyword)
+    (block_comment)
+    (name)
+    (block_comment)
+    (sign)
+    (name))
+  (instances_declaration
+    (keyword)
+    (keyword)
+    (comment)
+    (name)
+    (comment)
+    (sign)
+    (parentheses
+      (name)
+      (name))))
