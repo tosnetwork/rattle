@@ -1,6 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a rattle_test takes data.
 # Modified by TOS Network in 2026.
 
 """Rules for the crates that this compiler builds.
@@ -263,7 +264,12 @@ def _test_impl(ctx):
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     command = " ".join([file.short_path for file in files])
     ctx.actions.write(script, '#!/bin/sh\nexec %s "$@"\n' % command, is_executable = True)
-    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files))]
+    # A data target may itself need files beyond its direct outputs.
+    runfiles = ctx.runfiles(files + ctx.files.data).merge_all([
+        target[DefaultInfo].default_runfiles
+        for target in ctx.attr.data
+    ])
+    return [DefaultInfo(executable = script, runfiles = runfiles)]
 
 def _dev_impl(ctx):
     return [dev_script(ctx, [dep[CrateInfo].interface for dep in ctx.attr.deps], _for_constants(ctx))]
@@ -356,6 +362,7 @@ _crate_test = rule(
     implementation = _test_impl,
     attrs = {
         "crate": attr.label(providers = [CrateInfo]),
+        "data": attr.label_list(doc = "Files that the tests read.", allow_files = True),
         "harness": attr.label(executable = True, cfg = "target"),
         "io_harness": attr.label(executable = True, cfg = "target"),
         "_runner": attr.label(default = "//bazel:run_tests.sh", allow_single_file = True),
@@ -527,7 +534,7 @@ def _harness(name, root, with_tests, proofs, attributes):
     rattle_binary(name, [with_tests, Label("//library/std")], root = root, srcs = sources, specs = [], proofs = proofs, **attributes)
 
 def rattle_test(name, crate, **kwargs):
-    """Runs a crate's #[test] functions.
+    """Runs a crate's #[test] functions, which find the files of `data` by their paths in the workspace.
 
     NAME_harness is their executable, a `rattle_binary` that takes all but a test's own arguments. It gets a
     verdict, so if a test or the crate is unproved, this has to say `proved = False`. It needs the crate's
@@ -537,7 +544,7 @@ def rattle_test(name, crate, **kwargs):
     label = native.package_relative_label(crate)
     with_tests = label.same_package_label(label.name + ".tests")
 
-    own = {key: kwargs.pop(key) for key in ["args", "flaky", "size", "timeout"] if key in kwargs}
+    own = {key: kwargs.pop(key) for key in ["args", "data", "flaky", "size", "timeout"] if key in kwargs}
     harness, io_harness = _identifier(name) + "_harness", _identifier(name) + "_io_harness"
     _harness(harness, Label("//bazel/harness:plain.rt"), with_tests, [], kwargs)
     _harness(io_harness, Label("//bazel/harness:with_io.rt"), with_tests, [Label("//bazel/harness:proofs/Lib.antt")], kwargs)
