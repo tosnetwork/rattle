@@ -209,6 +209,21 @@ impl Inputs {
         Ok(())
     }
 
+    /// Only a diagnostic after a failed check. A recorded interface may be unused.
+    #[never_panics]
+    pub fn missing_contracts(&self, supplied: &prover::Interfaces) -> String {
+        let mut missing = String::new();
+        for (krate, _) in self.read_interfaces.as_slice() {
+            if !supplied.contains_key(krate) {
+                if !missing.is_empty() {
+                    missing.push_str(", ");
+                }
+                missing.push_str(&format!("`{}`", krate.as_str()));
+            }
+        }
+        missing
+    }
+
     /// Fails if a theorem read an interface that its dependency's proved source doesn't give.
     #[never_panics]
     pub fn check_interfaces(&self, proof: &str, theorems: &[Inputs]) -> Result<(), String> {

@@ -85,6 +85,12 @@ The `+` keeps the usual build outputs and checks. The group lists only this targ
 `//examples/rounding:rounding.tests` separately for the crate with its tests. A cached result carries
 the same [trust assumptions](docs/THREAT_MODEL.md) as in a normal build.
 
+When running `rattle typing` directly, pass `--contracts` for transitive dependencies too.
+If a typing check fails at `PartPasses`, the compiler can list interfaces recorded by the
+theorem whose crates have no matching contracts in this invocation. Check these inputs
+before changing type depth. An untracked theorem has no interface list to compare.
+An AnTT step limit still gets its own diagnostic.
+
 The [loop placement experiment](tools/loop-placement/README.md) checks that requesting
 these files leaves eight O3 executables unchanged and compares their running times
 with unproved builds at matching loop offsets.
