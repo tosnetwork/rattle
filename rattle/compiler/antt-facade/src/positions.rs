@@ -103,7 +103,24 @@ fn read_patterns(snippet: &Snippet, stack: StackBudget) -> Option<Vec<String>> {
     let tree = parse(&file, &tokens, stack).ok()?;
 
     let patterns = patterns_in(&tree).into_iter().chain(taken_apart_in(&tree));
-    let in_patterns = patterns.flatten();
+    // A nested pattern's token range includes labels. Mark their exact positions so a
+    // binder with the same spelling is still checked, even in a deeper record.
+    let mut labels = BTreeSet::new();
+    for expr in tree.exprs() {
+        let Expr::Seq(items) = expr else { continue };
+        for item in items {
+            match item {
+                Item::RecordLit { fields, .. } => {
+                    labels.extend(fields.iter().map(|field| field.name.0));
+                }
+                Item::NamedArg { name, .. } => {
+                    labels.insert(name.0);
+                }
+                _ => {}
+            }
+        }
+    }
+    let in_patterns = patterns.flatten().filter(|i| !labels.contains(i));
     let words = in_patterns.map(|it| tokens.text(&file, TokIx(it)).to_string());
     Some(words.collect())
 }

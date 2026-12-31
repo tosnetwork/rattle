@@ -317,6 +317,18 @@ pub data Request : Type 0 where
         check_beside(specs, &text)
     };
 
+    // A nested record label never binds, even if its spelling names a constant.
+    let nested = |name: &str| {
+        let text = format!(
+            "let (record {{ LIMIT = {name} }} , y) : record {{ LIMIT : specs.ℕ }} × specs.ℕ = (record {{ LIMIT = 2 }} , 3) in y"
+        );
+        check_beside(specs, &text)
+    };
+    nested("x").unwrap();
+    let error = nested("SIZE").expect_err("the value still binds");
+    assert!(error.message().contains("`SIZE` in a pattern"), "{error:?}");
+    assert_eq!(error.location_id(), CLAIM);
+
     // `IH` names no constant here.
     for name in ["n", "N", "IH", "n'", "n₁", "n-1", "0<n", "n+", "1st", "_"] {
         matching(name).unwrap();
