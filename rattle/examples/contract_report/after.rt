@@ -1,0 +1,22 @@
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn larger(a: u8, b: u8) -> u8
+    ensures { a ≤ result }
+    ensures right { b ≤ result }
+{
+    255
+}
+
+#[total]
+pub fn increment(x: u8) -> u8
+    requires { x < 254 }
+    ensures { result ≡ x + 1 }
+{
+    x + 1
+}
+
+fn main() {}
