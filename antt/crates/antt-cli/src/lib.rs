@@ -195,6 +195,18 @@ fn usage(registry: NativeRegistry) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// A word that is no command, however it was asked about (`antt W --help`, `antt help W`): its name and the commands there are, in two lines on
+/// standard error, and not the whole usage text, which would say nothing of the mistake; exit 2.
+fn no_such_command(word: &str) -> ExitCode {
+    let commands: Vec<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
+    say(format_args!("antt: `{word}` is not a command"));
+    say(format_args!(
+        "usage: antt COMMAND …, with COMMAND one of {} (`antt help` has every command and flag)",
+        commands.join(", ")
+    ));
+    ExitCode::from(2)
+}
+
 /// What each command does, in a line, for its own help ([`help_for`]).
 const COMMANDS: [(&str, &str); 10] = [
     (
@@ -4727,6 +4739,10 @@ fn info(
         ));
         ExitCode::from(2)
     };
+    // (a path that names a file is that file, though it hold a colon, as a folder `run:1` does)
+    if std::path::Path::new(spec).is_file() {
+        return info_of_file(spec, json, no_cache, step_limit, natives, out);
+    }
     let stretch = a_stretch(spec);
     let mut parts = stretch.map_or(spec, |(from, _)| from).rsplitn(3, ':');
     let (col, line, file) = match (parts.next(), parts.next(), parts.next()) {
@@ -5613,6 +5629,39 @@ fn take_axioms(args: &mut Vec<String>) -> Result<Vec<String>, ExitCode> {
     Ok(list.split(',').map(String::from).collect())
 }
 
+const RECHECK_LINKS: &str = "--recheck-links";
+
+fn accepts_links(cmd: &str) -> bool {
+    matches!(cmd, "check" | "print" | "nf" | "type" | "report")
+}
+
+fn missing_link_folder() -> ExitCode {
+    say(format_args!(
+        "antt: {RECHECK_LINKS} takes a DIR, the folder that holds the records of all the steps"
+    ));
+    ExitCode::from(2)
+}
+
+/// Check the original neighbours before removing any command switches.
+fn validate_link_folder(args: &[String]) -> Result<(), ExitCode> {
+    let Some(k) = args.iter().position(|a| a == RECHECK_LINKS) else {
+        return Ok(());
+    };
+    if args
+        .get(k + 1)
+        .is_none_or(|s| s.is_empty() || s.starts_with('-'))
+    {
+        return Err(missing_link_folder());
+    }
+    if args[k + 2..].iter().any(|a| a == RECHECK_LINKS) {
+        say(format_args!(
+            "antt: {RECHECK_LINKS} given twice; name the folder of all steps' records once"
+        ));
+        return Err(ExitCode::from(2));
+    }
+    Ok(())
+}
+
 /// The native extensions of a command on `path`, a file or a folder: those of the flag (`flagged`) and
 /// those that the project file over `path` names (`antt_elab::session::natives_of`, which every check asks again for
 /// itself). Asked here so that a list that cannot be had is a usage error (exit 2), said once, before anything is checked.
@@ -5800,6 +5849,12 @@ fn take_flags(
     // The flags with a value go first, or `--memory-limit --no-cache 16GiB` would find its SIZE. The
     // extensions go before the rest, so that a forgotten list is reported as missing and not read
     // from the next flag.
+    let is_told = accepts_links(cmd);
+    // (`--recheck-links` takes a value, so it is read before the switches that stand alone:
+    // `--recheck-links --interfaces` must see `--interfaces`, not the file after it)
+    if is_told {
+        validate_link_folder(args)?;
+    }
     let natives = take_natives(args, registry)?;
     let axioms = match is(&["check", "report", "interface"]) {
         true => take_axioms(args)?,
@@ -5823,10 +5878,13 @@ fn take_flags(
         false => take_jobs(args)?,
     };
     use antt_elab::interface::Taken;
-    let is_told = !is(&["info", "tokens", "interface"]);
     let on_trust = is_told && take_flag(args, "--interfaces");
-    let links = args.iter().position(|a| a == "--recheck-links");
-    let links = links.filter(|k| is_told && k + 1 < args.len());
+    // Leave the pair in place until the other valued flags have seen their own
+    // operands. Otherwise `-j --recheck-links records 1` would look like `-j 1`.
+    let links = args
+        .iter()
+        .position(|a| a == RECHECK_LINKS)
+        .filter(|_| is_told);
     let interfaces = match links.and_then(|k| args.drain(k..k + 2).next_back()) {
         Some(folder) => Taken::Linked(folder.into()),
         None if on_trust => Taken::Unlinked,
@@ -5940,6 +5998,11 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         }
     }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // The global flag disappears before command parsing. Remember a missing
+    // folder so the next positional argument cannot move into its place.
+    let links_before_memory = args
+        .windows(2)
+        .any(|w| w[0] == RECHECK_LINKS && w[1] == "--process-memory");
     // (every command takes it, and none sees it: `process_memory` reads it where it is needed)
     if let Err(code) = take_process_memory(&mut args) {
         return code;
@@ -5950,14 +6013,21 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         [cmd, rest @ ..] if rest.iter().any(|a| a == "--help" || a == "-h") => Some(cmd),
         _ => None,
     };
-    if let Some(help) = of.and_then(|cmd| help_for(cmd, registry)) {
-        out.line(format_args!("{help}"));
-        return out.ends(ExitCode::SUCCESS);
-    }
-    if matches!(
+    let help_first = matches!(
         args.first().map(String::as_str),
         Some("help" | "--help" | "-h")
-    ) {
+    );
+    if let Some(cmd) = of {
+        if let Some(help) = help_for(cmd, registry) {
+            out.line(format_args!("{help}"));
+            return out.ends(ExitCode::SUCCESS);
+        }
+        // (a word that is no command is what `antt CMD --help` reports, whichever way it was asked about: the whole usage text would hide it)
+        if help_first {
+            return no_such_command(cmd);
+        }
+    }
+    if help_first || (of.is_some() && args.first().is_some_and(|arg| arg == "--version")) {
         out.line(format_args!("{}", usage_text(registry)));
         return out.ends(ExitCode::SUCCESS);
     }
@@ -5996,13 +6066,10 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         return usage_error();
     };
     if !CHECKING.contains(&cmd.as_str()) {
-        let commands: Vec<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
-        say(format_args!("antt: `{cmd}` is not a command"));
-        say(format_args!(
-            "usage: antt COMMAND …, with COMMAND one of {} (`antt help` has every command and flag)",
-            commands.join(", ")
-        ));
-        return ExitCode::from(2);
+        return no_such_command(&cmd);
+    }
+    if links_before_memory && accepts_links(&cmd) {
+        return missing_link_folder();
     }
     let Flags {
         natives,
@@ -6943,6 +7010,73 @@ fn peak_rss_mb() -> u64 {
                 .and_then(|kb| kb.parse::<u64>().ok())
         })
         .map_or(0, |kb| kb / 1024)
+}
+
+#[cfg(test)]
+mod take_flags_tests {
+    use super::*;
+    use antt_elab::interface::Taken;
+
+    fn strings(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A value-taking flag never reads a following switch for its value: `--recheck-links
+    /// --no-cache` is a usage error, not a records folder named `--no-cache`; the same holds when
+    /// `--interfaces` stands beside it.
+    #[test]
+    fn recheck_links_needs_a_folder_and_does_not_take_a_flag() {
+        let registry = NativeRegistry::new(antt_native::ALL);
+        for given in [
+            &["--recheck-links", "--no-cache", "A.antt"][..],
+            &["--recheck-links", "--interfaces", "A.antt"][..],
+            &["--interfaces", "--recheck-links", "--no-cache", "A.antt"][..],
+            &["--recheck-links"][..],
+        ] {
+            let mut args = strings(given);
+            let before = args.clone();
+            assert!(
+                take_flags("check", &mut args, registry).is_err(),
+                "{given:?}"
+            );
+            assert_eq!(
+                args, before,
+                "{given:?}: --recheck-links consumed a following switch"
+            );
+        }
+    }
+
+    /// `--recheck-links` given twice is a usage error, and the arguments are left as given.
+    #[test]
+    fn recheck_links_given_twice_is_a_usage_error() {
+        let registry = NativeRegistry::new(antt_native::ALL);
+        let mut args = strings(&["--recheck-links", "a", "--recheck-links", "b", "A.antt"]);
+        let before = args.clone();
+        // (the first folder is valid, so the only error branch here is the given-twice one)
+        assert!(
+            take_flags("check", &mut args, registry).is_err(),
+            "duplicate --recheck-links was accepted"
+        );
+        assert_eq!(
+            args, before,
+            "duplicate --recheck-links changed its arguments"
+        );
+    }
+
+    /// A folder after `--recheck-links` is still taken, and the switches after it are parsed.
+    #[test]
+    fn recheck_links_takes_its_folder_before_later_switches() {
+        let registry = NativeRegistry::new(antt_native::ALL);
+        let mut args = strings(&["--recheck-links", "records", "--no-cache", "A.antt"]);
+        let flags = take_flags("check", &mut args, registry).expect("flags");
+        assert!(
+            matches!(&flags.interfaces, Taken::Linked(folder) if folder.as_path() == std::path::Path::new("records")),
+            "{:?}",
+            flags.interfaces
+        );
+        assert!(flags.no_cache);
+        assert_eq!(args, strings(&["A.antt"]));
+    }
 }
 
 #[cfg(test)]
