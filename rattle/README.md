@@ -63,6 +63,9 @@ Bazel reused 49 cached actions and completed 12 actions in 5.84 seconds. The exe
 79,592 bytes and the theorem file took 2,841,138 bytes. These measurements cover an incremental
 example build with an existing compiler. Allow for the initial build costs above on a fresh host.
 
+For a program that chooses its own allocator, [trace the exit status of `bare`](docs/BARE.md)
+from a contract on `main` to a Linux process. The walkthrough includes two failing controls.
+
 ## Keeping a library's proof files
 
 A cache hit can leave intermediate proof files out of `bazel-bin`. To request a proved library's own
