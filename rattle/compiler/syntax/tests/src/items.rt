@@ -377,9 +377,11 @@ fn a_statement_sees_every_item_start() {
     for item in [
         "safe fn g() {}",
         "safe static S: u8 = 0;",
+        "safe static S: u8 = { 1 };",
         "async extern \"C\" fn h() {}",
         "pub safe fn g() {}",
         "pub safe static S: u8 = 0;",
+        "pub safe static S: u8 = { 1 } + 2;",
     ] {
         check_in_body(item);
     }
