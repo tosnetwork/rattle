@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A module's CHECKED ARTIFACT: its admitted kernel items in their binary form plus the
 //! elaborator's interface for its names, written after the module is elaborated and read by an
@@ -6198,7 +6200,7 @@ pub(crate) fn enter_tables(
         let whole = made(block, &blocks)?;
         blocks.push([whole.outside().into(), whole.into()]);
     }
-    let exports = made((String::new(), iface.takes, Vec::new()), &blocks)?.with_blocks(blocks);
+    let exports = made((String::new(), iface.takes?, Vec::new()), &blocks)?.with_blocks(blocks);
     table.table_made(&exports);
     Ok(if from_outside {
         // (of a block to which no `pub` row leads, not all was looked up)
