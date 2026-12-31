@@ -1,3 +1,7 @@
+<!-- Copyright 2026 Anthropic PBC
+Copyright 2026 TOS Network
+Modified by TOS Network in 2026. -->
+
 # Details
 
 `src/` is the library `mathlib`: Mathlib, with the parts of Lean's core, Batteries and Aesop that it rests on, checked by AnTT. Outside its tactics, meta code and deprecated names, it has all but 88 of Mathlib's 230,940 theorems and all but 183 of its 39,425 definitions and types. [`GUIDE.md`](GUIDE.md) says how to read and use it, and [`TRUST.md`](TRUST.md) what it rests on.
@@ -54,6 +58,8 @@ On 32 threads (16 cores), from an empty folder, with the AnTT of this release:
 
 We ran on copies of the compiled files of Mathlib and of `grh/`. The clone, `lake exe cache get` and `lake build` weren't run from the public sites; grh-lean's README gives an hour on 12 cores and 16 GB for its build. The translator doesn't manage `grh-compact/`, where some proofs grow too large.
 Each thread may take up to 8 GiB for one declaration; on a small machine lower `JOBS`.
+
+For the TOS replay from the public cache, see [the input pins and selection checks](replay/README.md). That run compared roots and selected declarations before kernel checking.
 
 ## What a pass rests on
 

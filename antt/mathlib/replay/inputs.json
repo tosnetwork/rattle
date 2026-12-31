@@ -1,0 +1,89 @@
+{
+  "copyright": "Copyright 2026 TOS Network",
+  "files": {
+    "archives.sha256": "71d676c8bb12805a987a1eb380d74b84ef0228560441aa3026a6cc3c10c9bfb8",
+    "grh-lean/grh/.lake/packages/mathlib/lake-manifest.json": "6fcb8417bf0d6056cebf3c9f9bacd4569f21f3b9c571c60649150b9118b55147",
+    "grh-lean/grh/lake-manifest.json": "1390a02c1729c30db51ee0b19ea7199a129ed899ac571a48956da719573590ae"
+  },
+  "pins": {
+    "Cli": "c24fe6078c630e89b489bffe59b3e20ac30d12c8",
+    "LeanSearchClient": "d6b4c7be5be75ec4917c873ac50c756dc1436372",
+    "Qq": "dce0ad79c486cb1fb504af04f953c3466b0c6db8",
+    "aesop": "4a174c490d8707121c4a9290800489f105d85e07",
+    "batteries": "66e469188fe07963e5cf666c7d4433f45b8131c5",
+    "importGraph": "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93",
+    "mathlib": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+    "plausible": "dfa4f38190d07c37e315953e08b90fe2d95b3c24",
+    "proofwidgets": "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+  },
+  "roots": {
+    "cache": {
+      "lines": 582521,
+      "matches_guard": false,
+      "sha256": "993150ad3af3139e22bc931cbf4c17cd704da6ec52ff37b224492462fa9da31a",
+      "unique": 582521
+    },
+    "cache_only": [
+      "_private.Mathlib.Algebra.Homology.BifunctorHomotopy.0.HomologicalComplex.mapBifunctorMapHomotopy.comm₁._abel_1_3",
+      "_private.Mathlib.RingTheory.MvPolynomial.MonomialOrder.0.MonomialOrder.sPolynomial_decomposition._simp_1_3"
+    ],
+    "multiplicity": {},
+    "three_rebuilt": {
+      "lines": 582526,
+      "matches_guard": true,
+      "sha256": "0aad476f7afdd4c40228f70df024d6aec56537d0b2483629ac6f1c574545a684",
+      "unique": 582526
+    },
+    "three_rebuilt_only": [
+      "_private.Mathlib.Algebra.Homology.BifunctorHomotopy.0.HomologicalComplex.mapBifunctorMapHomotopy.comm₁._abel_1_4",
+      "_private.Mathlib.Algebra.Homology.BifunctorHomotopy.0.HomologicalComplex.mapBifunctorMapHomotopy.comm₁._simp_1_3",
+      "_private.Mathlib.Computability.PartrecCode.0.Nat.Partrec.Code.evaln_mono._simp_1_20",
+      "_private.Mathlib.Computability.PartrecCode.0.Nat.Partrec.Code.evaln_mono._simp_1_21",
+      "_private.Mathlib.RingTheory.MvPolynomial.MonomialOrder.0.MonomialOrder.sPolynomial_decomposition._simp_1_1",
+      "_private.Mathlib.RingTheory.MvPolynomial.MonomialOrder.0.MonomialOrder.sPolynomial_decomposition._simp_1_4",
+      "_private.Mathlib.RingTheory.MvPolynomial.MonomialOrder.0.MonomialOrder.sPolynomial_decomposition._simp_1_5"
+    ]
+  },
+  "selection": {
+    "client": {
+      "common_sha256": "0aad476f7afdd4c40228f70df024d6aec56537d0b2483629ac6f1c574545a684",
+      "drafts": 61508,
+      "job": "client",
+      "modules": 1658,
+      "names": [
+        "riemannHypothesis",
+        "riemannZeta_eq_zero_re",
+        "LFunction_ne_zero_of_half_lt_re",
+        "LFunction_eq_zero_re",
+        "LFunction_eq_zero_re_of_isPrimitive",
+        "Final.grh"
+      ],
+      "roots_count": 6,
+      "roots_sha256": "44b0b85e29065573c0d8349d6fc795910a1252a3da8834876c894e7c53bc56b8",
+      "selected": 57964,
+      "selected_count": 57964,
+      "selected_sha256": "6a7ecc75776c5a87abd5eb84a01b4192b6ac9ce6ace4a13313b63cd7ef4e3ffe",
+      "untranslated": 0
+    },
+    "held": {
+      "common_sha256": "0aad476f7afdd4c40228f70df024d6aec56537d0b2483629ac6f1c574545a684",
+      "drafts": 562741,
+      "job": "held",
+      "modules": 8311,
+      "names": [
+        "--all"
+      ],
+      "roots_count": 562741,
+      "roots_sha256": "432b07de380deac7bd08c2d74979de12821f98c4c0fbd4fab737996e25aab474",
+      "selected": 562741,
+      "selected_count": 562741,
+      "selected_sha256": "432b07de380deac7bd08c2d74979de12821f98c4c0fbd4fab737996e25aab474",
+      "untranslated": 0
+    }
+  },
+  "versions": {
+    "grh-lean": "72fead102f663d5c7a407964a13dc0cf9d977207",
+    "lean": "4.35.0",
+    "rattle": "352ab7bd79f42273266d5bcf760ab930b4e55bb4"
+  }
+}
