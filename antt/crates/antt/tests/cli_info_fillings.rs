@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `antt info`'s fillings, and `antt tokens`, through the built binary (docs/tooling.md, "What antt filled in"): the two
 //! ways to ask, the text and the JSON, `--step-limit`, and the exit statuses. What is printed for
@@ -108,6 +110,32 @@ fn asked_of_a_file_it_gives_every_blank_and_the_changes_that_write_them() {
             && text.contains("  T.antt:9:21: insert ` {A = ℕ}`\n"),
         "{text}"
     );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A FILE whose path holds a colon, as in a folder `run:1`, is read as a file, and not as a FILE:LINE:COL that lacks its numbers.
+#[cfg(unix)]
+#[test]
+fn a_file_whose_path_holds_a_colon_is_a_file() {
+    let dir = fresh("colon");
+    let run = dir.join("run:1");
+    std::fs::create_dir_all(&run).expect("a folder");
+    common::scratch_project(&run);
+    common::write(run.join("T.antt"), TEXT).expect("written");
+    let out = antt(&dir, &["info", "--json", "run:1/T.antt"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let j: serde_json::Value = serde_json::from_str(&said(&out)).expect("one JSON object");
+    assert_eq!(changed(TEXT, &j["fillings"]), WRITTEN);
+    // a position in it is still a position
+    for suffix in ["9:18", "9:18-9:21"] {
+        let spec = format!("run:1/T.antt:{suffix}");
+        let out = antt(&dir, &["info", &spec]);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(out.stderr.is_empty(), "{out:?}");
+        assert!(said(&out).contains("definition `idf`"), "{out:?}");
+        assert!(said(&out).contains("run:1/T.antt:5:12"), "{out:?}");
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
 
