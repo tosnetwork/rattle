@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A term's outer forms, from antt's parser alone. Layout, comments, parentheses, level arguments and
 //! the names of binders leave no trace.
@@ -15,6 +17,7 @@ use antt_elab::cst::LamBinder;
 use antt_elab::layout::layout;
 use antt_elab::parse::parse;
 use antt_elab::token::TokIx;
+use antt_elab::token::TokKind;
 use antt_elab::token::Tokens;
 use antt_elab::token::lex;
 use antt_terms::StackBudget;
@@ -208,23 +211,21 @@ impl<'a> Reader<'a> {
         Some(())
     }
 
-    /// Only the scope says which of a pattern's names are constructors, so each token counts as a binder.
+    /// Only the scope says which names are constructors. Grouping a pattern must leave the
+    /// positions of its binders and those in its body unchanged.
     fn read_body(&mut self, part: usize, case: &Case) -> Option<()> {
         let (first, last) = self.tree.expr_toks(case.lhs);
-        for token in first.0..=last.0 {
-            self.scope.push(self.spelling(TokIx(token)));
+        for token in (first.0..=last.0).map(TokIx) {
+            if !matches!(self.tokens.kind(token), TokKind::LParen | TokKind::RParen) {
+                self.scope.push(self.spelling(token));
+            }
         }
         self.read_expr(part, case.body)
     }
 
     /// Only the scope says which names are operators, so any symbol but these constants may be one.
     fn may_be_operator(&self, item: &Item) -> bool {
-        let (Item::Name(name) | Item::QName(name)) = item else {
-            return matches!(item, Item::SigmaBinder { .. } | Item::Sys(_));
-        };
-        let last = self.spelling(*name).rsplit('.').next().unwrap_or("");
-        !last.starts_with(|it: char| it.is_alphanumeric() || matches!(it, '_' | '$'))
-            && !["⊤", "⊥", "[]"].contains(&last)
+        may_be_operator(self.file, self.tokens, item)
     }
 
     /// The name at the head, with its fields, and each argument. It reads `((m).f a) b` as `m.f a b`.
@@ -286,4 +287,17 @@ impl<'a> Reader<'a> {
     fn spelling(&self, token: TokIx) -> &'a str {
         self.tokens.text(self.file, token)
     }
+}
+
+/// Only the scope says which names are operators, so any symbol but these constants, or a word
+/// operator from the logic, may be one.
+pub(crate) fn may_be_operator(file: &str, tokens: &Tokens, item: &Item) -> bool {
+    const WORDS: &[&str] = &["or", "and", "at", "plus", "also", "and_also"];
+    let (Item::Name(name) | Item::QName(name)) = item else {
+        return matches!(item, Item::SigmaBinder { .. } | Item::Sys(_));
+    };
+    let last = tokens.text(file, *name).rsplit('.').next().unwrap_or("");
+    WORDS.contains(&last)
+        || (!last.starts_with(|it: char| it.is_alphanumeric() || matches!(it, '_' | '$'))
+            && !["⊤", "⊥", "[]"].contains(&last))
 }
