@@ -1,5 +1,10 @@
 # AnTT's primer, the fine print of §4.9 and §4.10: the tactics `rw`, `simp`, `search`, `grw`, `cc`, `omega`, `grind`, `grind_qf`, `hlevel`, `assumption`, `reify`, `first_of`
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 The short form is `primer.md`, beside this page, under the same section numbers.
 Read that first.
 A tactic is a name that `Prim` exports, and its call is a term.
@@ -676,6 +681,15 @@ Last of all it unrolls a recursion once, or as far as a written constructor asks
 A shut definition does not compute: name it on the `unfolding` line. Where no proof is found, AnTT tries that line itself.
 It does not in a probe, a signature or a `mutual` block, nor where `first_of` tells the refusal of `grind` or `grind_qf`.
 "The goal does not follow" comes with values at which the hypotheses hold and the goal fails, which the call has checked.
+The message lists up to twelve values, or thirteen when there are exactly thirteen.
+For the full set of printable bindings in a counterexample, use `antt report`.
+In an error with a counterexample, follow each `term` and `value` reference in
+`matter.found.at.values` to the error's `terms` array. The `more` count in the
+data excludes pairs available there. The count in the message includes pairs
+omitted from the summary. The report's general size limits still apply.
+For a search that stops at a limit, `matter.found.not_taken.hypotheses` can
+name hypotheses for which the first search took no instance. A later search
+may still use them.
 It speaks of the goal as posed: of a recursive call's result only the type is known, so a true statement can get it.
 Then give what the call returns as a hypothesis.
 "Found no proof" names the terms that it did not look into (list a lemma about them), or the part that is left, or values that it could not check.

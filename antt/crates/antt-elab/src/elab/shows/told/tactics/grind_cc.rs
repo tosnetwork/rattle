@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What `grind` and `cc` hand over, where what is said turns on how it prints.
 
@@ -43,7 +45,7 @@ fn number(part: &Part) -> usize {
     }
 }
 
-/// The pairs that a refusal gives: by rank, a value other than 0 first, those that are short or are to be kept at any length; twelve, or one more if that is all. If there is none, the first.
+/// Rank the printable pairs for the summary. Keep the longer ones in the report too.
 fn pairs_said(all: Vec<Option<told::TermAt>>, ranks: &[(u32, bool)]) -> Vec<told::TermAt> {
     let text = |it: &ShownTerm| {
         crate::message::Message::from(Parts::from(it.part()))
@@ -51,20 +53,15 @@ fn pairs_said(all: Vec<Option<told::TermAt>>, ranks: &[(u32, bool)]) -> Vec<told
             .to_string()
     };
     let mut said = Vec::new();
-    for (it, (rank, kept)) in all.iter().zip(ranks) {
-        if let Some(it) = it
-            && let value = text(&it.value)
-            && (*kept || text(&it.term).len() + value.len() <= 200)
-        {
-            said.push(((*rank, value == "0"), it.clone()));
+    for (it, &(rank, kept)) in all.into_iter().zip(ranks) {
+        if let Some(it) = it {
+            let value = text(&it.value);
+            let long = !kept && text(&it.term).len() + value.len() > 200;
+            said.push(((long, rank, value == "0"), it));
         }
     }
     said.sort_by_key(|it| it.0);
-    said.truncate(if said.len() > 13 { 12 } else { 13 });
-    match said.is_empty() {
-        true => all.into_iter().flatten().take(1).collect(),
-        false => said.into_iter().map(|it| it.1).collect(),
-    }
+    said.into_iter().map(|it| it.1).collect()
 }
 
 /// Whether neither side is cut.

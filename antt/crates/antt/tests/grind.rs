@@ -2048,6 +2048,87 @@ u : (f : ℕ → ℕ) ({names} : ℕ) → 5 ≤ x13 → f ({sum}) + x0 ≡ {sum}
     );
 }
 
+/// A refusal's words name twelve of the values at which the goal fails; the report has every one that the tactic handed over, so the one that decides is not lost with the rest.
+#[test]
+fn the_report_has_every_value_that_the_words_leave_out() {
+    let text = "record Request : Type 0 where
+  force : Bool
+  dry : Bool
+  mirror : Bool
+  hard : Bool
+  unread : Bool
+  skip : Bool
+  amend : Bool
+  pushed : Bool
+
+abbrev one_of : Bool → Bool → Bool
+one_of a b = not (not a && not b)
+
+abbrev old : Request → Bool
+old r = one_of (one_of (one_of (one_of (r.force && not r.dry) (r.mirror && not r.dry)) r.unread) r.skip) (r.amend && r.pushed)
+
+abbrev new : Request → Bool
+new r = one_of (one_of (one_of (one_of (r.force && not r.dry && r.hard) (r.mirror && not r.dry)) r.unread) r.skip) (r.amend && r.pushed)
+
+same : (r : Request) → new r ≡ false → old r ≡ false
+same r h = grind_qf
+";
+    let out = run("every-value", &[("Lib.antt", &format!("{HEAD}{text}"))]);
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON");
+    let declarations = doc["declarations"].as_array().expect("declarations");
+    let same = (declarations.iter())
+        .find(|d| d["name"] == "same")
+        .expect("same");
+    let (first, words) = (&same["errors"][0], same["errors"][0]["message"].to_string());
+    let at = &first["matter"]["found"]["at"];
+    let values = at["values"].as_array().expect("values").len();
+    let more = at["more"].as_u64().expect("more") as usize;
+    assert!(values > 13, "{values}: {words}");
+    let named = words.matches("` = `").count();
+    let left = common::num_before(&words, " more terms").expect("more terms");
+    assert_eq!((named, named + left), (12, values + more), "{words}");
+}
+
+/// A refusal's twelve values give the record's fields before the subterms built from them, so
+/// the field the failure turns on is not the one cut: here `old` and `new` differ only in
+/// `r.hard`, and the goal fails only where it is `false`.
+#[test]
+fn a_refusal_gives_fields_before_the_subterms_built_from_them() {
+    let said = report(
+        "fields-first",
+        "infixr 2 ◌||◌
+abbrev ◌||◌ : Bool → Bool → Bool
+true || _ = true
+false || b = b
+
+record Request : Type 0 where
+  force : Bool
+  dry : Bool
+  mirror : Bool
+  hard : Bool
+  unread : Bool
+  skip : Bool
+  amend : Bool
+  pushed : Bool
+
+old : Request → Bool
+old r = (r.force && not r.dry) || (r.mirror && not r.dry) || r.unread || r.skip || (r.amend && r.pushed)
+
+new : Request → Bool
+new r = (r.force && not r.dry && r.hard) || (r.mirror && not r.dry) || r.unread || r.skip || (r.amend && r.pushed)
+
+same : (r : Request) → new r ≡ false → old r ≡ false
+unfolding old new ◌||◌
+same r h = grind_qf\n",
+    );
+    let words = &said["same"].2;
+    let hard = words.find("`r.hard` = `false`");
+    assert!(hard.is_some(), "{words}");
+    if let Some(composite) = words.find("`r.force && not r.dry`") {
+        assert!(hard.unwrap() < composite, "{words}");
+    }
+}
+
 /// A shut definition in the goal or in a hypothesis is tried on an `unfolding` line; in a signature, where no line serves, it is named.
 #[test]
 fn a_shut_definition_gets_a_trial_run() {
@@ -13573,4 +13654,84 @@ large h = absurd (TACTIC h)
             );
         }
     }
+}
+
+/// A structured counterexample keeps the individual bindings past the terminal and tactic limits.
+#[test]
+fn wide_bindings_survive_the_terminal_cutoff() {
+    let names: Vec<_> = (0..32).map(|i| format!("x{i}")).collect();
+    let fields: String = names.iter().map(|name| format!("  {name} : ℕ\n")).collect();
+    let projections: Vec<_> = names.iter().map(|name| format!("r.{name}")).collect();
+    let text = format!(
+        "{HEAD}\nwide : ({} : ℕ) → 1 ≤ {}\nwide = grind arith\n\nrecord Wide : Type 0 where\n{fields}\nfields : (r : Wide) → 1 ≤ {}\nfields r = grind arith\n",
+        names.join(" "),
+        names.join(" + "),
+        projections.join(" + ")
+    );
+    let out = run("wide-bindings", &[("Lib.antt", &text)]);
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("report");
+    for (goal, expected) in [("wide", names), ("fields", projections)] {
+        let declaration = doc["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == goal)
+            .expect("declaration");
+        let error = &declaration["errors"][0];
+        let at = &error["matter"]["found"]["at"];
+        let values = at["values"].as_array().expect("counterexample");
+        let text_of = |reference: &serde_json::Value| {
+            error["terms"][reference["term"].as_u64().expect("index") as usize]["text"]
+                .as_str()
+                .expect("printed")
+        };
+        let pairs: BTreeMap<_, _> = values
+            .iter()
+            .map(|v| (text_of(&v["term"]), text_of(&v["value"])))
+            .collect();
+        for name in &expected {
+            assert_eq!(
+                pairs.get(name.as_str()),
+                Some(&"0"),
+                "{goal}: {name} in {pairs:?}"
+            );
+        }
+        let words = error["message"].as_str().unwrap();
+        assert_eq!(words.matches("` = `").count(), 12, "{words}");
+        let left = common::num_before(words, " more terms").expect("summary");
+        assert_eq!(
+            left + 12,
+            values.len() + at["more"].as_u64().unwrap() as usize
+        );
+    }
+}
+
+/// The first search left h uninstantiated. The report keeps it even beside the values
+/// of the partial search, and the reader sees the advice once.
+#[test]
+fn a_count_reports_the_unused_hypothesis_once() {
+    let text = "at-a-count : (P : ℕ → Type 0) (g : ℕ → ℕ) (a : ℕ) → ((n : ℕ) → g n ≡ g (n + 1) + 1) → ((n : ℕ) → P n → g a ≡ 7) → g a ≡ 7
+at-a-count P g a up h = grind\n";
+    let out = run(
+        "count-hypothesis",
+        &[("Lib.antt", &format!("{HEAD}{text}"))],
+    );
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("report");
+    let last = doc["declarations"]
+        .as_array()
+        .unwrap()
+        .last()
+        .expect("goal");
+    assert_eq!(last["name"], "at-a-count");
+    let error = &last["errors"][0];
+    let found = &error["matter"]["found"];
+    assert_eq!(found["not_taken"]["hypotheses"], serde_json::json!(["h"]));
+    assert!(
+        !found["so_far"]["values"]
+            .as_array()
+            .expect("partial search")
+            .is_empty()
+    );
+    let words = error["message"].as_str().unwrap();
+    assert_eq!(words.matches("no instance of `h`").count(), 1, "{words}");
 }
