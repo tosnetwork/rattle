@@ -41,6 +41,7 @@ steps:
 
 options:
   --unproved                allow an executable with no verdict; build and link require this
+  --diagnostic-format json  report one build or theorem check as JSON on stdout
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
   --watch                   the same, but each time that one of its files changes
@@ -207,6 +208,7 @@ pub struct Arguments<'a> {
     pub logic: Vec<&'a str>,
     pub logic_hashes: Option<&'a str>,
     pub is_incremental: bool,
+    pub json_diagnostics: bool,
     pub watches: bool,
     pub is_untracked: bool,
     pub is_sliced: bool,
@@ -264,6 +266,7 @@ impl<'a> Arguments<'a> {
             logic: Vec::new(),
             logic_hashes: None,
             is_incremental: false,
+            json_diagnostics: false,
             watches: false,
             is_untracked: false,
             is_sliced: false,
@@ -345,6 +348,12 @@ impl<'a> Arguments<'a> {
         }
         check_unproved(arguments.step, allows_unproved)?;
         arguments.check_incremental()?;
+        if arguments.json_diagnostics
+            && (!matches!(arguments.step, Step::Build | Step::Theorem)
+                || arguments.is_incremental || !arguments.if_io_tests.is_empty())
+        {
+            return Err(String::from("error: JSON diagnostics need a single build or theorem check without --if-io-tests"));
+        }
         arguments.check_level()?;
         if arguments.export_output.is_some() && !matches!(arguments.step, Step::Bodies) {
             return Err(String::from("error: only `bodies` takes `--export-output`"));
@@ -617,6 +626,13 @@ impl<'a> Arguments<'a> {
 
     fn set(&mut self, option: &str, value: &'a str) -> Result<(), String> {
         match option {
+            "--diagnostic-format" => {
+                self.json_diagnostics = match value {
+                    "json" => true,
+                    "text" => false,
+                    _ => return Err(String::from("error: --diagnostic-format takes text or json")),
+                };
+            }
             "--crate-name" => self.crate_name = parse_name(value)?,
             "--library-crates" => self.library_crates = parse_names(value)?,
             "--feature" => self.features.push(parse_feature(value)?),

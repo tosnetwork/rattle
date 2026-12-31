@@ -1,11 +1,20 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 load("//bazel:logic.bzl", "logic_test")
 
 exports_files(
     ["steps.sh"],
     visibility = [":__subpackages__"],
+)
+
+logic_test(
+    name = "diagnostics_test",
+    size = "medium",
+    compiler = "//bazel:rattle",
+    program = "diagnostics.py",
 )
 
 _CORE = ["//library/core:core_files"]

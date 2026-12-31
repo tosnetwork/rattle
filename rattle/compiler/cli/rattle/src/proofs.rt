@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What each proving step reads and writes.
 
@@ -8,6 +10,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
 mod beside;
 
 use crate::axioms;
+use crate::build::Failure;
 use crate::ids::{Ids, StoredIds};
 use crate::inputs::{Inputs, StoredInputs};
 use crate::sources::Sources;
@@ -312,12 +315,13 @@ fn given_twice(krate: &str) -> String {
 }
 
 #[unconfined]
-pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), Failure>
     panics_only_if { AnttMayPanic }
 {
     // Every proved build runs this with `--tests` too. With no tests there is no harness to read the output.
     if arguments.tests == Tests::Kept && !crate::testing::has_test_code(arguments, pool)? {
-        return disk::write(arguments.output, &[]);
+        disk::write(arguments.output, &[])?;
+        return Ok(());
     }
 
     let (prover, known) = start(arguments)?;
@@ -325,7 +329,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let batches = session.check(pool).map_err(
         |errors|
             panics_only_if { ⊥ }
-        { render::errors(&session, &errors) },
+        { Failure::from_diagnostics(&session, &errors, arguments.json_diagnostics) },
     )?;
 
     let mir = whole_crate(&batches);
@@ -351,9 +355,9 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             { it.krate() == arguments.crate_name },
         )
     {
-        return Err(String::from(
+        return Err(Failure::from(String::from(
             "error: give the crate's own contracts or its specs, and not both",
-        ));
+        )));
     }
     inputs.add_own_interfaces(arguments, pool)?;
 
@@ -382,23 +386,26 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         .map_err(
             |errors|
                 panics_only_if { ⊥ }
-            { sources.render(&errors) },
+            {
+                let (text, report) = sources.reports(&errors, arguments.json_diagnostics);
+                Failure::with_report(text, report)
+            },
         );
 
     // The process is about to exit, so freeing these would only waste time.
     std::mem::forget(sources);
     std::mem::forget((bodies, mir, batches, session));
-    match proved? {
-        Some((theorem, interface)) => write_theorem(
+    if let Some((theorem, interface)) = proved? {
+        write_theorem(
             &known,
             arguments.output,
             inputs,
             Ids::new(),
             theorem,
             &interface,
-        ),
-        None => Ok(()),
+        )?;
     }
+    Ok(())
 }
 
 #[unconfined]

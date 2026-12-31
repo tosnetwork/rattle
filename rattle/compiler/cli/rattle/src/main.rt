@@ -70,10 +70,13 @@ fn run() -> Result<(), String>
     }
 
     let arguments = Arguments::parse(&words)?;
-    if matches!(arguments.step, Step::Verdict) {
-        disk::remove_old_verdict_output(arguments.output)?;
+    let prepared = if matches!(arguments.step, Step::Verdict) {
+        disk::remove_old_verdict_output(arguments.output)
     } else {
-        disk::remove_old_output(arguments.output)?;
+        disk::remove_old_output(arguments.output)
+    };
+    if let Err(error) = prepared {
+        return finish_report(Err(build::Failure::from(error)), arguments.json_diagnostics);
     }
     if !arguments.if_io_tests.is_empty() && !testing::has_io_test(&arguments.if_io_tests)? {
         return disk::write(arguments.output, &[]);
@@ -102,7 +105,7 @@ fn run() -> Result<(), String>
         Step::Expand => expand::run(&arguments, &pool),
         Step::Logic => proofs::logic(&arguments),
         Step::Contracts => proofs::contracts(&arguments, &pool),
-        Step::Theorem => proofs::theorem(&arguments, &pool),
+        Step::Theorem => finish_report(proofs::theorem(&arguments, &pool), arguments.json_diagnostics),
         Step::Typing => proofs::typing(&arguments),
         Step::Verdict if arguments.image.is_some() => {
             proofs::conditional_verdict(&arguments, &pool)
@@ -110,9 +113,11 @@ fn run() -> Result<(), String>
         Step::Verdict => proofs::verdict(&arguments, &pool),
         Step::Interpret => interpret::run(&arguments),
         Step::Build => {
-            build::build(&arguments, &pool, &started, most)?;
-            pool.end(started);
-            Ok(())
+            let outcome = build::build(&arguments, &pool, &started, most);
+            if outcome.is_ok() {
+                pool.end(started);
+            }
+            finish_report(outcome, arguments.json_diagnostics)
         }
         Step::Bodies => bodies::bodies(&arguments, &pool),
         Step::Export => bodies::export(&arguments),
@@ -128,6 +133,20 @@ fn run() -> Result<(), String>
         | Step::Link => { cli::compile(&arguments, &pool) }
         Step::TestList => testing::list(&arguments, &pool),
     }
+}
+
+#[never_panics]
+#[unconfined]
+fn finish_report(outcome: Result<(), build::Failure>, json: bool) -> Result<(), String> {
+    if json {
+        let report = match &outcome {
+            Ok(()) => String::from("{\"version\":1,\"error_count\":0,\"diagnostics\":[]}"),
+            Err(failure) => failure.json(),
+        };
+        std::io::stdout().write_all(format!("{report}\n").as_bytes())
+            .map_err(|error| format!("error: can't print the diagnostic report: {error}"))?;
+    }
+    outcome.map_err(|failure| failure.into_text())
 }
 
 /// A later word may be an option's value.

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The files that a proving step's errors can be in.
 
@@ -107,26 +109,36 @@ impl<'a> Sources<'a> {
 
     #[never_panics]
     pub fn render(&self, errors: &[Error]) -> String {
+        self.reports(errors, false).0
+    }
+
+    /// Keep the source location while rendering, before the prover's files go away.
+    #[never_panics]
+    pub fn reports(&self, errors: &[Error], json: bool) -> (String, Option<String>) {
         let mut report = String::new();
-        for error in errors.iter().take(limits::MAX_PRINTED_ERRORS) {
-            report.push_str(&match error {
+        let mut document = if json { Some(render::json_header(errors.len())) } else { None };
+        for (index, error) in errors.iter().take(limits::MAX_PRINTED_ERRORS).enumerate() {
+            let mut at = None;
+            let text = match error {
                 Error::Antt(
                     antt::Error::Rejected { location, message }
                     | antt::Error::Undefined { location, message },
-                ) => self.diagnostic(*location, message),
+                ) => self.diagnostic(&mut at, *location, message),
                 Error::Antt(antt::Error::Other { message }) => format!("error: {message}\n\n"),
                 Error::Syntax(location, error) => self.diagnostic(
+                    &mut at,
                     *location,
                     &compile_error(&driver::Error::Syntax(*error)),
                 ),
                 Error::Borrows(error) => format!("error: {}\n\n", error.message()),
-                Error::Statement(location, error) => self.diagnostic(*location, &error.message()),
+                Error::Statement(location, error) => self.diagnostic(&mut at, *location, &error.message()),
                 Error::NoSize(name, error) => format!(
                     "error: can't state the size of the recursive `{}`: {}\n\n",
                     name.as_str(),
                     error.message()
                 ),
                 Error::NoLocalItem(Some(location), error) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "can't state what this thread local holds: {}",
@@ -138,24 +150,29 @@ impl<'a> Sources<'a> {
                     error.message()
                 ),
                 Error::Undescribed(location) => self.diagnostic(
+                    &mut at,
                     *location,
                     "the compiler can't yet check this item's statement against its source",
                 ),
                 Error::NoGoal(location) => self.diagnostic(
+                    &mut at,
                     *location,
                     "internal error: the crate's theorem would leave out this item, or something that it claims",
                 ),
                 Error::UncheckedClaim(location, None) => self.diagnostic(
+                    &mut at,
                     *location,
                     "only a generated proof checks a `prove!`, and none reaches this one\nremove it if its code is proved by hand, or never runs",
                 ),
                 Error::UncheckedClaim(location, Some(what)) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "no proof can be generated yet for {what}\nremove it, since a proof by hand can't check it"
                     ),
                 ),
                 Error::UndescribedThreadLocal(location, name) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "a thread local needs a description of what it owns\ndefine `{} {{𝓁}} : ThreadLocalItem {{𝓁}}` in proofs/Invariants.antt",
@@ -176,7 +193,7 @@ impl<'a> Sources<'a> {
                         name.as_str()
                     );
                     match place {
-                        Some(location) => self.diagnostic(*location, &text),
+                        Some(location) => self.diagnostic(&mut at, *location, &text),
                         None => format!("error: {text}\n\n"),
                     }
                 }
@@ -198,6 +215,7 @@ impl<'a> Sources<'a> {
                     id.to_bits()
                 ),
                 Error::SameName(location, name) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "proofs would use the name `{}` for both this and another item\nrename one of them",
@@ -225,6 +243,7 @@ impl<'a> Sources<'a> {
                     root.as_str()
                 ),
                 Error::Confined(location, callee) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "the function around this uses `{}`, which may do any IO\nmark the function `#[unconfined]`",
@@ -232,6 +251,7 @@ impl<'a> Sources<'a> {
                     ),
                 ),
                 Error::UnspecifiedIo(location, callee) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "the function around this uses `{}`, which may do any IO, under clauses about IO\nan impl counts as used wherever it meets a bound, even if nothing calls it",
@@ -289,6 +309,7 @@ impl<'a> Sources<'a> {
                 Error::NeedsItself(chains) => needs_itself(chains),
                 Error::Unsupported(location, name, what) => {
                     self.diagnostic(
+                        &mut at,
                         *location,
                         &format!(
                             "no proof can be generated yet for {what}\nprove the function as `{}-by_hand` in proofs/",
@@ -297,6 +318,7 @@ impl<'a> Sources<'a> {
                     )
                 }
                 Error::Unanswered(location, name, goals) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "`{}` has goals that proofs/ doesn't answer\n{goals}",
@@ -304,6 +326,7 @@ impl<'a> Sources<'a> {
                     ),
                 ),
                 Error::TacticFailed(location, name, goals) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "`{}` has goals that its tactic doesn't prove\n{goals}",
@@ -311,11 +334,14 @@ impl<'a> Sources<'a> {
                     ),
                 ),
                 Error::NoRule(location, text) | Error::Levels(location, text) => self.diagnostic(
-                    *location, text,
+                    &mut at,
+                    *location,
+                    text,
                 ),
                 Error::GeneratorBug(location, name, reason) => {
                     let name = name.as_str();
                     self.diagnostic(
+                        &mut at,
                         *location,
                         &format!(
                             "compiler bug: the proof generated for `{name}` doesn't check, unless it needs a larger `--max-type-depth`\nin Bazel, that is the crate's `needs_type_depth`, or `--//bazel:max_type_depth` if it has none\nif that doesn't help, please report it, and meanwhile prove the function as `{name}-by_hand` in proofs/\nantt says: {reason}"
@@ -323,6 +349,7 @@ impl<'a> Sources<'a> {
                     )
                 }
                 Error::OpaqueCycle(location, name) => self.diagnostic(
+                    &mut at,
                     *location,
                     &format!(
                         "`{}` can't be proved yet, since it and another future or `impl Trait` use each other",
@@ -338,15 +365,30 @@ impl<'a> Sources<'a> {
                     "error: proved code can't use `{}` here yet; a trait's constant can't have a function pointer, a `dyn`, an associated type or its impl's lifetime in its type\n\n",
                     name.as_str()
                 ),
-            });
+            };
+            if let Some(output) = &mut document {
+                if index != 0 {
+                    output.push(',');
+                }
+                let location = at.and_then(|place: Location| {
+                    let (path, _) = self.files.get(&place.file())?;
+                    Some((path.as_str(), place.span()))
+                });
+                render::json_proof(output, text.trim_end(), location);
+            }
+            report.push_str(&text);
         }
-        render::with_count(&report, errors.len())
+        if let Some(output) = &mut document {
+            output.push_str("]}");
+        }
+        (render::with_count(&report, errors.len()), document)
     }
 
     /// The first line of `message` goes above the source, and the others below it.
     #[never_panics]
-    fn diagnostic(&self, found_at: Location, message: &str) -> String {
+    fn diagnostic(&self, at: &mut Option<Location>, found_at: Location, message: &str) -> String {
         let location = self.krate.place(found_at);
+        *at = Some(location);
         let Some((path, source)) = self.files.get(&location.file()) else {
             return format!("error: {message}\n\n");
         };

@@ -102,6 +102,26 @@ build/rattle build --unproved --crate-name bank --output build/bank \
 build/bank
 ```
 
+### Machine-readable diagnostics
+
+Add `--diagnostic-format json` to a single `build` or `theorem` invocation.
+After argument validation, the compiler writes one JSON document to stdout.
+It keeps the same exit status and human-readable diagnostics on stderr.
+The default is `--diagnostic-format text`. Argument errors use text only.
+JSON mode excludes `--incremental`, `--watch` and `--if-io-tests`.
+
+Version 1 reports `version`, the total `error_count` and up to 100 entries in
+`diagnostics`. Each entry has a `kind`, `severity`, `message`, `location` and
+`macro_expansion`. A location gives a `file` and zero-based UTF-8 byte offsets
+`start_byte` and `end_byte` (exclusive). Equal offsets mark a point.
+An unavailable location is `null`. For expanded compiler errors the location
+marks the outer call and the frames run from the innermost source outwards.
+Proof errors use the prover's source location when available and have no frames.
+
+A successful invocation gives `{"version":1,"error_count":0,"diagnostics":[]}`.
+This covers only the requested step. The example above skips proofs.
+Use `theorem` with the required logic inputs to report proof failures.
+
 ## Building from source
 
 Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of memory. You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later, the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`. Then run:
