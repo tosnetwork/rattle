@@ -456,23 +456,23 @@ impl<'t> Replay<'_, '_, '_, 't> {
             return Err(Refusal::new(at, message));
         }
         if node.is_ok() {
-            self.check_patterns(snippet, at)?;
+            self.check_patterns(snippet, text, at);
         }
         node
     }
 
     /// In a pattern, antt reads each name that isn't in scope as a new variable, and so also what an author
     /// would take for a value there.
-    fn check_patterns(&mut self, snippet: &Snippet, at: Span) -> Result<(), Refusal> {
+    fn check_patterns(&mut self, snippet: &Snippet, text: Span, at: Span) {
         for word in words_in_patterns(snippet, self.filling.stack()) {
             let is_constant = is_like_a_constant(&word);
-            if !is_constant && !is_like_a_value(&word) || self.is_item(&word) {
+            if !is_constant && !is_like_a_value(&word) {
                 continue;
             }
 
             let is_not = if !is_constant {
                 "a value"
-            } else if self.is_in_a_used_module(&word) {
+            } else if self.is_item(&word) || self.is_in_a_used_module(&word) {
                 "the constant or the constructor of that name"
             } else {
                 continue;
@@ -481,9 +481,9 @@ impl<'t> Replay<'_, '_, '_, 't> {
                 "`{word}` in a pattern isn't {is_not}, but a new variable, which would match anything; \
                  bind another name and compare that instead"
             );
-            return Err(Refusal::new(at, message));
+            self.pending_patterns
+                .push((text, word, Refusal::new(at, message)));
         }
-        Ok(())
     }
 
     fn tactic<'a>(&mut self, name: &'a str, at: Span) -> Result<Tactic<'a>, Refusal> {

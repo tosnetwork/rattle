@@ -1002,3 +1002,73 @@ fn refuses_a_cache_that_saw_a_fault() {
     std::fs::write(cache.join("fault"), []).unwrap();
     assert!(!is_accepted());
 }
+
+#[test]
+fn an_open_constant_is_not_a_constructor() {
+    let specs = path(&["Host", "specs"]);
+    let mut files = Files::default();
+    files.add(
+        "Lib.antt",
+        "pub from Prim.Native.Nat use ℕ\npub LIMIT : ℕ\nLIMIT = 7\n",
+        NO_LOCATION,
+    );
+    let mut module = Module::default();
+    module.open(specs.clone());
+    let text = "let (LIMIT , other) : ℕ × ℕ = (2 , 3) in other";
+    module.define(
+        "it",
+        Term::global(specs.clone(), "ℕ"),
+        Term::snippet(text, 0, CLAIM, ""),
+        false,
+        NO_LOCATION,
+    );
+    let mut project = Project::default();
+    project.add_files(&specs, files);
+    project.add_module(&path(&["Last"]), module);
+    let error = check(project, "open-constant")
+        .err()
+        .expect("expected refusal");
+    assert!(
+        error.message().contains("`LIMIT` in a pattern"),
+        "{error:?}"
+    );
+    assert_eq!(error.location_id(), CLAIM);
+}
+
+#[test]
+fn a_large_generated_module_still_supplies_constant_names() {
+    let generated = path(&["Host", "generated"]);
+    let mut source = Module::default();
+    source.use_module(path(&["Prim", "Native", "Nat"]));
+    for i in 0..1002 {
+        let word = if i == 0 {
+            "LIMIT".to_string()
+        } else {
+            format!("item{i}")
+        };
+        let snippet = |s| Term::snippet(s, 0, NO_LOCATION, "");
+        source.define(&word, snippet("Nat.ℕ"), snippet("7"), false, NO_LOCATION);
+    }
+    let mut module = Module::default();
+    module.use_module(generated.clone());
+    module.use_module(path(&["Prim", "Native", "Nat"]));
+    let text = "let (LIMIT , other) : Nat.ℕ × Nat.ℕ = (2 , 3) in other";
+    module.define(
+        "it",
+        Term::snippet("Nat.ℕ", 0, CLAIM, ""),
+        Term::snippet(text, 0, CLAIM, ""),
+        false,
+        NO_LOCATION,
+    );
+    let mut project = Project::default();
+    project.add_module(&generated, source);
+    project.add_module(&path(&["Last"]), module);
+    let error = check(project, "large-constant")
+        .err()
+        .expect("expected refusal");
+    assert!(
+        error.message().contains("`LIMIT` in a pattern"),
+        "{error:?}"
+    );
+    assert_eq!(error.location_id(), CLAIM);
+}

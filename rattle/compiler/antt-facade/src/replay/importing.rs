@@ -407,7 +407,8 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
             let outer = name.strip_suffix(spelling);
             outer.is_some_and(|it| it.is_empty() || it.ends_with('-'))
         };
-        let mut used = self.scope.uses.iter().filter_map(|it| match &it.brings {
+        // Large generated imports may have been pruned just for reading the term.
+        let mut used = self.scope.uses.iter().chain(&self.large_uses).filter_map(|it| match &it.brings {
             GuestBrings::Module { .. } => Some(&it.path),
             _ => None,
         });

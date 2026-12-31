@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Replays a generated module into antt's builder.
 
@@ -85,6 +87,7 @@ pub(crate) fn replay<'t>(
         },
         generics: Vec::new(),
         large_uses: Vec::new(),
+        pending_patterns: Vec::new(),
         defined: BTreeMap::new(),
         found: HashMap::default(),
         cycle: BTreeMap::new(),
@@ -147,6 +150,8 @@ struct Replay<'m, 'e, 's, 't> {
     generics: Vec<(Var<'t>, String)>,
     /// The generated modules among those in scope, but for the small ones.
     large_uses: Vec<GuestUse>,
+    // A suspected value is a problem only if the scoped pattern actually binds it.
+    pending_patterns: Vec<(Span, String, Refusal)>,
     /// This module's items so far. Constructors may share a name.
     defined: BTreeMap<&'m str, Vec<GlobalId>>,
     /// What the module's nodes cite, by their addresses.
@@ -268,7 +273,24 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
     ) -> Result<Built<'t>, Refusal> {
         let mut members = Vec::new();
         for (definition, names) in cycle.iter().zip(declared) {
-            members.push(self.definition(definition, names)?);
+            self.pending_patterns.clear();
+            let built = self.definition(definition, names)?;
+            if !self.pending_patterns.is_empty() {
+                let bindings: BTreeMap<_, _> = built
+                    .pattern_variables(&self.names)
+                    .into_iter()
+                    .map(|v| ((v.name, v.at.start), v.at.end))
+                    .collect();
+                for (text, word, refusal) in self.pending_patterns.drain(..) {
+                    if bindings
+                        .range((word.clone(), text.start)..=(word, text.end))
+                        .any(|(_, end)| *end <= text.end)
+                    {
+                        return Err(refusal);
+                    }
+                }
+            }
+            members.push(built);
         }
 
         match <[_; 1]>::try_from(members) {
