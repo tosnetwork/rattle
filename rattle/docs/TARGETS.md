@@ -61,3 +61,9 @@ The [word inversion example](../examples/device_reference/README.md) uses a
 sequential Linux implementation to specify one invocation. It lists what
 a device backend would need to prove about indexing, memory and completion.
 There is no device artifact in this inventory.
+
+## x87 hardware observations
+
+The [x87 inventory](../../x86-model/x86/docs/x87/README.md) maps the modeled
+server families to available hardware samples and explains how to repeat the
+FSINCOS comparison. It makes no additional compiler correctness claim.
