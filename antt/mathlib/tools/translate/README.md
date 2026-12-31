@@ -1,7 +1,14 @@
 # The translator
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 It reads a dump of compiled Lean declarations and writes AnTT source, one module for each Lean module, with every argument written out.
 The aim is exactness: where Lean's kernel accepts a term, AnTT accepts its translation. Nothing here is trusted; a fault makes AnTT refuse.
+
+See [translation limits and predicate scope](probes/README.md) for named examples, diagnostics and controls.
 
 ## The encoding
 
