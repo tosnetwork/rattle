@@ -380,7 +380,7 @@ fn positions_convert_both_ways_in_utf16_units() {
     assert_eq!(idx.line_span(1), (3, text.len() - 1));
 }
 
-/// A line/character past 2^32 must not wrap to the low 32 bits' position (#107):
+/// A line/character past 2^32 must not wrap to the low 32 bits' position:
 /// line 4294967299 is 2^32 + 3, and line 3 of this text is the word "use".
 #[test]
 fn a_position_past_32_bits_is_clamped_not_wrapped() {
