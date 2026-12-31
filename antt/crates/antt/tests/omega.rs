@@ -1049,6 +1049,7 @@ fn a_numeral_divided_by_zero_is_a_numeral() {
         out.contains("0 declaration(s) admitted, 1 rejected"),
         "{out}"
     );
+    assert!(out.contains("the goal fails: it has no unknown"), "{out}");
     assert!(!out.contains("`3 % 0 * (2 % 0)` ="), "{out}");
 }
 
