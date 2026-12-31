@@ -1,0 +1,35 @@
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+
+//! A sequential Linux reference for one lane of a proposed device operation.
+
+ghost { from native.List use get_or, set };
+
+#[total]
+fn invert(i: usize, input: &[u32], output: &mut [u32])
+    requires { length input.now ≡ length output.old }
+    ensures outside { length input.now ≤ i → output.new ≡ output.old }
+    ensures inside {
+        i < length input.now →
+        output.new ≡ set output.old i (4294967295 - get_or input.now i 0)
+    }
+{
+    if i < input.len() {
+        output[i] = !input[i];
+    }
+}
+
+fn main() -> u8 {
+    let input = [0u32, 1, 0x80000000, u32::MAX];
+    let mut out = [42u32; 4];
+    invert(0, &[], &mut []);
+    invert(usize::MAX, &input, &mut out);
+    invert(4, &input, &mut out);
+    if out != [42u32; 4] {
+        return 1;
+    }
+    for i in [2usize, 0, 3, 1] {
+        invert(i, &input, &mut out);
+    }
+    if out == [u32::MAX, 0xfffffffe, 0x7fffffff, 0] { 0 } else { 2 }
+}

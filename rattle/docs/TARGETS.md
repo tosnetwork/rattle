@@ -54,3 +54,10 @@ The prebuilt checker's SHA-256 digest was
 GNU binutils 2.38, GCC 11.4 and QEMU user mode 6.2 completed both sets of
 4145 comparisons, all three encoding checks and all four rejection checks.
 These are emulated runs. No Apple or Windows build was run for this inventory.
+
+## A proposed device operation
+
+The [word inversion example](../examples/device_reference/README.md) uses a
+sequential Linux implementation to specify one invocation. It lists what
+a device backend would need to prove about indexing, memory and completion.
+There is no device artifact in this inventory.
