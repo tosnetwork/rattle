@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Several modules in one session (docs/packaging.md §1; `session::check_with`): qualified
 //! access, `use` groups with renaming, aliases, what is not `pub`, fixities across files, and the loader's
@@ -24044,7 +24046,7 @@ fn a_natives_line_serves_the_runs_that_have_what_it_names() {
     assert_eq!(with("").unwrap_err(), "no natives line");
     assert_eq!(
         with("--@ natives \n--@ natives \n").unwrap_err(),
-        "two natives lines"
+        "two natives lines (second at line 12)"
     );
     let none = antt_terms::native::NativeSet::default();
     assert!(with("--@ natives \n").unwrap().not_without(none).is_none());
@@ -24089,7 +24091,7 @@ fn a_holes_line_serves_the_runs_under_the_flag() {
     assert_eq!(with("").unwrap_err(), "no holes line");
     assert_eq!(
         with("--@ holes []\n--@ holes []\n").unwrap_err(),
-        "two holes lines"
+        "two holes lines (second at line 13)"
     );
     assert!(with("--@ holes {}\n").unwrap_err().contains("not a list"));
     let none = with("--@ holes []\n").unwrap();
@@ -24133,7 +24135,7 @@ fn a_holes_line_serves_the_runs_under_the_flag() {
     assert_eq!(with_both(none, "").unwrap_err(), "no axioms line");
     assert_eq!(
         with_both(none, "--@ axioms []\n--@ axioms []\n").unwrap_err(),
-        "two axioms lines"
+        "two axioms lines (second at line 14)"
     );
     let axiom = |holed: bool, axiom: bool| {
         report(holed, "")
