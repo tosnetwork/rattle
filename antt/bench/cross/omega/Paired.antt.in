@@ -1,0 +1,17 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
+
+-- Two statements from lib/native/src/OmegaExamples.antt.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from std.Path use ◌≡◌
+
+a_quotient : (p n : ℕ) → p ≤ n * 8 → (p + 7) / 8 ≤ n
+a_quotient p n h = omega
+
+no_half : (a b : ℕ) → 2 * a ≡ 2 * b + 1 → ⊥
+no_half a b h = omega
+
+rounded : ℕ
+rounded = (57 + 7) / 8
