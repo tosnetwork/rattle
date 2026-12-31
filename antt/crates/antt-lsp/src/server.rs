@@ -588,6 +588,16 @@ impl<'f> Server<'f> {
                     json!({"uri": uri, "range": idx.range_json(span.start as usize, span.end as usize)}),
                 ),
                 DefSite::OtherFile { path, span } => {
+                    // Resolve a parent after a link before returning the URI. Otherwise an
+                    // editor can fold the parent lexically and open a different file.
+                    let target = if path.starts_with('/') && path.split('/').any(|s| s == "..") && !can_fold(&path) {
+                        std::fs::canonicalize(&path)
+                            .ok()
+                            .and_then(|p| p.into_os_string().into_string().ok())
+                            .unwrap_or_else(|| path.clone())
+                    } else {
+                        without_dot_segments(&path)
+                    };
                     // another file's positions need its text: read it, best effort
                     let range = match std::fs::read_to_string(&path) {
                         Ok(text) => {
@@ -597,7 +607,7 @@ impl<'f> Server<'f> {
                             json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}})
                         }
                     };
-                    Some(json!({"uri": path_to_uri(&without_dot_segments(&path)), "range": range}))
+                    Some(json!({"uri": path_to_uri(&target), "range": range}))
                 }
                 // (there is no file for an editor to open)
                 DefSite::BuiltIn { .. } | DefSite::Built { .. } => None,
@@ -892,26 +902,26 @@ pub fn path_to_uri(path: &str) -> String {
 /// Only fold a parent step across an ordinary directory or a missing component.
 /// Across a directory symlink, the filesystem follows the link before taking
 /// the parent. If inspection fails, keep the two spellings separate.
-fn same_document_path(a: &str, b: &str) -> bool {
-    fn can_fold(path: &str) -> bool {
-        let mut prefix = std::path::PathBuf::from("/");
-        for part in path.split('/') {
-            match part {
-                "" | "." => {}
-                ".." => {
-                    match std::fs::symlink_metadata(&prefix) {
-                        Ok(meta) if meta.is_dir() => {}
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                        _ => return false,
-                    }
-                    prefix.pop();
+fn can_fold(path: &str) -> bool {
+    let mut prefix = std::path::PathBuf::from("/");
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                match std::fs::symlink_metadata(&prefix) {
+                    Ok(meta) if meta.is_dir() => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    _ => return false,
                 }
-                name => prefix.push(name),
+                prefix.pop();
             }
+            name => prefix.push(name),
         }
-        true
     }
+    true
+}
 
+fn same_document_path(a: &str, b: &str) -> bool {
     a == b || (without_dot_segments(a) == without_dot_segments(b) && can_fold(a) && can_fold(b))
 }
 

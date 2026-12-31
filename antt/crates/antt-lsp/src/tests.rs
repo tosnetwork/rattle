@@ -175,6 +175,10 @@ impl Analysis for StubAnalysis {
                 path: FAR.into(),
                 span: Span::new(8, 11),
             }],
+            Some((_, "linked")) if !self.read.is_empty() => vec![DefSite::OtherFile {
+                path: self.read[0].0.clone(),
+                span: Span::new(5, 8),
+            }],
             Some((_, "dotted")) => vec![DefSite::OtherFile {
                 path: "/no/such/folder/sub/../Far.rt".into(),
                 span: Span::new(8, 11),
@@ -434,6 +438,23 @@ fn a_parent_after_a_directory_link_keeps_two_documents_separate() {
     fs::create_dir_all(dir.join("other/child")).unwrap();
     std::os::unix::fs::symlink("other/child", dir.join("link")).unwrap();
     let uri = |name| path_to_uri(dir.join(name).to_str().unwrap());
+    fs::write(dir.join("a.antt"), "wrong file").unwrap();
+    fs::write(dir.join("other/a.antt"), "𝕀 def").unwrap();
+    let expected = path_to_uri(
+        dir.join("other/a.antt")
+            .canonicalize()
+            .unwrap()
+            .to_str()
+            .unwrap(),
+    );
+    let text = format!("linked\nreads {}", dir.join("link/../a.antt").display());
+    let (out, _) = session(&[
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+            "textDocument":{"uri":URI,"languageId":"antt","version":1,"text":text}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{
+            "textDocument":{"uri":URI},"position":{"line":0,"character":1}}}),
+    ]);
     let first = uri("a.antt");
     let second = uri("link/../a.antt");
     let mut replies = Vec::new();
@@ -458,6 +479,12 @@ fn a_parent_after_a_directory_link_keeps_two_documents_separate() {
         replies.push(out.into_iter().find(|m| m["id"] == 2).unwrap());
     }
     fs::remove_dir_all(dir).unwrap();
+    let answer = out.iter().find(|m| m["id"] == 2).unwrap();
+    assert_eq!(
+        answer["result"],
+        json!([{"uri":expected,"range":{
+        "start":{"line":0,"character":3},"end":{"line":0,"character":6}}}])
+    );
     for reply in replies {
         assert_eq!(reply["result"][0]["uri"], first, "{reply}");
     }
