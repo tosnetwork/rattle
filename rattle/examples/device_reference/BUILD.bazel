@@ -1,0 +1,9 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "device_reference",
+    deps = ["//library/std"],
+)

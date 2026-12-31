@@ -1,0 +1,13 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.device_reference.crate.needs {𝓁} as goal
+from native.List use get_elem?-eq-get_or
+
+pub invert-returns-clause-inside : goal.invert-returns-clause-inside-goal
+invert-returns-clause-inside known inside =
+    let read = get_elem?-eq-get_or known.args.input.now 0 inside in
+    grind (default_tactic)
