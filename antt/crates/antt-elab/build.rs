@@ -1,5 +1,8 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
+// Modified by TOS Network in 2026.
 
 //! Stamps this crate with a hash of the sources that decide what it elaborates, for the artifact
 //! cache (`antt_elab::artifact::kernel_build`; docs/packaging.md §4.3a): this crate and every
@@ -51,8 +54,8 @@ fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The crate in `dir` and all that it depends on by path, each with its folder, by a scan of each Cargo.toml but its `[dev-dependencies]` and
-/// those of the build that rechecks.
+/// The crate in `dir` and all that it depends on by path, each with its folder, by a scan of each Cargo.toml but its `[dev-dependencies]`,
+/// those of the build that rechecks, and those for macOS alone where the target is another system.
 fn members_from(dir: PathBuf, out: &mut Vec<(String, PathBuf)>) {
     if out.iter().any(|it| it.1 == dir) {
         return;
@@ -68,9 +71,11 @@ fn members_from(dir: PathBuf, out: &mut Vec<(String, PathBuf)>) {
     for line in manifest.lines() {
         let line = line.split('#').next().unwrap_or(line).trim();
         if line.starts_with('[') {
+            let macos = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos");
             counts = line.contains("dependencies")
                 && !line.contains("dev-dependencies")
-                && !line.contains("antt_recheck");
+                && !line.contains("antt_recheck")
+                && (macos || !line.contains("target_os = \"macos\""));
         }
         if let Some(path) = quoted(line, "path = \"").filter(|_| counts) {
             // (by its parts: a sandbox's links lead out of the workspace)
