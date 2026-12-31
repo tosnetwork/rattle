@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Values back to the session's terms, to be shown: closures are entered, and a face is put into what stands under it.
 
@@ -378,11 +380,16 @@ impl<'a, 'h> Reader<'a, 'h> {
             if done {
                 order.push(t);
             } else if !self.taken.contains_key(&t) && seen.insert(t) {
-                let parts = ts.children(t);
                 match ts.get(t) {
                     Tm::App(..) => {}
-                    Tm::Con(..) | Tm::Rec(_) | Tm::Proj(..) if !parts.is_empty() => {
-                        asked.push((t, ts.rebuild(t, &vec![star; parts.len()])))
+                    Tm::Con(..) | Tm::Rec(_) | Tm::Proj(..) => {
+                        let mut nparts = 0;
+                        ts.each_child(t, &mut |_| nparts += 1);
+                        if nparts == 0 {
+                            asked.push((t, t));
+                            continue;
+                        }
+                        asked.push((t, ts.rebuild(t, &vec![star; nparts])));
                     }
                     _ => {
                         asked.push((t, t));
@@ -390,7 +397,7 @@ impl<'a, 'h> Reader<'a, 'h> {
                     }
                 }
                 todo.push((t, true));
-                todo.extend(parts.into_iter().map(|it| (it, false)));
+                ts.each_child(t, &mut |it| todo.push((it, false)));
             }
         }
         let forms = super::taken(self.g, self.m, &Vec::from_iter(asked.iter().map(|it| it.1)));
