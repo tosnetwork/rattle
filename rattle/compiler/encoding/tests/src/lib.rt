@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `Keys::finds_all` takes the greatest key too.
 // Modified by TOS Network in 2026.
 
 //! How to implement `Encode`, and tests of what the contracts don't say.
@@ -176,6 +177,24 @@ mod tests {
         assert!(low.finds_all() && high.finds_all() && low.lacks_all(&high));
         assert!(!low.lacks_all(&of(&[5, 3 << 62])));
         assert!(!of(&[4, 4]).finds_all() && !of(&[3 << 62, 1]).finds_all());
+        assert!(of(&[1, u64::MAX]).finds_all() && !of(&[u64::MAX, u64::MAX]).finds_all());
+        assert!(of(&[0]).finds_all() && !of(&[0, 0]).finds_all());
+    }
+
+    #[test]
+    fn the_greatest_key_is_found_at_its_own_position() {
+        let of = |all: &[u64]| Keys::new(Keys::columns(all, 2));
+        let empty = of(&[]);
+        assert!(empty.finds_all() && empty.position(u64::MAX).is_none());
+        let one = of(&[u64::MAX]);
+        assert!(one.find(u64::MAX) == (0, 1) && one.position(u64::MAX) == Some(0));
+        assert!(one.finds_all());
+        let pair = of(&[u64::MAX - 1, u64::MAX]);
+        assert!(pair.finds_all());
+        assert!(pair.find(u64::MAX - 1) == (0, 1) && pair.position(u64::MAX - 1) == Some(0));
+        assert!(pair.find(u64::MAX) == (1, 2) && pair.position(u64::MAX) == Some(1));
+        let repeated = of(&[u64::MAX, u64::MAX]);
+        assert!(repeated.find(u64::MAX) == (0, 2) && !repeated.finds_all());
     }
 
     #[test]
