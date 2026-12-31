@@ -536,6 +536,8 @@ def requested_labels(run, names, work):
         fail(3, "the translator was not asked for every root")
     labels = {}
     for i, target in enumerate(run.name):
+        if run.lean[i] in requested and target not in selected:
+            fail(3, "asked.tsv omits a draft of a requested root: " + target)
         if target in selected:
             lean, label = selected[target]
             if run.lean[i] != lean:

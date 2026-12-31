@@ -31,7 +31,6 @@ def worker_names():
 
 
 class CheckTests(unittest.TestCase):
-    @patch.dict(os.environ, JOBS="1")
     def test_selected_root_keeps_its_prop_copy(self):
         import check
 
@@ -47,6 +46,11 @@ class CheckTests(unittest.TestCase):
             with patch.object(check, "fail", side_effect=SystemExit(3)):
                 with self.assertRaises(SystemExit):
                     check.requested_labels(run, ["C"], work)
+                complete = manifest.read_text()
+                manifest.write_text("A\tA\ta\n")
+                with self.assertRaises(SystemExit):
+                    check.requested_labels(run, ["A"], work)
+                manifest.write_text(complete)
                 run.lean[-1] = "B"
                 with self.assertRaises(SystemExit):
                     check.requested_labels(run, ["A"], work)
@@ -62,6 +66,7 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len({x.lower() for x in names}), len(labels))
         self.assertTrue(all("/" not in x for x in names))
 
+    @patch.dict(os.environ, JOBS="1")
     def test_large_map(self):
         import check
 
