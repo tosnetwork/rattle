@@ -65,6 +65,9 @@ cargo build --release -p antt -p antt-core
 
 Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the rest of the documentation. [The standard library](lib/README.md) is in `lib/`, `editors/` has grammars for AnTT, and `antt lsp` provides a language server. Files ported from other projects are under `third_party/` and symlinked into the correct locations, so copy folders such as `lib/` with `cp -rL`.
 
+For the default allocator, the bootstrap substitution and a measured Linux
+comparison with the system allocator, see [allocator choices](docs/allocators.md).
+
 ## Standalone Linux checker
 
 From a clean checkout on x86-64 Linux with rustup, GNU coreutils and Bash, run the following from the repository root. Use a fresh absolute Cargo home without configuration overrides. The first build needs network access.
