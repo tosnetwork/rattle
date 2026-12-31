@@ -1,0 +1,14 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.input.crate.needs as needs
+
+mod Guarantee
+mod Words
+
+pub main {𝓁} : needs.main-needs {𝓁}
+main = record { read-allowed = λ _ _ _ both. (record { lower = record { lower = both.0.lower } }, tt) }
