@@ -656,6 +656,10 @@ Where others read the term, or the goal is closed or ends in data, it takes no l
 That does not hold yet in each case (a known fault): where a value matters, write it.
 There it also reads further before it gives up, and a computation that runs on ends the search.
 Elsewhere it goes on, and a note shows the term if it then took a later value.
+For text and characters, `grind` can try literals from later fields. For example, `(s : String) × ((s == "stash") ≡ true)` gets `"stash"`.
+When fewer than six candidates are already at hand, this search collects up to six literals in order before checking their types. If the one you need comes later, supply it explicitly.
+For a function whose result type does not depend on its argument, `grind` tries constant functions such as `λ _. true`.
+A value of a declared record that later fields name, where none is at hand, is sought by the record's own fields, as the parts of a tuple are: `(r : R) × P r` as `(x : A) × (y : B) × P (record { a = x; b = y })`. The fields have to be plain, none naming another.
 Any other value is yours to write: `(v, grind)`, with a call for each later part of a flat tuple.
 It does not take `(a ≤ b) ⊎ Err` apart, with `Err` data. As a goal, write the side, `inl grind`. As a hypothesis, split it by `elim`, unless a term names it.
 Inside a goal that has other fields a last try may make up any field that nothing tells, an error or a result, even where the other side holds or such a value is at hand. As a rule a note says so.
