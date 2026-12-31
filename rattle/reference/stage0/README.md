@@ -1,5 +1,10 @@
 # Compiling from source with AnTT
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 `stage0.sh` takes Rattle source to an x86-64 Linux executable, using only AnTT, Bash and the GNU utilities. The grammar's spec parses, the reference resolves, types and elaborates, the typed body's spec lowers to MIR, and [the backend](../../bootstrap/README.md) writes the machine code.
 
 ```sh
@@ -18,7 +23,9 @@ reference/stage0/stage0.sh --unproved crates ./app
 
 Each line of `crates` has a crate's name, its root file relative to that list, and the earlier crates that it uses. The first is `core`. The last has `main`, which returns a `u8` or an `ExitCode`.
 
-`core` alone takes a few minutes, and the compiler about two hours on 12 cores. Resolving `std`'s names takes 17 GB, whatever `JOB_MEMORY` is.
+`core` alone takes a few minutes, and the compiler about two hours on 12 cores. For large crates, stage 0 writes each import round to the work directory. The next process replays earlier macro expansions with the saved bindings. Use a fresh work directory after changing source files or switching between versions of stage 0.
+
+On x86-64 Linux with `JOBS=2` and `JOB_MEMORY=4`, splitting the imports of `std` reduced the largest process for that step from 3.48 to 2.56 GiB. The sum of the import step times grew from 44.62 to 61.30 seconds. Cutting the compiler's items into batches still needed 7.29 GiB in one process. These are measurements on the compiler at `6715e4085` with and without the change. The job setting does not cap the memory of every step.
 
 | Variable | Meaning | Default |
 |---|---|---|
