@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The read recorder (`docs/parallelism.md`).
 //!
@@ -80,6 +82,20 @@ impl Trace {
     /// The items for which a native extension's code answered ([`ReadKind::Answer`]).
     pub(crate) fn answers(&self) -> impl Iterator<Item = ItemRef> + '_ {
         (self.reads.iter().filter(|r| r.kind == ReadKind::Answer)).map(|r| r.item())
+    }
+
+    /// This trace's reads, then those of `later` that this one does not hold already: what one
+    /// task that read both would have recorded ([`TaskState::record`]) — in that order, and each
+    /// (item, kind) once. A read that both hold keeps its place in this trace.
+    pub(crate) fn then(mut self, later: Trace) -> Trace {
+        let mut seen: HashSet<Read, crate::store::FixedState> =
+            (self.reads.iter()).copied().collect();
+        for read in later.reads {
+            if seen.insert(read) {
+                self.reads.push(read);
+            }
+        }
+        self
     }
 }
 
