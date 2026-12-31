@@ -1617,3 +1617,39 @@ fn linked_syntax_defers_to_the_plugin() {
     std::os::unix::fs::symlink(&target, &file).unwrap();
     assert_eq!(antt_elab::project::module_text(&file).unwrap(), source);
 }
+
+#[test]
+fn diagnostics_quote_project_names_and_mounts_but_reports_keep_unicode() {
+    for (manifest, raw, shown) in [
+        (json!({"name":"库\n名"}), "库\n名", r"库\u{a}名"),
+        (json!({"name":"库.\t名"}), "库.\t名", r"库.\u{9}名"),
+        (
+            json!({"name":"app","mounts":{"库\t名":"base"}}),
+            "库\t名",
+            r"库\u{9}名",
+        ),
+    ] {
+        let p = Project::new("quoted-name", &manifest.to_string());
+        if manifest.get("mounts").is_some() {
+            // Keep the dependency valid so the error names the mount itself.
+            p.write(&[
+                ("+base/antt-project.json", r#"{"name":"base","src":"."}"#),
+                ("+base/Lib.antt", NAT),
+            ]);
+        }
+        p.write(&[("+src/Lib.antt", NAT)]);
+        let said = p.antt(&["check", "src/Lib.antt"]);
+        let text = format!("{}{}", said.stdout, said.stderr);
+        assert_ne!(said.code, Some(0), "{text:?}");
+        assert!(text.contains(shown) && !text.contains(raw), "{text:?}");
+        if manifest.get("mounts").is_some() {
+            assert!(text.contains("cannot be mounted"), "{text:?}");
+        }
+    }
+
+    let p = Project::new("unicode-name", r#"{"name":"数据"}"#);
+    p.write(&[("+src/Lib.antt", NAT)]);
+    let report = p.antt(&["report", "."]);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+    assert_eq!(report.doc()["libraries"][0]["name"], "数据");
+}
