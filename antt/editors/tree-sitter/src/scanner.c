@@ -115,16 +115,38 @@ static void eat_word(TSLexer *lexer, char *word, bool ends_the_token) {
 
 static bool is(const char *word, const char *other) { return strcmp(word, other) == 0; }
 
+// Look ahead past the same comments as the grammar's extras, leaving mark_end at 'instances'.
+// The comments themselves are scanned again as nodes when the parser reaches them.
+static bool instance_word(TSLexer *lexer, bool want_equal) {
+    char word[WORD_SIZE];
+    for (;;) {
+        while (is_blank(lexer->lookahead)) advance(lexer);
+        if (eat(lexer, '{')) {
+            if (!eat(lexer, '-')) return false;
+            eat_block_comment(lexer);
+        } else if (eat(lexer, '-')) {
+            if (!eat(lexer, '-')) {
+                // A name starting with a single dash cannot be ':' or '='.
+                eat_word(lexer, word, false);
+                return !want_equal;
+            }
+            while (!lexer->eof(lexer) && lexer->lookahead != '\n') advance(lexer);
+        } else {
+            eat_word(lexer, word, false);
+            return want_equal ? is(word, "=") : *word && !is(word, ":") && !is(word, "=");
+        }
+    }
+}
+
 // 'pattern' before 'abbrev', 'instance' before another mark or a signature, and 'instances' before a name and '='.
 static bool scan_mark(TSLexer *lexer, const bool *valid) {
     char first[WORD_SIZE], second[WORD_SIZE], third[WORD_SIZE];
     eat_word(lexer, first, true);
-    eat_word(lexer, second, false);
     if (is(first, "instances")) {
-        eat_word(lexer, third, false);
         lexer->result_symbol = INSTANCES;
-        return valid[INSTANCES] && *second && !is(second, ":") && !is(second, "=") && is(third, "=");
+        return valid[INSTANCES] && instance_word(lexer, false) && instance_word(lexer, true);
     }
+    eat_word(lexer, second, false);
     // the levels of a signature
     if (eat(lexer, '{')) {
         while (!lexer->eof(lexer) && !eat(lexer, '}')) advance(lexer);

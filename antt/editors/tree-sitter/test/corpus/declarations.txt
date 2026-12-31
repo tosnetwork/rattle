@@ -342,3 +342,34 @@ instances n = n
     (name)
     (sign)
     (name)))
+
+====================================
+Comments inside public instance sets
+====================================
+
+pub instances {- first {- nested -} -} ring {- second -} = base
+pub instances -- before the name
+  group -- before the equals sign
+  = (a, b)
+
+---
+
+(source_file
+  (instances_declaration
+    (keyword)
+    (keyword)
+    (block_comment)
+    (name)
+    (block_comment)
+    (sign)
+    (name))
+  (instances_declaration
+    (keyword)
+    (keyword)
+    (comment)
+    (name)
+    (comment)
+    (sign)
+    (parentheses
+      (name)
+      (name))))
