@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A scripted editor session against a stub front end: framing, the request loop, position
 //! and token encoding, and the protocol shapes the editor relies on.
@@ -12,7 +14,7 @@ use serde_json::{Value, json};
 
 /// Reports what it is told to: one diagnostic on "bad" (and a panic, when asked for them, at "explode"), tokens for every word, hover and
 /// definition for the word "use" pointing at the word "def"; the words "far", "odd", "sham" and "twin" are declared in other files ([`FAR`], [`ODD`], [`SHAM`], [`TWIN`]), and
-/// "woven" was made from a place in the first; a line `reads PATH` makes PATH a
+/// "woven" was made from a place in the first; the word "dotted" is declared in the first too, by a path with a `..` in it; a line `reads PATH` makes PATH a
 /// file the analysis read for an import on that line, `reaches PATH` one it read through another,
 /// `governed PATH` its project file.
 struct Stub;
@@ -173,6 +175,10 @@ impl Analysis for StubAnalysis {
                 path: FAR.into(),
                 span: Span::new(8, 11),
             }],
+            Some((_, "dotted")) => vec![DefSite::OtherFile {
+                path: "/no/such/folder/sub/../Far.rt".into(),
+                span: Span::new(8, 11),
+            }],
             Some((_, "odd")) => vec![DefSite::OtherFile {
                 path: ODD.into(),
                 span: Span::new(0, 0),
@@ -273,12 +279,21 @@ impl Analysis for StubAnalysis {
             let (span, site) = (Span::new(0, w.len()), self.definition(offset).remove(0));
             declared_names.insert(0, antt_ide::NameInText { span, site });
         }
+        // (the word `quoted` has a use's type, a context and a doc as well)
+        let (instantiated, context, doc) = match w {
+            "quoted" => (
+                Some(format!("{w} : Word")),
+                Some("x : Word".to_owned()),
+                Some("the doc".to_owned()),
+            ),
+            _ => (None, None, None),
+        };
         Some(Hover {
             span,
             declared: format!("{w} : Word"),
-            instantiated: None,
-            context: None,
-            doc: None,
+            instantiated,
+            context,
+            doc,
             declared_names,
             instantiated_names: Vec::new(),
             // (a word of the stub's that begins with `long` counts as cut, by the bound that its next letter names)
@@ -363,6 +378,70 @@ fn positions_convert_both_ways_in_utf16_units() {
     assert_eq!(idx.offset(9, 0), text.len());
     assert_eq!(idx.position(0), (0, 0));
     assert_eq!(idx.line_span(1), (3, text.len() - 1));
+}
+
+/// A line/character past 2^32 must not wrap to the low 32 bits' position (#107):
+/// line 4294967299 is 2^32 + 3, and line 3 of this text is the word "use".
+#[test]
+fn a_position_past_32_bits_is_clamped_not_wrapped() {
+    let (out, _) = session(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+        json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": URI, "languageId": "antt", "version": 1, "text": "def x\n\n\nuse y\n"}}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
+               "params": {"textDocument": {"uri": URI}, "position": {"line": 4294967299u64, "character": 1}}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}),
+        json!({"jsonrpc": "2.0", "method": "exit"}),
+    ]);
+    let answer = out.iter().find(|m| m["id"] == 2).expect("a response");
+    assert_eq!(answer["result"], Value::Null, "{answer}");
+}
+
+#[test]
+fn a_definition_through_an_alias_uses_the_unsaved_edit() {
+    let open = "file://localhost/tmp/t%20x.antt";
+    let alias = "file:/tmp/other/../t%20x.antt";
+    let request = "file:///tmp/t%20x.antt";
+    let (out, _) = session(&[
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+            "textDocument":{"uri":open,"languageId":"antt","version":1,"text":"use"}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{
+            "textDocument":{"uri":alias,"version":2},"contentChanges":[{"text":"𝕀 def\r\nuse"}]}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{
+            "textDocument":{"uri":request},"position":{"line":1,"character":1}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":request}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{
+            "textDocument":{"uri":open},"position":{"line":1,"character":1}}}),
+    ]);
+    let reply = |id: i64| out.iter().find(|m| m["id"] == id).unwrap();
+    assert_eq!(
+        reply(2)["result"],
+        json!([{"uri":open,"range":{
+        "start":{"line":0,"character":3},"end":{"line":0,"character":6}}}])
+    );
+    assert!(reply(3).get("error").is_some());
+}
+
+#[test]
+fn large_definition_positions_do_not_wrap_to_a_use() {
+    let mut msgs = vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+            "textDocument":{"uri":URI,"languageId":"antt","version":1,"text":"use def\r\n"}}}),
+    ];
+    for n in [u32::MAX as u64, 1 << 32, (1 << 32) + 1, u64::MAX] {
+        for (line, character) in [(n, 1), (0, n)] {
+            msgs.push(json!({"jsonrpc":"2.0","id":msgs.len(),"method":"textDocument/definition",
+                "params":{"textDocument":{"uri":URI},"position":{"line":line,"character":character}}}));
+        }
+    }
+    let (out, _) = session(&msgs);
+    for id in 2..msgs.len() {
+        let answer = out.iter().find(|m| m["id"] == id).unwrap();
+        assert_eq!(answer.get("result"), Some(&Value::Null), "{answer}");
+    }
 }
 
 /// A name declared in a text that is compiled into the front end: the command line says where in that
@@ -511,7 +590,11 @@ fn a_panic_while_a_notification_is_handled_is_shown() {
 
 #[test]
 fn a_scripted_session() {
-    let text = "def x\nuse bad\n  use";
+    check_session("def x\nuse bad\n  use", URI);
+    check_session("def x\ruse bad\r\n  use", "file://localhost/tmp/%74.antt");
+}
+
+fn check_session(text: &str, request_uri: &str) {
     let (out, clean) = session(&[
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
         json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
@@ -520,9 +603,9 @@ fn a_scripted_session() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/semanticTokens/full",
                "params": {"textDocument": {"uri": URI}}}),
         json!({"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover",
-               "params": {"textDocument": {"uri": URI}, "position": {"line": 1, "character": 1}}}),
+               "params": {"textDocument": {"uri": request_uri}, "position": {"line": 1, "character": 1}}}),
         json!({"jsonrpc": "2.0", "id": 4, "method": "textDocument/definition",
-               "params": {"textDocument": {"uri": URI}, "position": {"line": 2, "character": 3}}}),
+               "params": {"textDocument": {"uri": request_uri}, "position": {"line": 2, "character": 3}}}),
         json!({"jsonrpc": "2.0", "id": 5, "method": "textDocument/nope", "params": {}}),
         json!({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
             "textDocument": {"uri": URI, "version": 2}, "contentChanges": [{"text": "def only"}]}}),
@@ -653,6 +736,68 @@ fn importing_session(
 fn hover_request() -> Value {
     json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
         "params": {"textDocument": {"uri": URI}, "position": {"line": 0, "character": 1}}})
+}
+
+/// LSP lists an editor's hover formats in its order of preference: the first one the server
+/// supports is the one it answers with, and Markdown when the editor lists none of them.
+#[test]
+fn hover_uses_the_first_supported_format() {
+    let plain = json!({"kind": "plaintext", "value": "use : Word"});
+    let markdown = json!({"kind": "markdown", "value": "```antt\nuse : Word\n```"});
+    for (hover, expected) in [
+        (json!({"contentFormat": ["plaintext"]}), &plain),
+        (json!({"contentFormat": ["plaintext", "markdown"]}), &plain),
+        (
+            json!({"contentFormat": ["markdown", "plaintext"]}),
+            &markdown,
+        ),
+        (json!({"contentFormat": ["markdown"]}), &markdown),
+        (json!({"contentFormat": []}), &markdown),
+        (json!({}), &markdown),
+    ] {
+        let (out, clean) = session(&[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"capabilities": {"textDocument": {"hover": hover}}}}),
+            json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+            json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+                "textDocument": {"uri": URI, "languageId": "antt", "version": 1, "text": "use"}}}),
+            hover_request(),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}),
+            json!({"jsonrpc": "2.0", "method": "exit"}),
+        ]);
+        assert!(clean);
+        let reply = out.iter().find(|msg| msg["id"] == 2).expect("hover");
+        assert_eq!(&reply["result"]["contents"], expected, "{hover}");
+    }
+}
+
+/// A plain-text hover has no code fences, and every part of a Markdown hover is still told.
+#[test]
+fn plain_text_hover_has_no_code_fences() {
+    let hover = |format: Value| -> Value {
+        let (out, clean) = session(&[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"capabilities": {"textDocument": {"hover": format}}}}),
+            json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+                "textDocument": {"uri": URI, "languageId": "antt", "version": 1, "text": "quoted"}}}),
+            hover_request(),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}),
+            json!({"jsonrpc": "2.0", "method": "exit"}),
+        ]);
+        assert!(clean);
+        let reply = out.iter().find(|msg| msg["id"] == 2).expect("hover");
+        reply["result"]["contents"].clone()
+    };
+    let plain = "quoted : Word\n\nat this use:\nquoted : Word\n\ncontext:\nx : Word\n\nthe doc";
+    let fenced = "```antt\nquoted : Word\n```\n\nat this use:\n```antt\nquoted : Word\n```\n\ncontext:\n```antt\nx : Word\n```\n\nthe doc";
+    assert_eq!(
+        hover(json!({"contentFormat": ["plaintext"]})),
+        json!({"kind": "plaintext", "value": plain})
+    );
+    assert_eq!(
+        hover(json!({"contentFormat": ["markdown"]})),
+        json!({"kind": "markdown", "value": fenced})
+    );
 }
 
 fn save_notification() -> Value {
@@ -1662,10 +1807,81 @@ fn what_a_glob_brings_has_a_key_of_its_own() {
     assert_eq!(lines(10), Vec::<String>::new());
 }
 
+/// A project file's `"../../lib"` leaves its `..` in the paths of that library's files. An editor knows a
+/// document by the text of its URI, so the URI of a definition there has to be the one without them.
+#[test]
+fn a_definitions_uri_has_no_dot_segments() {
+    use crate::server::without_dot_segments;
+    assert_eq!(
+        without_dot_segments("/p/docs/primer/../../lib/src/A.antt"),
+        "/p/lib/src/A.antt"
+    );
+    assert_eq!(without_dot_segments("/a/./b//c/../d.antt"), "/a/b/d.antt");
+    assert_eq!(without_dot_segments("/../a.antt"), "/a.antt");
+    assert_eq!(without_dot_segments("/a/b.antt"), "/a/b.antt");
+    // (no absolute path: left as it is)
+    assert_eq!(without_dot_segments("a/../b.antt"), "a/../b.antt");
+    assert_eq!(without_dot_segments(ODD), ODD);
+
+    let (out, _) = session(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": URI, "languageId": "antt", "version": 1, "text": "dotted\n"}}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/definition",
+               "params": {"textDocument": {"uri": URI}, "position": {"line": 0, "character": 1}}}),
+    ]);
+    let answer = out.iter().find(|m| m["id"] == 2).unwrap();
+    assert_eq!(answer["result"][0]["uri"], "file:///no/such/folder/Far.rt");
+}
+
+#[test]
+fn positions_exclude_the_line_ending() {
+    let line = "λ𝕀"; // three UTF-16 units
+    for ending in ["\n", "\r\n", "\r"] {
+        let text = format!("{line}{ending}");
+        let idx = LineIndex::new(&text);
+        // A UTF-16 column inside the pair rounds to the next character boundary.
+        assert_eq!(idx.offset(0, 1), "λ".len());
+        assert_eq!(idx.offset(0, 2), line.len());
+        assert_eq!(idx.offset(0, 3), line.len());
+        for byte in "λ".len()..line.len() {
+            assert_eq!(idx.position(byte), (0, 1));
+        }
+        assert_eq!(
+            idx.range_json("λ".len(), line.len()),
+            json!({"start":{"line":0,"character":1},"end":{"line":0,"character":3}})
+        );
+        assert_eq!(idx.offset(0, 99), line.len(), "{ending:?}");
+        for byte in line.len()..text.len() {
+            assert_eq!(idx.position(byte), (0, 3), "{ending:?}");
+        }
+        assert_eq!(idx.position(text.len()), (1, 0), "{ending:?}");
+        assert_eq!(idx.offset(1, 0), text.len(), "{ending:?}");
+    }
+}
+
+#[test]
+fn a_diagnostic_on_the_cr_of_crlf_covers_the_line_break() {
+    let idx = LineIndex::new("x\r\ny");
+    assert_eq!(
+        idx.range_json(1, 2),
+        json!({"start": {"line": 0, "character": 1}, "end": {"line": 1, "character": 0}})
+    );
+    // An empty range between CR and LF stays empty.
+    assert_eq!(idx.range_json(2, 2), idx.range_json(1, 1));
+}
+
 #[test]
 fn uris_and_paths() {
     use crate::server::{path_to_uri, uri_to_path};
     assert_eq!(uri_to_path("file:///a/b%20c.antt"), "/a/b c.antt");
+    assert_eq!(uri_to_path("file:/a/b%20c.antt"), "/a/b c.antt");
+    assert_eq!(uri_to_path("file://localhost/a/b%20c.antt"), "/a/b c.antt");
+    assert_eq!(uri_to_path("file://LOCALHOST/a/b.antt"), "/a/b.antt");
+    assert_eq!(uri_to_path("FILE:///a.antt"), "/a.antt");
+    assert_eq!(uri_to_path("FiLe://LocalHost/A%20B.antt"), "/A B.antt");
+    assert_eq!(uri_to_path("FILE://remote/a.antt"), "FILE://remote/a.antt");
+    assert_eq!(uri_to_path("file://remote/a.antt"), "file://remote/a.antt");
     assert_eq!(uri_to_path("untitled:Untitled-1"), "untitled:Untitled-1");
     assert_eq!(path_to_uri("/a/b c.antt"), "file:///a/b%20c.antt");
     assert_eq!(uri_to_path(&path_to_uri("/tmp/λ.antt")), "/tmp/λ.antt");
