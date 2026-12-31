@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Contracts and goals take the target as an instance. What is checked for just the build's target gives that one.
 
@@ -105,7 +107,7 @@ fn needs_it(term: &mut Term, own: &ItemPath, taking: &BTreeSet<Name>) -> bool {
 pub fn explain(errors: Vec<Error>, source: &Crate<'_>) -> Vec<Error> {
     let (mut explained, mut told) = (Vec::new(), Vec::new());
     for error in errors {
-        if let Error::Antt(antt::Error::Rejected { location, message }) = &error
+        if let Error::Antt(antt::Error::Rejected { location, message, .. }) = &error
             && message.contains("ThisTarget`, is left out, and no instance in scope fits")
         {
             if location.file() < source.file_count() {

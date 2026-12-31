@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Why a check failed.
 
@@ -9,7 +11,7 @@ use crate::Location;
 #[derive(Debug, Drop)]
 pub enum Error {
     /// antt rejected part of a file, a snippet or a definition.
-    Rejected { location: Location, message: String },
+    Rejected { location: Location, message: String, declaration: String },
     /// A definition cites an item that doesn't exist.
     Undefined { location: Location, message: String },
     /// Anything with no location, like interfaces that disagree.

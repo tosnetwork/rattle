@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Adds the likely cure to antt's errors about some common slips in `proofs/`.
 
@@ -17,7 +19,7 @@ const MEASURES_VIEW: &str =
 #[never_panics]
 pub fn add(errors: &mut [Error], source: &Crate<'_>) {
     for error in errors {
-        if let Error::Antt(antt::Error::Rejected { location, message }) = error
+        if let Error::Antt(antt::Error::Rejected { location, message, .. }) = error
             && let Some(note) = note_for(message.as_str(), location.file() < source.file_count())
         {
             message.push_str(&format!("\n{note}"));

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Has the generator prove each function that it can, from the author's answers.
 
@@ -771,7 +773,7 @@ fn blame_invariants(errors: Vec<Error>, debts: &[Debt], told: &mut Vec<Name>) ->
 #[never_panics]
 pub fn rejection_at<'a>(wanted: Location, error: &'a Error) -> Option<&'a str> {
     match error {
-        Error::Antt(antt::Error::Rejected { location, message }) if *location == wanted => message
+        Error::Antt(antt::Error::Rejected { location, message, .. }) if *location == wanted => message
             .lines()
             .next(),
         Error::Antt(antt::Error::Undefined { location, message })

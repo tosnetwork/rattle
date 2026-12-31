@@ -141,6 +141,31 @@ fn main() { outer!(); }
     ):
         raise ValueError(error)
 
+    # A rejected whole-function answer keeps both source locations in one report.
+    hand = work / "Lib.antt"
+    hand.write_text(
+        "from RattleGenerated.Prelude use ThisTarget\n"
+        "mod proofs ⦃this_target : ThisTarget⦄ where\n"
+        "use Rattle.app.crate.needs as needs\n"
+        "pub answer {𝓁} : needs.answer-needs {𝓁}\n"
+        "answer = record {}\n",
+        encoding="utf-8",
+    )
+    data = invoke(
+        "theorem", [*logic, "--untracked", "--antt", f"Lib.antt={hand}", wrong]
+    )
+    rejected, context = data["diagnostics"]
+    if (
+        data["error_count"] != 2
+        or rejected["kind"] != "proof"
+        or rejected["location"]["file"] != str(hand)
+        or context["kind"] != "proof"
+        or context["location"] != point
+        or "answers in proofs/ failed to check" not in context["message"]
+        or "goal " not in context["message"]
+    ):
+        raise ValueError(data)
+
 
 if __name__ == "__main__":
     run()

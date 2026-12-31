@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Answers a function's goals one at a time, from `proofs/` or by a tactic.
 
@@ -18,14 +20,16 @@ use proof_terms::{Goal, Proof, SharedGoal};
 use statements::Inferred;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A goal of a function whose goals are answered one at a time.
+/// One answer, either to a single goal or to the whole record of goals.
 #[derive(Drop)]
 struct Tried {
     /// Where antt reports the tactic's call.
     key: Location,
     known_text: String,
     text: String,
-    /// Its name and whether it takes a record, unless `proofs/` or the generator has its answer.
+    /// The source file of a hand answer. Its original diagnostic stays at that location.
+    written: Option<u32>,
+    /// A single goal's name and whether it takes a record, unless the generator has its answer.
     open: Option<(String, bool)>,
     /// antt's reason, once the call has failed.
     refusal: Option<String>,
@@ -46,7 +50,7 @@ struct Attempt {
 #[derive(Drop)]
 pub struct Answers {
     /// What `proofs/` declares, each with its module.
-    written: BTreeMap<String, ItemPath>,
+    written: BTreeMap<String, (ItemPath, u32)>,
     calls: Module,
     attempts: Vec<Attempt>,
     call_count: u32,
@@ -67,7 +71,7 @@ impl Answers {
         for file in proofs {
             let module = module_of(krate, file.path());
             for name in file.public_functions() {
-                written.insert(name, module.clone());
+                written.insert(name, (module.clone(), file.location().file()));
             }
         }
 
@@ -107,7 +111,7 @@ impl Answers {
         needs: &mut Module,
     ) {
         let (id, name) = (function.id(), function.name());
-        let is_whole = self.written.contains_key(&String::from(name));
+        let whole = self.written.get(&String::from(name)).map(|(_, file)| *file);
         let answers_any = self.answers_any(name, &proof.each_goal);
 
         if !proof.each_goal.is_empty() && keeps_goals_unasked(plan, id) {
@@ -141,13 +145,32 @@ impl Answers {
                 claim,
                 Some(location),
             );
-            if is_whole || !is_proved {
+            if !is_proved {
+                continue;
+            }
+            if let Some(file) = whole {
+                // A single declaration answers the whole record. Its errors
+                // need not name a particular field, so show the record once.
+                if goals.is_empty() {
+                    goals.push(Tried {
+                        key,
+                        written: Some(file),
+                        known_text: String::new(),
+                        text: proof.goals.clone(),
+                        open: None,
+                        refusal: None,
+                        lacks_tactic: false,
+                    });
+                }
                 continue;
             }
 
             let (mut module, mut open) = (Library::Proofs.path(plan.krate()), None);
-            if let Some(written) = self.written.get(&answer) {
-                module = written.clone();
+            let mut file = None;
+            if let Some((path, source)) = self.written.get(&answer) {
+                module = path.clone();
+                file = Some(*source);
+                open = Some((goal.clone(), has_record));
             } else {
                 if answers_any {
                     proof.goals.push_str(&format!("-- `{answer}` is missing\n"));
@@ -183,6 +206,7 @@ impl Answers {
             // Copies, so that the pool's threads can give back the memory where they made these.
             goals.push(Tried {
                 key,
+                written: file,
                 known_text: known_text.clone(),
                 text: text.clone(),
                 open,
@@ -194,7 +218,7 @@ impl Answers {
         self.attempts.push(Attempt {
             name: Name::new(name),
             location,
-            given_text: proof.given_text.clone(),
+            given_text: if whole.is_some() { String::new() } else { proof.given_text.clone() },
             goals,
             skeleton: Some(Skeleton::of(function, proof)),
         });
@@ -204,7 +228,7 @@ impl Answers {
     /// the first function that borrows it.
     #[never_panics]
     fn answer_once(&mut self, krate: &str, borrower: Location, shared: SharedGoal) -> Term {
-        if let Some(module) = self.written.get(&shared.answer) {
+        if let Some((module, _)) = self.written.get(&shared.answer) {
             return Term::global(module, &shared.answer);
         }
         let cited = Library::Answers.cite(krate, &shared.answer);
@@ -230,6 +254,7 @@ impl Answers {
                 each.push(Library::Answers.cite(krate, &name));
                 goals.push(Tried {
                     key,
+                    written: None,
                     known_text: String::new(),
                     text: format!("  {text}\n"),
                     open: None,
@@ -276,7 +301,11 @@ impl Answers {
         for attempt in &self.attempts {
             let left = attempt.goals_left();
             if !left.is_empty() {
-                explained.push(Error::TacticFailed(attempt.location, attempt.name.clone(), left));
+                if attempt.goals.iter().any(|it| it.written.is_some() && it.refusal.is_some()) {
+                    explained.push(Error::AnswerFailed(attempt.location, attempt.name.clone(), left));
+                } else {
+                    explained.push(Error::TacticFailed(attempt.location, attempt.name.clone(), left));
+                }
             }
         }
         for attempt in &self.shared_attempts {
@@ -310,7 +339,7 @@ impl Answers {
     /// For a lemma that has a function's name, and not its answer's type.
     #[never_panics]
     fn advise_on_namesake(&self, error: &Error) -> Option<Error> {
-        let Error::Antt(antt::Error::Rejected { location, message }) = error else {
+        let Error::Antt(antt::Error::Rejected { location, message, .. }) = error else {
             return None;
         };
         for attempt in &self.attempts {
@@ -334,7 +363,9 @@ impl Answers {
     pub fn add_skeletons(&self, errors: &mut [Error], plan: &Plan<'_>, hiding: &Hiding) {
         for error in errors {
             match error {
-                Error::Unanswered(_, name, text) | Error::TacticFailed(_, name, text) => {
+                Error::Unanswered(_, name, text)
+                | Error::AnswerFailed(_, name, text)
+                | Error::TacticFailed(_, name, text) => {
                     for attempt in &self.attempts {
                         if attempt.name == *name {
                             text.push_str(&attempt.skeletons(plan, hiding, &self.marks));
@@ -371,7 +402,26 @@ impl Answers {
     #[never_panics]
     fn note_refusal(&mut self, error: &Error) -> bool {
         match error {
-            Error::Antt(antt::Error::Rejected { location, message }) => {
+            Error::Antt(antt::Error::Rejected { location, message, declaration }) => {
+                if !declaration.is_empty() {
+                    // A declaration in another module may have the very same name.
+                    for attempt in &mut self.attempts {
+                        let name = attempt.name.as_str();
+                        for goal in &mut attempt.goals {
+                            if goal.written != Some(location.file()) {
+                                continue;
+                            }
+                            let matches = match &goal.open {
+                                Some((part, _)) => *declaration == format!("{name}-{part}"),
+                                None => declaration.as_str() == name,
+                            };
+                            if matches {
+                                goal.refusal = Some(message.clone());
+                                return false;
+                            }
+                        }
+                    }
+                }
                 note_among(&mut self.attempts, *location, message)
                     || note_among(&mut self.shared_attempts, *location, message)
             }
@@ -417,7 +467,7 @@ impl Attempt {
                 text.push_str(&goal.text);
 
                 // Any other reason is only that of the first call.
-                if reason.contains("does not follow") {
+                if goal.written.is_none() && reason.contains("does not follow") {
                     for line in reason.lines() {
                         text.push_str(&format!("  -- {}\n", line.trim()));
                     }
@@ -468,7 +518,9 @@ impl Attempt {
         let (mut all, mut refused) = (Vec::new(), Vec::new());
         for goal in &self.goals {
             if let Some(open) = &goal.open {
-                all.push(open);
+                if goal.written.is_none() {
+                    all.push(open);
+                }
                 if goal.refusal.is_some() {
                     refused.push(open);
                 }

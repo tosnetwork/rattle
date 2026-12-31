@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A scalar constant is an item of its crate's `types`, so that a clause or a spec can name it.
 //!
@@ -458,7 +460,7 @@ fn signed(int: IntTy, bits: u128) -> Option<Term> {
 pub fn explain(errors: Vec<Error>, headers: &Headers) -> Vec<Error> {
     let (mut explained, mut told) = (Vec::new(), Vec::new());
     for error in errors {
-        if let Error::Antt(antt::Error::Rejected { location, message }) = &error
+        if let Error::Antt(antt::Error::Rejected { location, message, .. }) = &error
             && let Some(advice) = advice_for(message, headers)
         {
             // A clause is read once for its statement, and once for its description.

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The goals that aren't about a function: each impl's law, and each type's `agrees` and `facts`.
 
@@ -160,7 +162,7 @@ pub(super) fn remove_errors(errors: &mut Vec<Error>, at: Location, word: &str) -
 #[never_panics]
 fn is_about(error: &Error, at: Location, word: &str) -> bool {
     match error {
-        Error::Antt(antt::Error::Rejected { location, message }) => {
+        Error::Antt(antt::Error::Rejected { location, message, .. }) => {
             *location == at && message.contains(word)
         }
         _ => false,

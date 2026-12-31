@@ -172,6 +172,8 @@ max = record { returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind_
 - **The proof**: `elim` is like `match`, with one arm for each branch of the `if`. Each arm calls `grind_qf`, a tactic that searches for a proof using equalities and arithmetic.
 - **Boilerplate**: Proof files like this one start with the same first two lines, and each proof passes along `{𝓁}`. The name after `mod` is `proofs` in `Lib.antt`, and usually the file's own name elsewhere. The `a` in `Rattle.a.crate.needs` is the crate's name.
 
+If a code change breaks a handwritten proof, look for the error in `proofs/` and a second diagnostic at the function. When the compiler can identify the rejected answer, it shows the current goal and the facts available to prove it. An answer for the whole function gets the full record of goals. The build still fails until you fix the proof or the code.
+
 You can write `?` for any part of a proof that you haven't finished, and the build will print what it needs there. You can also set [a default tactic](../compiler/proving/derivation/README.md#answers) in `proofs/Lib.antt`, which tries every goal that you haven't proven yourself.
 
 ```antt
