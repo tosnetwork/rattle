@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: where a range, return or break ends.
 // Modified by TOS Network in 2026.
 
 use base::{ItemId, Name, Span};
@@ -324,4 +325,19 @@ fn let_ranges_inside_statement_fragments() {
     let direct = "{ ($p:pat_param) => { struct Pattern; }; ($($t:tt)*) => { struct Other; } }";
     assert_eq!(expand(direct, "..=1"), Ok("struct Other ;".to_string()));
     assert_eq!(expand(direct, "0..=1"), Ok("struct Pattern ;".to_string()));
+}
+
+#[test]
+fn a_range_or_a_break_ends_before_what_can_not_belong_to_it() {
+    let rules = "{ ($e:expr) => { struct Expr; }; ($($rest:tt)*) => { struct Other; } }";
+    for arguments in ["a .. b = 1", "a .. b += 1", "a .. b <<= 1", ".. == a", ".. _", "return _", "break fn"] {
+        assert_eq!(expand(rules, arguments), Ok("struct Other ;".to_string()), "{arguments}");
+    }
+    for arguments in ["a .. b == c", "break as u8", "x = a .. == b"] {
+        assert_eq!(expand(rules, arguments), Ok("struct Expr ;".to_string()), "{arguments}");
+    }
+    // Rust may read these as expressions, so no other rule can be right.
+    for arguments in ["return gen", "break gen", "0 .. gen", "..= gen"] {
+        assert!(expand(rules, arguments).is_err(), "{arguments}");
+    }
 }
