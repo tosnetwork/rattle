@@ -1,0 +1,16 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+-- A handle denotes the owned value at one point in time. Only the proof
+-- observes its segments. The result of push is the next owned value.
+mod _ (Handle Name : Type 0) (new_path : Handle) (push_name : Handle → Name → Handle)
+    (segments : Handle → List Name) (empty : segments new_path ≡ [])
+    (append : (h : Handle) (s : Name) → segments (push_name h s) ≡ segments h ++ [ s ]) where
+  one : (s : Name) → segments (push_name new_path s) ≡ [ s ]
+  one s = append new_path s ∙ ap (λ xs. xs ++ [ s ]) empty
+
+  two : (s t : Name) → segments (push_name (push_name new_path s) t) ≡ [ s, t ]
+  two s t = append (push_name new_path s) t ∙ ap (λ xs. xs ++ [ t ]) (one s)
