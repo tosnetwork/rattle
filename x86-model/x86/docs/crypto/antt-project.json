@@ -1,0 +1,6 @@
+{
+  "name": "InstructionSamples",
+  "src": "src",
+  "mounts": {"X86": "../../antt"},
+  "native-extensions": ["nat"]
+}
