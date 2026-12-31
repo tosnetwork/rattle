@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 mod Allows {𝓁} where
@@ -527,6 +529,7 @@ allowances = [
   ("net::tcp::impl-TcpListener::accept", calls_named [ "accept4", "close" ]),
   ("net::tcp::impl-TcpListener::bind", calls_named [ "bind", "close", "listen", "setsockopt_reuseaddr", "socket" ]),
   ("net::tcp::impl-TcpListener::bind_to", calls_named [ "bind", "close", "listen", "setsockopt_reuseaddr", "socket" ]),
+  ("net::tcp::impl-TcpListener::bind_with_backlog", calls_named [ "bind", "close", "listen", "setsockopt_reuseaddr", "socket" ]),
   ("net::tcp::impl-TcpListener::local_addr", calls_named [ "getsockname" ]),
   ("net::tcp::impl-TcpListener::set_nonblocking", calls_named [ "ioctl_fionbio" ]),
   ("net::tcp::impl-TcpListener::set_ttl", calls_named [ "setsockopt_ip_ttl" ]),

@@ -1,0 +1,24 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Adapted from @hvckfy at 262290d69 by TOS Network in 2026.
+
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{TcpListener, TcpStream};
+
+fn main() -> io::Result<()> {
+    drop(TcpListener::bind("127.0.0.1:0")?);
+    drop(TcpListener::bind_with_backlog("127.0.0.1:0", 0)?);
+    drop(TcpListener::bind_with_backlog("127.0.0.1:0", 0x7fff_ffff)?);
+    let listener = TcpListener::bind_with_backlog("127.0.0.1:0", 4096)?;
+    let _client = TcpStream::connect(listener.local_addr()?)?;
+    let _accepted = listener.accept()?;
+
+    match TcpListener::bind_with_backlog("127.0.0.1:0", 0x8000_0000) {
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        Err(error) => Err(error),
+        Ok(_) => Err(io::Error::from(io::ErrorKind::InvalidData)),
+    }
+}

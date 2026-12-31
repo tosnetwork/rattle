@@ -1,0 +1,11 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_test(
+    name = "udp_batch",
+    size = "small",
+    srcs = ["udp_batch.c"],
+    tags = ["manual", "needs_loopback"],
+)
