@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `antt fmt` breaks a long line at its loosest operator, and reads the fixities off the modules that the file's `use` lines name.
 
@@ -796,4 +798,69 @@ fn a_file_is_replaced_in_one_step() {
     assert!(link.is_symlink() && mode & 0o777 == 0o640);
     assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 2);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file with another name is written in place, so that each name reads the new text; and a file whose name is as long as a name may be is formatted too.
+#[test]
+#[cfg(unix)]
+fn a_linked_file_keeps_its_names_and_a_long_name_is_formatted() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let long = format!("{}.antt", "L".repeat(250));
+    let dir = project(
+        "linked",
+        &[("A.antt", "x  =  y\n"), (long.as_str(), "x  =  y\n")],
+    );
+    let (file, twin) = (dir.join("A.antt"), dir.join("B.antt"));
+    std::fs::hard_link(&file, &twin).expect("a link");
+    let metadata = |path: &std::path::Path| {
+        let m = path.metadata().expect("metadata");
+        (m.uid(), m.gid(), m.mode())
+    };
+    for f in [&file, &dir.join(&long)] {
+        std::fs::set_permissions(f, PermissionsExt::from_mode(0o640)).expect("mode");
+        let before = metadata(f);
+        let ran = (Command::new(common::antt_program()).arg("fmt").arg(f)).status();
+        assert!(ran.expect("antt runs").success(), "{f:?}");
+        assert_eq!(metadata(f), before);
+    }
+    assert_eq!(
+        file.metadata().unwrap().ino(),
+        twin.metadata().unwrap().ino()
+    );
+    for f in [&file, &twin, &dir.join(&long)] {
+        assert_eq!(
+            std::fs::read_to_string(f).expect("readable"),
+            "x = y\n",
+            "{f:?}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_denied_write_leaves_both_names_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let original = "x  =  y\n";
+    let dir = project("denied", &[("A.antt", original)]);
+    let file = dir.join("A.antt");
+    let twin = dir.join("B.antt");
+    std::fs::hard_link(&file, &twin).unwrap();
+    std::fs::set_permissions(&file, PermissionsExt::from_mode(0o440)).unwrap();
+    // A privileged process can write through this mode.
+    if std::fs::OpenOptions::new().write(true).open(&file).is_err() {
+        let ran = Command::new(common::antt_program())
+            .arg("fmt")
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert_eq!(ran.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&ran.stderr).contains("cannot write"));
+        for path in [&file, &twin] {
+            assert_eq!(std::fs::read(path).unwrap(), original.as_bytes());
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

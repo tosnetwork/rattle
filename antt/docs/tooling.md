@@ -1,5 +1,10 @@
 # Editor tooling and formatter
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 *What is built, then the design, two requirements on it, and a formatter with the two decisions it needs (ragged, not column-aligned; the OCaml separator convention).*
 
 ## What exists
@@ -531,6 +536,8 @@ record {
 ```
 
 Built as `antt fmt` (`crates/antt-elab/src/fmt.rs`); the canonical form in full, with its width of 100 columns, and the tested guarantees (parse-stability, idempotence, one layout), are `elaborator/s7-report-and-formatter.md` §7.5. It writes through a link, by the fixities of the project in which it is run: in a tree that you did not write it can so change what a file outside says, so use `--check` there.
+
+On Unix, the formatter preserves the owner, group and permissions when replacing a file by rename. If the file has several hard links, it writes in place so that every name sees the change. Readers may see a partial edit during that write. If the write fails, the formatter tries to restore the original text and reports any failure to restore it.
 
 ## `antt check --no-advice`
 
