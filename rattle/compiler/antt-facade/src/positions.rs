@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What a term has at each position of a λ or an application, from antt's parser alone.
 
@@ -18,6 +20,7 @@ use antt_elab::token::lex;
 use antt_terms::StackBudget;
 
 use crate::outline::Names;
+use crate::parsed::may_be_operator;
 use crate::product::as_file;
 use crate::product::may_spell;
 use crate::stacks::on_large_stack;
@@ -107,11 +110,12 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
     let span = |token: TokIx| Some(tokens.toks.get(token.0 as usize)?.span);
 
     // Anything but a name keeps its column, so that its lines still line up.
-    let text_of = |item: &Item| {
-        if let Item::Name(name) | Item::Underscore(name) = item {
+    let text_of = |atom: &[Item]| {
+        if let [Item::Name(name) | Item::Underscore(name)] = atom {
             return Some(tokens.text(file, *name).to_string());
         }
-        let (first, last) = tree.item_toks(item);
+        let first = tree.item_toks(atom.first()?).0;
+        let last = tree.item_toks(atom.last()?).1;
         let (before, text) = file
             .get(..span(last)?.end as usize)?
             .split_at_checked(span(first)?.start as usize)?;
@@ -135,19 +139,29 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
         })
     };
 
+    // The term is read as a definition body; its synthetic definition name is not a use in the term.
+    let own = match tree.file.first().map(|it| tree.decl(*it)) {
+        Some(Decl::Def { lhs, .. }) => Some(tree.expr_toks(*lhs).0.0),
+        _ => None,
+    };
+
     let (mut found, mut heads) = (Vec::new(), BTreeSet::new());
     for expr in tree.exprs() {
         let Expr::Seq(items) = expr else { continue };
+        if own.is_some() && items.first().map(|it| tree.item_toks(it).0.0) == own {
+            continue;
+        }
         let Some(end) = items.last().map(|it| tree.item_toks(it).1) else {
             continue;
         };
 
-        // `f {l}` gives a level, and no argument.
+        // Keep postfix projections with their atom, as in Parsed. `f {l}` gives a
+        // level, and no argument.
         let mut rest = items
-            .iter()
-            .filter(|item| !matches!(item, Item::Levels { .. }));
-        while let Some(item) = rest.next() {
-            if let Item::Name(name) | Item::QName(name) = item
+            .chunk_by(|_, next| matches!(next, Item::Proj(_)))
+            .filter(|atom| !matches!(atom, [Item::Levels { .. }]));
+        while let Some(atom) = rest.next() {
+            if let [Item::Name(name) | Item::QName(name)] = atom
                 && is_head(tokens.text(file, *name))
             {
                 heads.insert(name.0);
@@ -157,6 +171,10 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
                 }
                 found.push(
                     rest.clone()
+                        .take_while(|atom| {
+                            !matches!(atom[0], Item::Times(_))
+                                && !may_be_operator(file, &tokens, &atom[0])
+                        })
                         .nth(index)
                         .and_then(text_of)
                         .unwrap_or_default(),
@@ -166,7 +184,7 @@ fn read_arguments(file: &str, head: &str, index: usize, stack: StackBudget) -> O
     }
 
     let all = 0..tokens.toks.len() as u32;
-    let elsewhere = all.filter(|it| part.is_some() && !heads.contains(it));
+    let elsewhere = all.filter(|it| part.is_some() && !heads.contains(it) && Some(*it) != own);
     for name in elsewhere.map(|it| tokens.text(file, TokIx(it))) {
         if is_head(name) {
             found.extend([name, "", ""].map(String::from));

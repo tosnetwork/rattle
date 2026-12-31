@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 use antt_facade::Parsed;
 
@@ -14,6 +16,14 @@ fn spelling_leaves_no_trace() {
         (
             "elim (f a) [ None ↦ ⊤ ]",
             "(elim (f (a)) [\n None ↦ (⊤)\n])",
+        ),
+        (
+            "elim t [ some x ↦ x | none ↦ 0 ]",
+            "elim t [ (some (x)) ↦ x | none ↦ 0 ]",
+        ),
+        (
+            "elim t [ some _ ↦ λ z. z | none ↦ λ z. z ]",
+            "elim t [ (some _) ↦ λ z. z | none ↦ λ z. z ]",
         ),
     ] {
         assert_ne!(Parsed::new(one).kind(0), 0, "{one}");
@@ -60,4 +70,29 @@ fn threads_parse_side_by_side() {
             });
         }
     });
+}
+
+#[test]
+fn argument_positions_agree_with_the_parsed_application() {
+    for (text, head, first, second) in [
+        ("f (p).0 y", "f", "p.0", "y"),
+        ("it a b", "it", "a", "b"),
+        ("m.it a b", "m.it", "a", "b"),
+    ] {
+        let parsed = Parsed::new(text);
+        assert_eq!(parsed.name(0), head, "{text}");
+        assert_eq!(parsed.child_count(0), 2, "{text}");
+        for (index, expected) in [first, second].into_iter().enumerate() {
+            let child = parsed.first(0) as usize + index;
+            let at = antt_facade::arguments(text, head, index);
+            assert_eq!(at.count(), 1, "{text}");
+            assert_eq!(parsed.name(child), expected, "{text}");
+            assert_eq!(Parsed::new(at.get(0).trim()).name(0), expected, "{text}");
+        }
+    }
+    for text in ["f x + y", "f x and y", "f x or y", "f x at y"] {
+        assert_eq!(Parsed::new(text).kind(0), 0, "{text}");
+        assert_eq!(antt_facade::arguments(text, "f", 0).get(0), "x", "{text}");
+        assert_eq!(antt_facade::arguments(text, "f", 1).get(0), "", "{text}");
+    }
 }
