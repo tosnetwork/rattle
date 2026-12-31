@@ -268,7 +268,7 @@ from x = from
     (name)))
 
 ====================================
-An instances line, and from a name
+A public instance set and ordinary clauses
 ====================================
 
 pub instances ring = (ring_monoid, ring_group)
@@ -286,8 +286,8 @@ instances = x
     (parentheses
       (name)
       (name)))
-  (instances_declaration
-    (keyword)
+  (clause
+    (name)
     (name)
     (sign)
     (parentheses
@@ -310,6 +310,35 @@ pub instances defaults = base
   (instances_declaration
     (keyword)
     (keyword)
+    (name)
+    (sign)
+    (name)))
+
+====================================
+A function named instances with two clauses
+====================================
+
+instances : N → N
+instances z = z
+instances n = n
+
+---
+
+(source_file
+  (signature
+    (name)
+    (sign)
+    (term
+      (name)
+      (sign)
+      (name)))
+  (clause
+    (name)
+    (name)
+    (sign)
+    (name))
+  (clause
+    (name)
     (name)
     (sign)
     (name)))

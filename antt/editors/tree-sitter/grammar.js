@@ -169,7 +169,7 @@ module.exports = grammar({
 
     instances_declaration: ($) =>
       seq(
-        optional($._marks),
+        keyword($, "pub"),
         alias($._instances, $.keyword),
         field("name", $.name),
         $._rest,

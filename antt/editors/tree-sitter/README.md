@@ -9,6 +9,7 @@ It also reads one term alone, as in a clause of Rattle, a language built on AnTT
 It does not read the kernel's own format (`.core.antt`).
 Text inside imported syntax, such as `⟦ ⟧`, is read as AnTT.
 Its reserved words come from `tools/words/words.json`.
+The grammar recognizes `pub instances s = …` as an instance set. It reads unmarked `instances s = …` as a clause because `instances` can also be a function name.
 It differs from AnTT in a few corners: an indented file reads as one declaration, blocks nest 64 deep at most, and the `{!` of `open r use f.{!}` is colored as a hole.
 
 The generated parser is not kept in the tree.
