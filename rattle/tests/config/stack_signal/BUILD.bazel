@@ -19,6 +19,7 @@ sh_test(
     name = "stack_signal_test",
     size = "small",
     srcs = ["observe.py"],
+    tags = ["runs_program"],
     args = [
         "$(location :stack_dev)",
         "$(location :stack_o3)",
