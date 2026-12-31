@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Panics in the way that its argument names.
 
@@ -28,6 +30,16 @@ fn main() {
             0
         }
         "zero" => bytes.chunks_exact(0).len() as u8,
+        "index_empty" => Vec::<u8>::new()[0],
+        "index_wide" => bytes[usize::MAX],
+        "index_write" => {
+            bytes[2] = 7;
+            0
+        }
+        "index_valid" => {
+            bytes[1] = 7;
+            bytes[1]
+        }
         _ => 0,
     };
     println!("{value}");
