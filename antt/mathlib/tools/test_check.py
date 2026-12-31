@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from multiprocessing import active_children, get_all_start_methods, get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -31,6 +32,36 @@ def worker_names():
 
 class CheckTests(unittest.TestCase):
     @patch.dict(os.environ, JOBS="1")
+    def test_selected_root_keeps_its_prop_copy(self):
+        import check
+
+        with TemporaryDirectory() as tmp, patch.object(check, "OVER", False):
+            work = Path(tmp)
+            (work / "out").mkdir()
+            manifest = work / "out/asked.tsv"
+            manifest.write_text("A\tA\ta\nA\tA@u\ta0\nB\tB\tb\n")
+            run = SimpleNamespace(lean=["A", "B", "A"], name=["a", "b", "a0"])
+            self.assertEqual(
+                check.requested_labels(run, ["A"], work), {0: "A", 2: "A@u"}
+            )
+            with patch.object(check, "fail", side_effect=SystemExit(3)):
+                with self.assertRaises(SystemExit):
+                    check.requested_labels(run, ["C"], work)
+                run.lean[-1] = "B"
+                with self.assertRaises(SystemExit):
+                    check.requested_labels(run, ["A"], work)
+                run.name.pop()
+                with self.assertRaises(SystemExit):
+                    check.requested_labels(run, ["A"], work)
+
+    def test_statement_files_are_distinct(self):
+        import check
+
+        labels = ["axioms", "Axioms", "x/y", "x_y", "x" * 90, "x" * 91]
+        names = check.file_names(labels)
+        self.assertEqual(len({x.lower() for x in names}), len(labels))
+        self.assertTrue(all("/" not in x for x in names))
+
     def test_large_map(self):
         import check
 

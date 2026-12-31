@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Universe levels. Lean's Sort u may be Prop, and the translation must know whether it is. So what is translated is an item: a constant,
 //! with each such parameter either zero or a successor. The generic item has no zeros, and an item with zeros is a copy.
@@ -251,6 +253,21 @@ pub fn resolve(cx: &mut Cx, c: Name, ls: Ls) -> Use {
     let q = item_zeros(cx, c, p).0;
     let text: Vec<String> = ls.iter().enumerate().filter(|x| q >> x.0 & 1 == 0).map(|(k, &l)| if s >> k & 1 == 1 { alevel(cx, l) } else { value(cx, l) }).collect();
     Use { item: item(c, q), zeros: p, uniform: p != q, alevels: text.join(", ") }
+}
+
+/// The copies of c that serve it where some of its sort parameters are zero, for each choice of these; none where the generic item serves.
+pub fn at_prop(c: Name) -> Vec<ItemId> {
+    let s = sort_params(c);
+    if s.count_ones() > 10 { eprintln!("{} has more than 10 levels that may be zero, too many to check each choice", show(c)); std::process::exit(2) }
+    let (mut p, mut items, mut cx) = (s, vec![], Cx::default());
+    while p != 0 {
+        let q = item_zeros(&mut cx, c, p).0;
+        if q != 0 { items.push(item(c, q)) }
+        p = (p - 1) & s;
+    }
+    items.sort_unstable();
+    items.dedup();
+    items
 }
 
 // Uniformity: whether an item with a successor serves a use that has a zero there.

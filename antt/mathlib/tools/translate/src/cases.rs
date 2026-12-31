@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Rules for case splits in proofs. Lean eliminates into Prop through a motive, so the goal and the branches would be under El.
 //! Here a structure is taken apart by its projections, and other splits call the lemmas of Base.Cases, which keep the goal's shape.
@@ -153,7 +155,8 @@ impl Tr {
         if self.cx.is_proof(x) {
             let Const(_, ls) = self.cx.n(self.cx.head(e)) else { unreachable!() };
             let (k, ls) = (ind(t).ctors[0], self.cx.ls(ls));
-            let ls = self.cx.levels(&ls[ls.len() - decl(t).levels.len()..]);
+            // A constant with the name of Lean's `recOn` may have fewer levels than the type.
+            let ls = self.cx.levels(&ls[ls.len().checked_sub(decl(t).levels.len())?..]);
             let u = self.cx.const_type(k, ls);
             let ys = self.cx.open_pis(u, 1, usize::MAX).0;
             if !ys[ind(t).params..].iter().all(|&y| self.cx.is_proof(y)) { return None }
