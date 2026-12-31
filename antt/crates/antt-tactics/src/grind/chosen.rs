@@ -514,7 +514,9 @@ impl Search<'_, '_, '_> {
                 return keys;
             }
         }
-        let fallback = keys.len();
+        // For denials keep lookup keys at the front, outside the late search.
+        let denial = it.role.forward_denied().is_some();
+        let fallback = if denial { keys.len() } else { 0 };
         let (settled, from_below) = match end.first() {
             Some(&first) => self.settled(c, Some(first)),
             None => Default::default(),
@@ -537,7 +539,7 @@ impl Search<'_, '_, '_> {
             keys.extend(fixed.map(|_| key(2, &calls)));
             let settled = settled.clone();
             keys.insert(
-                0,
+                fallback,
                 Key {
                     settled,
                     known_equal: fixed,
@@ -548,7 +550,7 @@ impl Search<'_, '_, '_> {
                 let at_the_greatest = Key {
                     at_the_greatest: true,
                     stage: 2,
-                    ..keys[0].clone()
+                    ..keys[fallback].clone()
                 };
                 keys.push(at_the_greatest);
             }
@@ -570,7 +572,7 @@ impl Search<'_, '_, '_> {
         keys.extend(none.then(|| self.by_applied_variables(c, &all)).flatten());
         // Try actual denials first. A premise may also follow from the arguments themselves,
         // as for distinct constructors. Keep the ordinary triggers for the late search.
-        if it.role.forward_denied().is_some() {
+        if denial {
             for key in &mut keys[fallback..] {
                 key.stage = key.stage.max(3);
             }
