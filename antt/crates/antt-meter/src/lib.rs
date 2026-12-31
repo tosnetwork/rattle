@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 // Modified by TOS Network in 2026.
 
 //! One limit on what the PROCESS holds. antt's own limits count what a task
@@ -63,12 +64,59 @@ impl Hold {
 /// The bytes of memory that this process holds resident, if the system says.
 /// It allocates nothing and takes no lock, so a host's `fork` on another thread cannot catch it holding one.
 pub fn resident() -> Option<u64> {
-    let mut text = [0u8; 4096];
-    let n = (std::fs::File::open("/proc/self/status")
-        .ok()?
-        .read(&mut text))
-    .ok()?;
-    kib_after(&text[..n], b"VmRSS:")?.checked_mul(1024)
+    resident_kib(File::open("/proc/self/status").ok()?)?.checked_mul(1024)
+}
+
+/// Read VmRSS in KiB without allocating. A long Groups line can push the field
+/// past the first read, and a short read may split the key or its value.
+fn resident_kib(mut text: impl Read) -> Option<u64> {
+    let key = b"VmRSS:";
+    let mut piece = [0u8; 4096];
+    let mut at_start = true;
+    let mut matched = 0usize;
+    let mut after_key = false;
+    let mut number = None;
+    loop {
+        let n = text.read(&mut piece).ok()?;
+        if n == 0 {
+            return number;
+        }
+        for &b in &piece[..n] {
+            if after_key {
+                if b == b'\n' {
+                    return number;
+                }
+                if b.is_ascii_whitespace() {
+                    if number.is_some() {
+                        return number;
+                    }
+                    continue;
+                }
+                if b.is_ascii_digit() {
+                    let digit = u64::from(b - b'0');
+                    number = Some(number.unwrap_or(0u64).checked_mul(10)?.checked_add(digit)?);
+                    continue;
+                }
+                return number;
+            }
+            if at_start {
+                if b == key[matched] {
+                    matched += 1;
+                    if matched == key.len() {
+                        after_key = true;
+                    }
+                } else {
+                    at_start = b == b'\n';
+                    matched = 0;
+                }
+                continue;
+            }
+            if b == b'\n' {
+                at_start = true;
+                matched = 0;
+            }
+        }
+    }
 }
 
 /// How many bytes this process may still take: up to `limit`, and so that a tenth of all that it can have stays free. Under a limit on its address space (`ulimit -v`), a quarter of what
@@ -324,6 +372,35 @@ mod tests {
             kib_after(b"VmRSS: 99999999999999999999999 kB", b"VmRSS:"),
             None
         );
+    }
+
+    #[test]
+    fn a_number_is_found_after_a_long_line_and_across_the_read_buffer() {
+        let groups = "1000000001 ".repeat(500);
+        let text = format!("Name:\tantt\nGroups:\t{groups}\nVmRSS:\t   1234 kB\n");
+        assert_eq!(resident_kib(text.as_bytes()), Some(1234));
+        // the key itself split over two reads
+        let mut split = vec![b'x'; 4093];
+        split.extend_from_slice(b"\nVmRSS: 77 kB\n");
+        assert_eq!(resident_kib(split.as_slice()), Some(77));
+        // a line that is only the start of the key, and a last line with no line end
+        assert_eq!(resident_kib(&b"Vm\nVmRSS: 5"[..]), Some(5));
+        assert_eq!(resident_kib(&b"Groups:\t1 2 3\n"[..]), None);
+        assert_eq!(resident_kib(&b"VmRSS: kB"[..]), None);
+        assert_eq!(
+            resident_kib(&b"VmRSS: 99999999999999999999999 kB"[..]),
+            None
+        );
+    }
+
+    #[test]
+    fn short_reads_keep_the_first_matching_line_and_all_its_digits() {
+        let input = b"NotVmRSS: 4 kB\nVmRSS: 12345 kB\nVmRSS: 9 kB\n";
+        for split in 1..input.len() {
+            let (first, second) = input.split_at(split);
+            assert_eq!(resident_kib(first.chain(second)), Some(12345), "{split}");
+        }
+        assert_eq!(resident_kib(&b"VmRSS: \nVmRSS: 7 kB"[..]), None);
     }
 
     #[test]
