@@ -11,7 +11,7 @@
 
 WORK/out/draft holds the drafts. ANTT is antt's folder, for its libraries; the programs antt and antt-core come from PATH.
 With --over, the drafts import the library in ../src, which mounts ../coded, and the modules that they need are checked first. --library checks the whole library and ../examples, and reads no drafts.
-With names, only what they need is checked, and each must be proved. With none, all is checked; with --all, all must pass.
+With names, only what they need is checked, and each must be proved, also where a level u of a Sort u in it is 0. With none, all is checked; with --all, all must pass.
 If Final.grh is among them, grh/src is checked too, and its theorem grh is shown. With --over, its Facts and Riemann are those of grh/over, and of the names only Final.grh is shown.
 A declaration that was not translated, or that antt refuses, is left out with all that uses it (WORK/left-out.tsv).
 Nothing stands in for it: no hole, and no axiom but the three in AXIOMS.
@@ -155,7 +155,7 @@ def named(path):
     """The paths into the library that the file mentions, and its private child modules."""
     text = path.read_text("utf-8")
     paths = re.findall(rf"(?<![\w.'-]){BASE}\.([^\s(){{}}⦃⦄,;]+)", text)
-    return set(paths), re.findall(r"^mod (\S+)$", text, re.M)
+    return set(paths), re.findall(r"^mod (\S+)$", text, re.MULTILINE)
 
 
 class Module:
@@ -302,7 +302,7 @@ class Run:
         # The library must check under antt's default step limit, as it does for its users.
         call = ["antt", command, *LIMITS, *([] if OVER else STEPS), *flags, "src"]
         return subprocess.run(
-            call, cwd=folder, env=self.env, capture_output=True, text=True
+            call, cwd=folder, env=self.env, capture_output=True, text=True, check=False
         )
 
     def bridge(self):
@@ -470,9 +470,9 @@ class Run:
                     self.name.append(name)
                     self.lean.append(lean)
 
-    def tally(self, roots, whole):
+    def tally(self, labels, whole):
         """Lists what is left out, and fails if that has something that was asked for. Gives the count in words."""
-        if not roots:
+        if not labels:
             self.count_failures()
         out = sorted(i for i in self.out if i in self.wanted)
         with open(self.work / "left-out.tsv", "w", encoding="utf-8") as f:
@@ -485,7 +485,11 @@ class Run:
             f"{kept} are kept; {first} weren't translated or were refused, "
             f"and {len(out) - first} more use those ({self.work}/left-out.tsv)"
         )
-        lost = [self.lean[i] for i in (out if whole else roots) if i in self.out]
+        lost = [
+            labels.get(i, self.lean[i])
+            for i in (out if whole else labels)
+            if i in self.out
+        ]
         if lost or len(out) == len(self.wanted):
             why = self.out.values()
             limit = any("ResourceLimit" in w or "no report" in w for w in why)
@@ -504,13 +508,70 @@ class Run:
         yield group
 
 
+def requested_labels(run, names, work):
+    """Select every translated copy of each requested Lean root, including Prop."""
+    requested = set(names)
+    if len(requested) != len(names):
+        fail(3, "duplicate root")
+    if not requested:
+        return {}
+    if OVER:
+        # The library overlay does not use the standalone translator's manifest.
+        labels = {i: x for i, x in enumerate(run.lean) if x in requested}
+        if sorted(labels.values()) != sorted(names):
+            fail(3, "the drafts don't have each name once: " + ", ".join(names))
+        return labels
+
+    # A caller can check a subset of the original request, but cannot omit a
+    # specialization of a selected theorem by requesting only its generic name.
+    rows = (work / "out/asked.tsv").read_text("utf-8").splitlines()
+    asked = {}
+    for row in rows:
+        lean, label, target = row.split("\t")
+        if target in asked:
+            fail(3, "duplicate translation in asked.tsv: " + target)
+        asked[target] = lean, label
+    selected = {n: pair for n, pair in asked.items() if pair[0] in requested}
+    if {x for x, label in selected.values() if label == x} != requested:
+        fail(3, "the translator was not asked for every root")
+    labels = {}
+    for i, target in enumerate(run.name):
+        if run.lean[i] in requested and target not in selected:
+            fail(3, "asked.tsv omits a draft of a requested root: " + target)
+        if target in selected:
+            lean, label = selected[target]
+            if run.lean[i] != lean:
+                fail(3, "the draft has a different Lean name: " + target)
+            labels[i] = label
+    if len(labels) != len(selected):
+        fail(3, "a requested translation is missing from the drafts")
+    return labels
+
+
+def file_names(labels):
+    """A file name for each label. A Lean name may be too long for one, have a / in it, or be that of another file here."""
+    taken, names = set(), []
+    for x in labels:
+        stem = re.sub(r"[^\w.@'-]", "_", x)[:60]
+        name, k = stem, 2
+        while name.lower() in taken:
+            name, k = f"{stem}-{k}", k + 1
+        taken.add(name.lower())
+        names.append(name)
+    return names
+
+
 def recheck(call, folder, labels):
     """Runs antt-core, and files its output: the axioms, then one file for each label.
     Gives the exit status, the last line, the number of items, and for each label the theorem with the definition that its type names."""
     folder.mkdir()
-    files = (
-        open(folder / f"{x}.txt", "w", encoding="utf-8") for x in ["axioms", *labels]
-    )
+
+    def reports():
+        for name in file_names(["axioms", *labels]):
+            with (folder / f"{name}.txt").open("w", encoding="utf-8") as stream:
+                yield stream
+
+    files = reports()
     f, found, recent, line, items = next(files), [], deque(maxlen=40), "", ""
     with subprocess.Popen(call, stdout=subprocess.PIPE, encoding="utf-8") as p:
         for line in p.stdout:
@@ -526,7 +587,6 @@ def recheck(call, folder, labels):
                     f"\n-- {labels[len(found)]}\n{''.join(body)}{recent[-1]}{line}"
                 )
             if line.startswith(("-- it rests on", "native extensions enabled")):
-                f.close()
                 f = next(files, None)
             recent.append(line)
     return p.returncode, line, items, found
@@ -550,9 +610,8 @@ def main(args):
         run.load([] if ALONE else sorted((work / "out/draft").glob("*.jsonl")))
         if not (run.name or ALONE):
             fail(3, f"there are no drafts in {work}/out/draft")
-        roots = [i for i, n in enumerate(run.lean) if n in names]
-        if sorted(run.lean[i] for i in roots) != sorted(names):
-            fail(3, "the drafts don't have each name once: " + ", ".join(names))
+        labels = requested_labels(run, names, work)
+        roots = list(labels)
         run.narrow(roots or range(len(run.name)))
         run.lay()
         if not ALONE:
@@ -567,14 +626,14 @@ def main(args):
         counts = [n for m, n in admitted.items() if m.split(".")[0] in (BASE, "coded")]
         passed = f"{sum(counts)} declarations in {len(counts)} modules of the library"
     else:
-        passed = run.tally(roots, whole)
+        passed = run.tally(labels, whole)
         admitted = run.last(run.tree)
         for m in run.order:
             if admitted[f"{LIB}.{m.name}"] < len(m.kept):
                 fail(3, f"{run.file(m.name)} has fewer declarations than drafts")
 
     shown = {f"{BASE}.Base.Choice.eps_exists": "eps_exists"}
-    shown |= {f"{LIB}.{run.home[i]}.{run.name[i]}": run.lean[i] for i in roots}
+    shown |= {f"{LIB}.{run.home[i]}.{run.name[i]}": x for i, x in labels.items()}
     if len(shown) != 1 + len(roots):
         fail(3, "two of the names have one translation")
     if OVER:
@@ -588,8 +647,8 @@ def main(args):
     call += ["--arena-nodes", "1073741823", "--allow-native-ext", ",".join(EXTENSIONS)]
     call += ["--allow-axioms", ",".join(AXIOMS)]
     call += [x for n in shown for x in ("--show", n)] + [str(run.cache)]
-    labels = list(shown.values())
-    status, last, items, found = recheck(call, work / "statements", labels)
+    shown_as = list(shown.values())
+    status, last, items, found = recheck(call, work / "statements", shown_as)
     say(f"antt-core, the check with no elaborator, ended with exit status {status}")
     if status or last != "passed\n" or len(found) != len(shown):
         fail(status_of(status), "antt-core didn't pass")
@@ -613,6 +672,6 @@ def main(args):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except Exception:
+    except Exception:  # noqa: BLE001 - tool failures must exit with no verdict
         traceback.print_exc()
         fail(3, "check.py stopped at the error above")

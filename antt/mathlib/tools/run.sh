@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # Translates compiled Lean to AnTT, checks the translation, and prints the verdict.
 #   run.sh grh     CHECKOUT WORK   the five theorems and grh/src; CHECKOUT is grh/ of grh-lean, after lake build
 #   run.sh mathlib CHECKOUT WORK   all of Mathlib but its tactics; CHECKOUT is Mathlib or a project that requires it, built
 #   run.sh small   CHECKOUT WORK   a few modules of Lean's core and Mathlib, as a test
 #   run.sh base    CHECKOUT WORK   checks each constant of translate/base/NAMES.tsv against the type that Lean gives it
-# These four translate all that they need. The next three use the library in src and coded.
+#   run.sh marks   CHECKOUT WORK   writes translate/base/MARKS.tsv anew from Mathlib, after a new version of it or a new row in NAMES.tsv; run base after it
+# These translate all that they need. The next three use the library in src and coded.
 #   run.sh client  CHECKOUT WORK   as grh, but only what the library lacks is translated
 #   run.sh held    CHECKOUT WORK   compares the library's types and bodies with Lean's (port/README.md says how far); CHECKOUT as for mathlib
 #   run.sh library -        WORK   checks the library and its examples, with no Lean
@@ -20,8 +23,8 @@ wrong() { echo "$*" >&2; exit 2; }
 names=()
 case $1 in
   grh | client) names=(riemannHypothesis riemannZeta_eq_zero_re LFunction_ne_zero_of_half_lt_re LFunction_eq_zero_re LFunction_eq_zero_re_of_isPrimitive Final.grh) ;;
-  mathlib | small | base | held | library) ;;
-  *) wrong "no such target: $1 (grh, mathlib, small, base, client, held or library)" ;;
+  mathlib | small | base | marks | held | library) ;;
+  *) wrong "no such target: $1 (grh, mathlib, small, base, marks, client, held or library)" ;;
 esac
 top=$(cd "$(dirname "$0")/.." && pwd); tr=$top/tools/translate
 if [ -z "${ANTT:-}" ]; then ANTT=$top/../antt; [ -d "$ANTT/lib" ] || ANTT=$top/..; fi
@@ -67,11 +70,22 @@ case $1 in
   small)
     "$dump" "$work/lean.dump" -m Init.Core -m Init.Data.Nat.Basic -m Mathlib.Order.Lattice -m Mathlib.Algebra.Ring.Defs
     names=(--all) ;;
-  base)
+  base | marks)
     tail -n +2 "$tr/base/NAMES.tsv" | cut -f 1 | grep -v -e '^TrBase\.' -e '\.nat\(_eq\)\?$' | sort -u > "$work/roots.txt"
+    if [ "$1" = marks ]; then
+      # The passes know constants by name too.
+      python3 -c 'import re, sys; print("\n".join(sorted({w for f in sys.argv[1:] for w in re.findall(r"\"([^\W\d][\w.!?\x27]*)\"", open(f, encoding="utf-8").read())})))' "$tr"/src/*.rs > "$work/words.txt"
+      KNOWN=$work/words.txt "$lean" "$tr/lean/Known.lean" > "$work/known.txt"
+      cat "$work/known.txt" >> "$work/roots.txt"
+    fi
     "$dump" "$work/lean.dump" -i Mathlib -f "$work/roots.txt"
     export TR_SIGS=1; names=(--all) ;;
 esac
+if [ "$1" = marks ]; then
+  "$work/target/release/tr" marks "$work/lean.dump" "$tr/base" "$work/known.txt"
+  echo "$tr/base/MARKS.tsv has $(($(wc -l < "$tr/base/MARKS.tsv") - 1)) marks. Read its changes, then run the target base."
+  exit
+fi
 
 echo "== translate"
 mkdir "$work/out"
