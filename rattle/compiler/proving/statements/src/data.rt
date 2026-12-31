@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Structs and enums. Each gets these definitions, after its own name:
 //!
@@ -75,7 +77,7 @@ pub use facts::type_with_facts;
 pub use held::described_in;
 pub(crate) use held::early_values;
 pub(crate) use markers::state_marker;
-pub use markers::{bounded_arguments, copied_type, has_held_types, has_marker_law};
+pub use markers::{bounded_arguments, bounded_parts, copied_type, has_held_types, has_marker_law};
 pub(crate) use phantoms::is_phantom;
 pub use recursion::has_recursive_reader;
 pub(crate) use recursion::note_recursion;

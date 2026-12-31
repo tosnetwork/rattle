@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Values of some types.
 
@@ -71,6 +73,17 @@ pub mod nested_item {
 pub mod private_item {
     pub fn case<C: below::Curve + Copy>(dot: &below::Dot<C>) -> below::Dot<C> {
         *dot
+    }
+}
+
+// Limit: Copying another crate's struct with private fields, by an impl that has a bound like `Option<T::Item>: Copy`.
+// Error: by an impl that has a bound like
+pub mod bounded_option {
+    pub fn case<T: below::Source>(holder: &below::HoldsOption<T>) -> below::HoldsOption<T>
+    where
+        Option<T::Item>: Copy,
+    {
+        *holder
     }
 }
 

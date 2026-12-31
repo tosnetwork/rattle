@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! That a type is `Copy`.
 
@@ -19,6 +21,9 @@ use types::{Access, Head, HeadRef, ImplRef, KindRef, LangItem, Level, Origin, Pr
 
 const HOLDS_OPEN_FIELDS: &str =
     "a copy of another crate's struct, if a private field holds one with a field like `T::Item`";
+
+const BOUNDS_OTHER_TYPE: &str =
+    "a copy of another crate's struct, by an impl that has a bound like `Option<T::Item>: Copy`";
 
 pub(crate) const BOUNDED_ELSEWHERE: &str =
     "using a marker's bound on a type with a lifetime, where that lifetime may differ; write the bound on the parameter, like `T: Copy`";
@@ -256,6 +261,7 @@ impl<'a> Builder<'a> {
                     bounded.push(self.found(ty.parts.get(position).cloned(), Flaw::NoArgument)?);
                 }
                 self.add_inner_copies(&ty, &mut bounded)?;
+                self.add_bounded_parts(&ty, marker, &mut bounded)?;
                 let tested = Tested {
                     ty,
                     marker,
@@ -297,6 +303,30 @@ impl<'a> Builder<'a> {
                 }
             }
             all.push(inner);
+        }
+        Ok(())
+    }
+
+    /// The associated types that the impl says are `Copy`, though the type's own bounds don't.
+    fn add_bounded_parts(
+        &mut self,
+        ty: &Type<'a>,
+        marker: ImplRef<'a>,
+        bounded: &mut Vec<Type<'a>>,
+    ) -> Result<(), Unsupported> {
+        for path in statements::bounded_parts(marker, LangItem::Copy) {
+            let Some((position, path)) = path else {
+                self.doubt = self.doubt.or(Some(BOUNDS_OTHER_TYPE));
+                continue;
+            };
+            let mut part = self.found(ty.parts.get(position).cloned(), Flaw::NoArgument)?;
+            for index in path {
+                part = self.part_of_witness(&part, index);
+            }
+            let subject = self.normalized_part(&part);
+            if !self.is_stated_among(&subject, bounded.as_slice()) {
+                bounded.push(subject);
+            }
         }
         Ok(())
     }

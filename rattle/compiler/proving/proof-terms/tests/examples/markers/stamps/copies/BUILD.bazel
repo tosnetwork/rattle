@@ -1,0 +1,23 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "errors_test")
+
+rattle_library(
+    name = "copies",
+    deps = ["//compiler/proving/proof-terms/tests/examples/markers/stamps"],
+)
+
+errors_test(
+    name = "move_only_test",
+    size = "small",
+    src = "move_only.rt",
+    expected = "move_only.stderr",
+    deps = [
+        "//compiler/proving/proof-terms/tests/examples/markers/stamps",
+        "//library/core",
+    ],
+)

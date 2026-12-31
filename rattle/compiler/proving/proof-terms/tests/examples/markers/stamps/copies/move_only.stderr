@@ -1,0 +1,7 @@
+error: this value may have been moved
+ --> move_only.rt:7:5
+  |
+7 |     (stamp, stamp)
+  |     ^^^^^^^^^^^^^^
+
+found 1 error

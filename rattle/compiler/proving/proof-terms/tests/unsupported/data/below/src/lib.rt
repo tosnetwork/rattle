@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What the cases need from another crate.
 
@@ -96,3 +98,23 @@ struct Point<C: Curve>(C::Field);
 
 #[derive(Clone, Copy)]
 pub struct Dot<C: Curve>(Point<C>);
+
+impl Source for u8 {
+    type Item = u8;
+}
+
+pub struct HoldsOption<T: Source>(Option<T::Item>);
+
+impl<T: Source> Clone for HoldsOption<T>
+where
+    Option<T::Item>: Copy,
+{
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Source> Copy for HoldsOption<T>
+where
+    Option<T::Item>: Copy,
+{}

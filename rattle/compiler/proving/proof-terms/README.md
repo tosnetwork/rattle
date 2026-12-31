@@ -1,5 +1,10 @@
 # Proof terms
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+Modified by TOS Network in 2026.
+
 This crate turns a function's derivation into its goals, and a proof of the function from their answers. AnTT checks that proof, so nothing here is trusted.
 
 ## What it writes
@@ -242,6 +247,7 @@ A call *opens* a `dyn` if it needs the hidden type: the method is `final`, takes
 - Passing a struct through a pointer or a `dyn`, if the function uses its fields and one has a lifetime only by a bound. A raw pointer to it or a repeat of it counts too. Declare the bound on the struct, as in `Parser<'a, I: Iterator<Item = &'a u8>>`.
 - Passing a generic struct with a field like `T::Item` as `Copy`, if no variable or slice parameter holds one.
 - Copying another crate's generic struct, if a private field holds one with a field like `T::Item`.
+- Copying another crate's struct with private fields, by an impl that has a bound like `Option<T::Item>: Copy`. Write `T::Item: Copy`.
 - Using a field like `T::Item` in a function that opens a `dyn`.
 - A public field of another crate's struct that also has private ones, if it recurs or has a model.
 - An `impl Trait` beside a value of its real type, if a bound fixes an associated type in that. An example is an `Iter<N::Data>` that is hidden and an `Iter<D>`, under `N: Holds<Data = D>`. Move one to another function.

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! States a crate's types, traits and contracts in the logic. antt checks each statement against
 //! `compiler/proving/descriptions`, so a change of meaning has to be made in both.
@@ -78,11 +80,11 @@ pub use data::rules::futures::{Holding, future_needs, type_slots};
 pub use data::rules::{Asks, MarkerRule, find_rules, marker_asks, rule_goal};
 pub use data::stages::{order_of, stage_of, state_stage, use_of};
 pub use data::{
-    DefaultSays, Ring, bounded_arguments, cloned_contents, clones_by_copy, constructors,
-    copied_type, default_says, deriving_module, described_in, described_type, discriminants,
-    field_name, goes_by_fields, has_held_types, has_marker_law, has_ownership, has_plain_name,
-    has_recursive_reader, is_default_variant, is_recursive, private_field_names, reader_in_future,
-    relates_fields, type_with_facts, variants_in_order,
+    DefaultSays, Ring, bounded_arguments, bounded_parts, cloned_contents, clones_by_copy,
+    constructors, copied_type, default_says, deriving_module, described_in, described_type,
+    discriminants, field_name, goes_by_fields, has_held_types, has_marker_law, has_ownership,
+    has_plain_name, has_recursive_reader, is_default_variant, is_recursive, private_field_names,
+    reader_in_future, relates_fields, type_with_facts, variants_in_order,
 };
 pub use declared::Declared;
 pub use drafts::{constants_named, names_an_isize, without_identity};
