@@ -54,7 +54,9 @@ struct line {
 
 // The memory shared by one runner and its stand-in, at the same address in both.
 static struct shared {
-  int status, signal;  // how both end
+  int status;
+  // The watcher reads this while the runner can still set it.
+  atomic_int signal;
   sem_t over;
   atomic_int runner;
   sem_t listening;  // held to take signals, and to look at or shorten mapped files
@@ -574,6 +576,7 @@ uint8_t host_fork_runner(uint64_t index) {
   stand_in = child->number;
   for (size_t i = 0; i <= NEW_CHILD; i++) forget(&children[i]);
   memset(asking, 0, lines * sizeof *asking);
+  forget_timers(); // fork keeps no timers
   shared->signal = 0;
   start_thread(watch, NULL);
   shared->signal = SIGKILL;
