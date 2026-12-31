@@ -65,7 +65,7 @@ compiler from 3fcb01196, SHA-256
 ## Where the copy occurs
 
 Find the call to `app::lookup` followed by `app::consume` in `app::main`.
-The other lookup site checks values. Addresses below are hexadecimal
+The other lookup calls check values. Addresses below are hexadecimal
 and can change with the build.
 
 * At 16 bytes, inline and tagged results spill registers to the stack.
