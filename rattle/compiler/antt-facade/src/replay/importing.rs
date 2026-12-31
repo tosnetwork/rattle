@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Adds an author's imports to a snippet's scope.
 //!
@@ -387,6 +389,42 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
         let named = self.scope.globals.iter();
         let named = named.filter(|item| item.spelling == spelling);
         Vec::from_iter(named.map(|item| (item.global, item.passes.clone())))
+    }
+
+    /// Whether an item in scope has this name, and no module's name before it.
+    pub(super) fn is_item(&self, spelling: &str) -> bool {
+        let mut brought = self.scope.uses.iter().filter_map(|it| match &it.brings {
+            GuestBrings::Item { rename } => rename.as_ref().or(it.path.last()),
+            _ => None,
+        });
+        brought.any(|it| it.canonical() == spelling) || !self.meanings(spelling).is_empty()
+    }
+
+    /// Whether a module that the text can name has an item of this name. An item of an inner module `m` is
+    /// called `m-LIMIT` there.
+    pub(super) fn is_in_a_used_module(&mut self, spelling: &str) -> bool {
+        let is_it = |name: &str| {
+            let outer = name.strip_suffix(spelling);
+            outer.is_some_and(|it| it.is_empty() || it.ends_with('-'))
+        };
+        // Large generated imports may have been pruned just for reading the term.
+        let mut used = self.scope.uses.iter().chain(&self.large_uses).filter_map(|it| match &it.brings {
+            GuestBrings::Module { .. } => Some(&it.path),
+            _ => None,
+        });
+        used.any(|path| {
+            let is_path = |module: &Path| {
+                let names = module.names().iter().map(String::as_str);
+                names.eq(path.iter().map(Name::canonical))
+            };
+            let mut imports = self.module.imports.iter();
+            let import = imports.find(|(module, _)| is_path(module));
+            let exports = import.and_then(|(_, import)| self.filling.import(import));
+            let Some(Ok(exports)) = exports else {
+                return false;
+            };
+            exports.names.iter().any(|row| is_it(&row.spelling))
+        })
     }
 
     /// Where it isn't in scope, a pattern would read it as a variable, and antt wouldn't warn.

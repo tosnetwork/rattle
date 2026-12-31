@@ -11,8 +11,12 @@ use std::ops::RangeInclusive;
 use antt_elab::cst::Cst;
 use antt_elab::cst::Decl;
 use antt_elab::cst::Expr;
+use antt_elab::cst::ExprId;
 use antt_elab::cst::Item;
 use antt_elab::cst::LamBinder;
+use antt_elab::cst::LetLhs;
+use antt_elab::cst::RecField;
+use antt_elab::cst::Stmt;
 use antt_elab::layout::layout;
 use antt_elab::parse::parse;
 use antt_elab::token::TokIx;
@@ -61,21 +65,91 @@ fn outer_part(head: &str) -> Option<&str> {
     head.strip_prefix('.').or(head.strip_suffix('.'))
 }
 
-/// Whether the left side of one of the term's cases has a `$name`, which it would then bind afresh. A term
-/// that doesn't parse may have one.
+/// One of these is in each text that has a pattern: a case has an arrow, a tuple a comma, and a record's
+/// pattern its keyword. Looking for them only saves parsing.
+const PATTERN_MARKS: [&str; 3] = ["↦", ",", "record"];
+
+/// What can end a number in Rust.
+const NUMBER_TYPES: [&str; 14] = [
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32",
+    "f64",
+];
+
+/// Whether one of the term's patterns has a `$name`, which it would then bind afresh: the left side of a
+/// case, or a tuple's or a record's pattern in a `let`, a λ or a `do`. A binder that is only a name is no
+/// pattern. A term that doesn't parse may have one.
 pub(crate) fn has_dollar_pattern(snippet: &Snippet, stack: StackBudget) -> bool {
-    let may_have = snippet.text.contains('$') && snippet.text.contains('↦');
+    let may_have =
+        snippet.text.contains('$') && PATTERN_MARKS.iter().any(|mark| snippet.text.contains(mark));
     may_have && read_dollar_pattern(snippet, stack).unwrap_or(true)
 }
 
 fn read_dollar_pattern(snippet: &Snippet, stack: StackBudget) -> Option<bool> {
+    let words = read_patterns(snippet, stack)?;
+    let mut words = words.iter();
+    Some(words.any(|word| word.len() > 1 && word.starts_with('$')))
+}
+
+/// The words of the term's patterns, which are none if it doesn't parse.
+pub(crate) fn words_in_patterns(snippet: &Snippet, stack: StackBudget) -> Vec<String> {
+    let may_have = PATTERN_MARKS.iter().any(|mark| snippet.text.contains(mark));
+    let words = may_have.then(|| read_patterns(snippet, stack));
+    words.flatten().unwrap_or_default()
+}
+
+fn read_patterns(snippet: &Snippet, stack: StackBudget) -> Option<Vec<String>> {
     let file = as_file(&(" ".repeat(snippet.column as usize) + &snippet.text));
     let tokens = layout(&file, lex(&file).ok()?).ok()?;
     let tree = parse(&file, &tokens, stack).ok()?;
 
-    let in_patterns = patterns_in(&tree).into_iter().flatten();
-    let mut words = in_patterns.map(|it| tokens.text(&file, TokIx(it)));
-    Some(words.any(|word| word.len() > 1 && word.starts_with('$')))
+    let patterns = patterns_in(&tree).into_iter().chain(taken_apart_in(&tree));
+    // A nested pattern's token range includes labels. Mark their exact positions so a
+    // binder with the same spelling is still checked, even in a deeper record.
+    let mut labels = BTreeSet::new();
+    for expr in tree.exprs() {
+        let Expr::Seq(items) = expr else { continue };
+        for item in items {
+            match item {
+                Item::RecordLit { fields, .. } => {
+                    labels.extend(fields.iter().map(|field| field.name.0));
+                }
+                Item::NamedArg { name, .. } => {
+                    labels.insert(name.0);
+                }
+                _ => {}
+            }
+        }
+    }
+    let in_patterns = patterns.flatten().filter(|i| !labels.contains(i));
+    let words = in_patterns.map(|it| tokens.text(&file, TokIx(it)).to_string());
+    Some(words.collect())
+}
+
+/// Whether the word is spelled like a constant of Rust's, as a hypothesis called `IH` is too.
+pub(crate) fn is_like_a_constant(word: &str) -> bool {
+    let is_in_constant = |it: char| it.is_ascii_uppercase() || it.is_ascii_digit() || it == '_';
+    word.len() > 1
+        && word.starts_with(|it: char| it.is_ascii_uppercase())
+        && word.chars().all(is_in_constant)
+}
+
+/// Whether the word reads as a literal of Rust's, such as `1u8`, `-1` or `'a'`, or as an operator between
+/// two operands, such as `n+1` or `x∷[]`. To antt each is one name. So is `0<n`, which may well be the name of
+/// a proof of that.
+pub(crate) fn is_like_a_value(word: &str) -> bool {
+    let is_quoted = word.len() > 2 && word.starts_with('\'') && word.ends_with('\'');
+    let is_joined = word
+        .split_once(['+', '∷'])
+        .is_some_and(|(left, right)| !left.is_empty() && !right.is_empty());
+    is_quoted || is_joined || is_like_a_number(word.strip_prefix('-').unwrap_or(word))
+}
+
+/// In decimal. antt refuses a name that begins like a number of another base.
+fn is_like_a_number(word: &str) -> bool {
+    let digits = NUMBER_TYPES.iter().find_map(|ty| word.strip_suffix(ty));
+    let digits = digits.unwrap_or(word);
+    digits.starts_with(|it: char| it.is_ascii_digit())
+        && digits.chars().all(|it| it.is_ascii_digit() || it == '_')
 }
 
 fn read_binders(file: &str, stack: StackBudget) -> Option<Vec<String>> {
@@ -206,4 +280,49 @@ fn patterns_in(tree: &Cst) -> Vec<RangeInclusive<u32>> {
         }
     }
     found
+}
+
+/// The tokens of each part of a tuple's or a record's pattern in a `let`, a λ or a `do`.
+fn taken_apart_in(tree: &Cst) -> Vec<RangeInclusive<u32>> {
+    let mut parts = Vec::new();
+    for expr in tree.exprs() {
+        match expr {
+            Expr::Lam { binders, .. } => parts.extend(binders.iter().flat_map(parts_of_binder)),
+            Expr::Let { lhs, .. } => parts.extend(parts_of_let(lhs)),
+            Expr::Do(block) => parts.extend(block.items.iter().flat_map(|it| match it {
+                Stmt::Bind { binder, .. } => parts_of_binder(binder),
+                Stmt::Let { lhs, .. } => parts_of_let(lhs),
+                Stmt::Expr(_) => Vec::new(),
+            })),
+            _ => {}
+        }
+    }
+
+    let tokens = parts.into_iter().map(|it| tree.expr_toks(it));
+    tokens.map(|(first, last)| first.0..=last.0).collect()
+}
+
+/// The parts of a binder's pattern, without its type, which may use a `$name`.
+fn parts_of_binder(binder: &LamBinder) -> Vec<ExprId> {
+    match binder {
+        LamBinder::Tuple { elems, .. } => elems.clone(),
+        LamBinder::Record { fields, .. } => values_of(fields),
+        LamBinder::Annotated { pat, .. } => pat.parts().collect(),
+        LamBinder::Name(_)
+        | LamBinder::Underscore(_)
+        | LamBinder::Implicit { .. }
+        | LamBinder::Typed(_) => Vec::new(),
+    }
+}
+
+fn parts_of_let(lhs: &LetLhs) -> Vec<ExprId> {
+    match lhs {
+        LetLhs::Tuple { elems, .. } => elems.clone(),
+        LetLhs::Record { fields, .. } => values_of(fields),
+        LetLhs::Name(_) | LetLhs::Instance(_) => Vec::new(),
+    }
+}
+
+fn values_of(fields: &[RecField]) -> Vec<ExprId> {
+    fields.iter().map(|it| it.val).collect()
 }
