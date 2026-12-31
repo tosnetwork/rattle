@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- The library's names by their first part.
 
@@ -196,7 +198,9 @@ pub mod ComposableArrows
 pub mod Composition
 pub mod Computable
 pub mod Computation
-pub mod Con
+-- Windows reserves Con as a device name. Keep the original import spelling.
+pub mod Con_
+pub use Con_ as Con
 pub mod ConcaveOn
 pub mod Concrete
 pub mod ConcreteCategory

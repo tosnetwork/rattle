@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Which of a file's named modules become antt modules, and where the file's declarations stand then.
 //!
@@ -104,7 +106,9 @@ pub fn plan(em: &Emitter<'_>, library: &AnttLibrary) -> Plan {
                 other
             };
             if read(em, &other).is_some() {
-                let path = |(folder, name)| format!("overrides/{folder}/{name}.antt");
+                let path = |(folder, name)| {
+                    format!("overrides/{folder}/{}", super::override_filename(name))
+                };
                 plan.misplaced.push((path(other), path(here)));
             }
         }
@@ -160,7 +164,7 @@ fn key<'a>(n: &'a Named, modules: &BTreeSet<&str>) -> (String, &'a str) {
 
 fn read(em: &Emitter<'_>, (folder, name): &(String, &str)) -> Option<String> {
     let folder = em.overrides.as_ref()?.join(folder);
-    super::read_override(&folder.join(format!("{name}.antt")))
+    super::read_override(&folder.join(super::override_filename(name)))
 }
 
 fn drops(text: &str) -> impl Iterator<Item = &str> {

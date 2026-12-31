@@ -1,0 +1,4 @@
+# Copyright 2026 TOS Network
+# AnTT rejects carriage returns in source and project files.
+*.antt text eol=lf
+antt-project.json text eol=lf

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Plans for the printers of a function's clauses (decl.rs, term.rs). plan_infinitary switches off
 //! the case-tree rewrite and the padding for a function that recurses through a function-valued
@@ -717,13 +719,13 @@ fn cubical_builtin(q: &QName) -> bool {
         && q.genuine()
 }
 
-/// Has q a hand-written override (overrides/<Module>/<local>.antt)? antt's copy of q is then
+/// Has q a hand-written override (overrides/<Module>/<escaped local>.antt)? antt's copy of q is then
 /// whatever that file says: it may compute otherwise than the dump's clauses.
 fn has_override(em: &Emitter<'_>, q: &QName) -> bool {
     em.overrides.as_ref().is_some_and(|dir| {
         em.names.get(q).is_some_and(|n| {
             dir.join(em.names.found_in(&n.module))
-                .join(format!("{}.antt", n.local))
+                .join(super::override_filename(&n.local))
                 .is_file()
         })
     })
