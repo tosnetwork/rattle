@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -16,6 +18,13 @@ allowances = [
   ("arguments::Arguments::impl-Drop::drop", fallible_allocations),
   ("arguments::Level::impl-Clone::clone", no_more),
   ("arguments::Step::impl-Clone::clone", no_more),
+  ("arguments::has_path", calls_named [ "getcwd", "lstat", "newfstatat", "readlink", "statx" ]),
+  ("arguments::has_value_of", calls_named [ "getcwd", "lstat", "newfstatat", "readlink", "statx" ]),
+  ("arguments::impl-Arguments-a::check_outputs", calls_named [ "getcwd", "lstat", "newfstatat", "readlink", "statx" ]),
+  ("arguments::impl-Arguments-a::may_read", calls_named [ "getcwd", "lstat", "newfstatat", "readlink", "statx" ]),
+  ("arguments::impl-Arguments-a::parse", calls_named [ "getcwd", "lstat", "newfstatat", "readlink", "statx" ]),
+  ("arguments::resolved", calls_named [ "getcwd", "lstat", "newfstatat", "readlink", "statx" ]),
+  ("arguments::same_file", calls_named [ "getcwd", "lstat", "newfstatat", "readlink", "statx" ]),
   ("compile", unrestricted),
   ("disk::Opened::impl-Drop::drop", calls_named [ "close" ]),
   ("disk::append_from", calls_named [ "close", "fstat", "lseek", "openat", "read" ]),
@@ -44,6 +53,8 @@ allowances = [
   ("disk::remove_old",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "unlinkat" ]),
   ("disk::remove_old_output",
+      calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "unlinkat" ]),
+  ("disk::remove_old_verdict_output",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx", "unlinkat" ]),
   ("disk::write", calls_named [ "close", "openat", "write" ]),
   ("disk::write_chunks", calls_named [ "close", "openat", "write" ]),

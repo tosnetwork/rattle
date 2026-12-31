@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -39,7 +41,7 @@ allowances = [
   ("build::executable::impl-Executable::patch",
       calls_named [ "close", "openat", "pwrite64", "renameat2" ]),
   ("build::executable::impl-Executable::set_aside",
-      calls_named [ "newfstatat", "renameat2", "statx" ]),
+      calls_named [ "close", "newfstatat", "openat", "renameat2", "statx", "unlinkat" ]),
   ("build::executable::impl-Executable::take_patchable",
       calls_named [ "close", "lstat", "openat", "statx" ]),
   ("build::executable::impl-Executable::write",
