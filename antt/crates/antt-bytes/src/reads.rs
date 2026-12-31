@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What a check read of other modules, and what a module shows its readers: lists of one shape.
 
@@ -178,12 +180,17 @@ pub struct OwnedRead {
 /// tag byte as in the record packs, an index into the names, the 32-byte hash, and its owner: 0 for none, else
 /// one more than an index into the names) — integers in the
 /// packs' varint form ([`crate::bytes`]). The reads are written sorted by
-/// (name, kind), whatever order they come in, so the bytes are a function of the set.
+/// (name, kind, hash, owner), whatever order they come in, so the bytes are a function of the set.
 pub fn encode_reads(reads: &[OwnedRead]) -> Vec<u8> {
     use crate::bytes::{put_str, put_uint};
     let mut reads: Vec<&OwnedRead> = reads.iter().collect();
-    reads.sort_by(|a, b| {
-        (&*a.read.name, a.read.kind.tag()).cmp(&(&*b.read.name, b.read.kind.tag()))
+    reads.sort_by_key(|r| {
+        (
+            &*r.read.name,
+            r.read.kind.tag(),
+            &r.read.hash.0,
+            r.owner.as_deref(),
+        )
     });
     // (the reads' names are in order by now, and the owners are few)
     let owners: BTreeSet<&str> = reads.iter().filter_map(|r| r.owner.as_deref()).collect();
@@ -405,4 +412,40 @@ pub enum Led {
     /// No name led into the module, but it declares an item that a `use` leaf brings or that a path ends in: another module passes the item on by
     /// `pub use`.
     ByAnItem,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_reads_is_a_function_of_the_set() {
+        let read = |byte: u8, owner: &str| OwnedRead {
+            read: Read {
+                kind: ReadKind::Scope,
+                name: "x".into(),
+                hash: Digest([byte; 32]),
+            },
+            owner: Some(owner.into()),
+        };
+        let mut unowned = read(1, "a");
+        unowned.owner = None;
+        let ordered = [unowned, read(1, "a"), read(1, "b"), read(2, "a")];
+        let bytes = encode_reads(&ordered);
+        assert_eq!(ReadsIn::decode(&bytes).unwrap().owned(), ordered);
+        let mut permuted = ordered.clone();
+        for i in 0..4 {
+            permuted.swap(0, i);
+            for j in 1..4 {
+                permuted.swap(1, j);
+                for k in 2..4 {
+                    permuted.swap(2, k);
+                    assert_eq!(encode_reads(&permuted), bytes);
+                    permuted.swap(2, k);
+                }
+                permuted.swap(1, j);
+            }
+            permuted.swap(0, i);
+        }
+    }
 }

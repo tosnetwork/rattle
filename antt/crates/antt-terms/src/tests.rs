@@ -1,11 +1,14 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Tests that look at what the crate keeps to itself. No kernel is behind these sessions: the doors are tested in antt-text's `tests/doors`.
 
 mod a_draft_names_older_things;
 mod derivation;
 mod ids_end;
+mod traces;
 mod walks;
 
 use crate::globals::{Globals, PreparedItem};

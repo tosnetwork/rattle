@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Kernel errors. The *kind* is an enum and is what fixtures pin (`fixtures/README.md`); what an
 //! error says is prose for people and is never matched on.
@@ -384,10 +386,12 @@ impl Error {
         self
     }
 
-    /// `found`, which says what is wrong, in place of this refusal, of the reads of both.
+    /// `found`, which says what is wrong, in place of this refusal, of the reads of both: this
+    /// refusal's reads first, which were read first, then those of `found` that they lack
+    /// ([`crate::trace::Trace::then`]).
     #[cold]
     pub fn as_found(self, mut found: Error) -> Error {
-        (found.said.reads.reads).extend(self.said.reads.reads);
+        found.said.reads = self.said.reads.then(std::mem::take(&mut found.said.reads));
         found
     }
 
