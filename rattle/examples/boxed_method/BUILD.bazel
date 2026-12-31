@@ -1,0 +1,21 @@
+# Copyright 2026 TOS Network
+
+load("//tests:defs.bzl", "errors_test", "program_test")
+
+program_test(
+    name = "boxed_method",
+    optimize_too = True,
+    output = "expected.txt",
+    deps = ["//library/std"],
+)
+
+errors_test(
+    name = "qualified_test",
+    size = "small",
+    src = "qualified.rs",
+    expected = "qualified.stderr",
+    deps = [
+        "//library/core",
+        "//library/std",
+    ],
+)
