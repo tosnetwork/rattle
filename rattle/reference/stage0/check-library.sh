@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 # Fails if the library has an intrinsic that the reference lacks, or the reference has an intrinsic
 # that the backend lacks. It compares only names. Of std's system calls the reference has
@@ -12,7 +14,7 @@ lang=reference/src/Encoding/Lang.antt vectors=reference/src/Encoding/Vectors.ant
 backend=bootstrap/backend/src
 
 intrinsics() {
-  grep -RhoE --include='*.rt' '#\[intrinsic = "\w+' library/{core,os,std}/src | cut -d '"' -f 2 | sort -u
+  grep -RhoE --include='*.rt' '#\[intrinsic = "\w+' library/{alloc,core,os,std}/src | cut -d '"' -f 2 | sort -u
 }
 
 gaps() {
