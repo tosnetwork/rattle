@@ -1,0 +1,30 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+[
+    rattle_binary(
+        name = name,
+        fallback = False,
+        o3 = optimized,
+        proved = False,
+        deps = ["//library/std"],
+    )
+    for name, optimized in [("stack_dev", False), ("stack_o3", True)]
+]
+
+sh_test(
+    name = "stack_signal_test",
+    size = "small",
+    srcs = ["observe.py"],
+    args = [
+        "$(location :stack_dev)",
+        "$(location :stack_o3)",
+    ],
+    data = [
+        ":stack_dev",
+        ":stack_o3",
+    ],
+)
