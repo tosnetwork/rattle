@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 // Modified by TOS Network in 2026.
 
 //! Several modules in one session (docs/packaging.md §1; `session::check_with`): qualified
@@ -16152,13 +16153,22 @@ fn a_name_that_cannot_be_read_by_eye_is_an_error_not_a_skip() {
         use std::os::unix::ffi::OsStrExt;
         let tree = Tree::new("bytes", &[("src/Two.antt", two)]);
         let name = std::ffi::OsStr::from_bytes(b"Thm\xd7\x90.antt\xff");
-        std::fs::write(tree.path("src").join(name), "").unwrap();
-        let e = crate::session::module_files(&tree.path("src")).expect_err("not UTF-8");
-        let e = e.to_string();
-        assert!(
-            e.contains("\"Thm\\u{5d0}.antt\u{fffd}\" is not UTF-8"),
-            "{e}"
-        );
+        // (APFS refuses a name that is not UTF-8)
+        let made = std::fs::write(tree.path("src").join(name), "");
+        if let Err(error) = made {
+            assert!(
+                cfg!(target_os = "macos") && error.raw_os_error() == Some(92), // EILSEQ
+                "{error}"
+            );
+            eprintln!("filesystem refused non-UTF-8 filename: {error}");
+        } else {
+            let e = crate::session::module_files(&tree.path("src")).expect_err("not UTF-8");
+            let e = e.to_string();
+            assert!(
+                e.contains("\"Thm\\u{5d0}.antt\u{fffd}\" is not UTF-8"),
+                "{e}"
+            );
+        }
     }
     // every such entry is named, one a line, by its place under the root
     let tree = Tree::new(

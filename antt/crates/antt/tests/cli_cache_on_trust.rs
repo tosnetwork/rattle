@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What a check takes from the cache it takes ON TRUST,
 //! and it says so. An unchanged declaration group installed from the cache's
@@ -379,19 +381,25 @@ fn nf_and_type_say_what_their_answer_rests_on() {
         ])
     );
     // a reader that takes none of the answer still gets the note
-    let full = std::fs::File::options().write(true).open("/dev/full");
-    let out = Command::new(common::antt_program())
-        .args(["nf", "src/Top.antt", "p"])
-        .current_dir(&t.dir)
-        .env("ANTT_CACHE_DIR", &t.cache)
-        .stdout(full.expect("/dev/full"))
-        .output()
-        .expect("antt runs");
-    let said = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        said.contains("src/Top.antt: note: this answer rests on "),
-        "{said}"
-    );
+    let device = std::fs::File::options().write(true).open("/dev/full");
+    if let Err(error) = &device {
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        eprintln!("no /dev/full on this host: {error}");
+    }
+    if let Ok(full) = device {
+        let out = Command::new(common::antt_program())
+            .args(["nf", "src/Top.antt", "p"])
+            .current_dir(&t.dir)
+            .env("ANTT_CACHE_DIR", &t.cache)
+            .stdout(full)
+            .output()
+            .expect("antt runs");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            said.contains("src/Top.antt: note: this answer rests on "),
+            "{said}"
+        );
+    }
 }
 
 /// `antt report FILE` opens the imports by need, as `antt check FILE` does. It says what a run from source says, but for how things came in, and it leaves the files that the check leaves.
