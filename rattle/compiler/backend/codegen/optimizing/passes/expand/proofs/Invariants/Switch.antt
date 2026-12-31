@@ -1,16 +1,25 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Switch {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Spans
 pub mod Masks
 pub mod Guarded
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, bit_or, bit_xor, ◌/◌, ◌^◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.expand.crate.given {𝓁} as goal
-from Rattle.expand_theory.specs.Choosing use Rising, case_at, key_at
+from Rattle.expand_theory.specs.Choosing use Rising, case_at, key_at, to_at
 from Rattle.expand_theory.specs.Lemmas.Switches.Tables use GapIs, Rowing
 use Rattle.goal_lemmas.specs.Loops as loops
+from RattleLemmas.Bits use count_ones, deposit, extract
+from Rattle.expand.specs.RawThreshold use Filled, PrefixRank, SafeShifts, tally, panel_rank, rank_of, Indexed, Levels, Plane, Updating
+from native.Bool use eqb, ltb
+from std.Bool use true, false, cond
+from Rattle.expand.specs.RawThreshold use marked
+from std.Option use some
+from std.Logic use ◌≢◌
 from std.Path use ◌≡◌
 
 abbrev pub switch-rows : goal.switch-rows-given {0}
@@ -32,4 +41,81 @@ switch-rows = record {
       × (now.key + now.least ≤ now.case.key)
       × GapIs now.sw.now.otherwise now.gap;
   loop-key-measure = λ now. now.case.key - now.key;
+}
+
+abbrev pub switch-radial-deposit : goal.switch-radial-deposit-given {0}
+switch-radial-deposit = record {
+  loop-mask = λ now.
+      (now.slot ≤ 64)
+      × (bit_or now.bits (deposit 64 (now.rank / 2 ^ now.slot) now.mask)
+          ≡ deposit 64 now.rank now.mask-initial);
+  loop-mask-measure = λ now. 64 - now.slot;
+}
+
+abbrev pub switch-radial-threshold_words : goal.switch-radial-threshold_words-given {0}
+switch-radial-threshold_words = record {
+  loop-bit = λ now. (now.bit ≤ 6) × Levels now.bias now.bit now.words;
+  loop-degree = λ now.
+      (now.degree ≤ 6) × Plane now.bias now.bit now.plane
+      × Updating now.bias now.bit now.words now.degree;
+  loop-degree-measure = λ now. now.degree;
+}
+
+abbrev pub switch-radial-recognize : goal.switch-radial-recognize-given {0}
+switch-radial-recognize = record {
+  loop-j = λ now.
+      (now.j ≤ now.n)
+      × ((i : ℕ) → i < now.j
+          → bit_or (bit_xor (key_at now.f.now (now.first + i)) now.origin.key) now.variation
+              ≡ now.variation)
+      × ((i : ℕ) → i < now.j
+          → (case_at now.f.now (now.first + i)).to.id ≢ now.origin.to.id
+          → now.second ≡ some (case_at now.f.now (now.first + i)).to);
+  loop-j-2 = λ now.
+      (now.j ≤ now.n)
+      × (now.n ≡ 2 ^ count_ones now.variation)
+      × ((i : ℕ) → i < now.n
+          → (case_at now.f.now (now.first + i)).to.id ≢ now.origin.to.id
+          → (case_at now.f.now (now.first + i)).to ≡ now.b)
+      × (tally now.occupied now.n ≡ now.j)
+      × Indexed
+          (λ i. rank_of now.panels.parts now.panels.shifts now.panels.used
+            (key_at now.f.now (now.first + i)))
+          (λ i. eqb (to_at now.f.now (now.first + i)) now.b.id)
+          now.j now.occupied now.colors;
+  loop-j-3 = λ now. now.j ≤ 2048;
+  loop-hop = λ now. (now.hop < now.n) × (now.left < now.n);
+  loop-hop-measure = λ now. now.hop;
+  loop-i = λ now. (now.i ≤ now.dim) × (now.bias < now.n);
+  loop-j-4 = λ now.
+      (now.j ≤ 2048)
+      × ((k : ℕ) → k / 64 < now.j
+          → marked now.colors k ≡ cond (ltb (count_ones (bit_xor k now.bias)) now.cut)
+              now.at_zero (cond now.at_zero false true));
+}
+
+abbrev pub switch-radial-gather : goal.switch-radial-gather-given {0}
+switch-radial-gather = record {
+  loop-mask = λ now.
+      (now.slot + count_ones now.mask ≤ 32)
+      × (now.bits < 2 ^ now.slot)
+      × (now.bits + 2 ^ now.slot * extract 32 now.value now.mask
+          ≡ extract 32 now.value now.mask-initial);
+  loop-mask-measure = λ now. now.mask;
+}
+
+abbrev pub switch-radial-impl-Projection-new : goal.switch-radial-impl-Projection-new-given {0}
+switch-radial-impl-Projection-new = record {
+  loop-i = λ now.
+      (now.out.used ≤ now.i)
+      × (now.lower + count_ones (now.mask / 2 ^ (now.i * 8)) ≤ 17)
+      × SafeShifts now.out.shifts
+      × PrefixRank now.mask now.i now.lower now.out.parts now.out.shifts now.out.used;
+  loop-word = λ now. Filled now.out-initial.parts now.out.parts now.out.used now.part now.lower now.word;
+}
+
+abbrev pub switch-radial-impl-Projection-read : goal.switch-radial-impl-Projection-read-given {0}
+switch-radial-impl-Projection-read = record {
+  loop-j = λ now.
+      now.ordinal ≡ panel_rank now.self.now.parts now.self.now.shifts now.raw now.j;
 }

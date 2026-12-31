@@ -1,0 +1,852 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
+
+from Prim.Native.Nat use min, bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.expand.types use switch-RawThreshold as RawThreshold
+from Rattle.expand_theory.specs.Choosing use cases_of
+from Rattle.ids.types use Run
+from Rattle.mid.specs.Meaning use target
+from Rattle.mid.types use Func
+from RattleLemmas.Bits use count_ones, extract, deposit
+from RattleLemmas.Proofs.Bits.Packing use extract-zero, extract_odd, extract_even, deposit_odd, deposit_even, deposit-zero
+from RattleLemmas.Proofs.Bits.Counting use count_ones-zero
+from RattleLemmas.Proofs.Lists.Edits use get_or-set_other
+from native.Bits use test_bit-suc, test_bit-zero, test_bit-bit_xor, bit_not_of_lt, test_bit-bit_not
+from native.Bits use test_bit-bit_and, test_bit-two-pow-sub-one
+use Rattle.core.specs.Numbers.Bits as Counts
+from native.Bits use zero-test_bit, test_bit, test_bit-bit_or, test_bit-two-pow
+from native.Bool use eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use get_or, length, get_or-set_same
+from native.Bool use eqb, ltb, leb
+from RattleLemmas.Proofs.Bits.Counting use count_ones_step, count_ones_parts
+from RattleLemmas.Proofs.Numbers use odd_or_even
+from native.Bits use bit_and-bit_or_distrib_right, bit_and-bit_xor_distrib_right, bit_or-zero, bit_xor-eq-zero_iff
+from native.Bits use zero-bit_or, bit_or_step, bit_and-two-pow-sub-one, bit_and_step, bit_xor_step, bit_xor-zero
+from native.Nat use min-eq_left, suc-mul, mul-le-mul_right, mul_comm, mul-add, mul-zero, one-mul
+from native.Bits use bit_or_comm, mul-two-pow-bit_or, two-pow-le-two-pow
+from native.Nat use div-one, mul_assoc, pow-succ'
+from RattleLemmas.Proofs.Numbers use div-two-pow-suc, mod-two-pow-suc
+from RattleLemmas.Proofs.Bits.Counting use count_ones-mod-one, count_ones-mod-two-pow-suc
+from native.Nat use mod-eq_of_lt, div-le_self
+from native.Bits use bit_and-two-pow, test_bit_def, bit_and-le_left, bit_and_comm, bit_and_assoc, bit_and-zero, bit_and-sub-one, two-pow-pos
+from RattleLanguage.Proofs.Usable.Lists use split_bool
+from native.Nat use pow-suc, pow-add, div-div-eq-div-mul, div-add-mod'
+from native.List use get_elem?, set, replicate
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Bool use Bool, cond, true, false
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Use the same word operations as Mid's And, Xor, CountOnes and Ult.
+abbrev pub raw_threshold : RawThreshold → ℕ → Option ℕ
+raw_threshold p word =
+    let turned = bit_and (bit_xor word p.bias) p.varying in
+    cond (eqb (bit_and word (2 ^ 64 - 1 - p.varying)) p.fixed)
+      (some (cond (ltb (count_ones turned) p.cut) p.below.id p.above.id)) none
+
+abbrev pub RawThresholdOf : Func → Run → RawThreshold → Type 0
+RawThresholdOf f rows p =
+    (rows.first + rows.len ≤ f.ncases)
+    × ((word : ℕ) → word < 2 ^ 64
+        → target (cases_of f rows) none word ≡ raw_threshold p word)
+
+-- Removing the lowest set bit consumes one slot in the projection.
+complements : (width a b : ℕ) → a + b + 1 ≡ 2 ^ width → bit_and a b ≡ 0
+complements zero a b sum = grind_qf
+complements (suc width) a b sum =
+    let power = pow-suc 2 width in
+    let rest = complements width (a / 2) (b / 2) omega in
+    grind_qf only (sum, power, rest, bit_and_step a b)
+
+abbrev cleared : ℕ → ℕ → ℕ
+cleared a b = bit_xor a (bit_and a b)
+
+pub removes_one : (width a b : ℕ)
+    → 0 < a → 0 < b → a + b ≡ 2 ^ width
+    → (cleared a b < a) × (count_ones (cleared a b) + 1 ≡ count_ones a)
+removes_one zero a b pos neg sum = absurd omega
+removes_one (suc width) a b pos neg sum =
+    let power = pow-suc 2 width in
+    let step = bit_and_step a b in
+    let bits = bit_xor_step a (bit_and a b) in
+    let counts = count_ones_step (cleared a b) in
+    let original = count_ones_step a in
+    elim (odd_or_even a) [
+      | inl odd ↦
+          let high = complements width (a / 2) (b / 2) omega in
+          let one : bit_and a b ≡ 1 = grind_qf only (power, step, sum, odd, high) in
+          let half : cleared a b / 2 ≡ a / 2 =
+            grind_qf only (bits, one, bit_xor-zero (a / 2)) in
+          grind_qf only (bits, one, half, counts, original, odd, bit_xor-zero (a / 2))
+      | inr even ↦
+          let rest = removes_one width (a / 2) (b / 2) omega omega omega in
+          let half : bit_and a b / 2 ≡ bit_and (a / 2) (b / 2) =
+            grind_qf only (step, even) in
+          let lower : cleared a b / 2 ≡ cleared (a / 2) (b / 2) =
+            grind_qf only (bits, half) in
+          grind_qf only (step, even, bits, lower, counts, original, rest)
+    ]
+
+abbrev pub SafeShifts : List ℕ → Type 0
+SafeShifts shifts = (i shift : ℕ) → get_elem? shifts i ≡ some shift → shift < 64
+
+pub safe_set : (shifts : List ℕ) (i value : ℕ)
+    → SafeShifts shifts → value < 64 → SafeShifts (set shifts i value)
+safe_set [] _ _ _ _ _ _ found = absurd cc
+safe_set (_ ∷ _) zero _ _ fits zero _ found = grind_qf
+safe_set (x ∷ xs) zero _ safe _ (suc j) v found = safe (suc j) v found
+safe_set (x ∷ xs) (suc i) _ safe _ zero v found = safe 0 v found
+safe_set (x ∷ xs) (suc i) value safe fits (suc j) v found =
+    safe_set xs i value (λ k. safe (suc k)) fits j v found
+
+-- Each panel consumes one byte. Count its set bits and retain the
+-- unprocessed high part in the loop invariant, including skipped bytes.
+pub next_panel : (mask i : ℕ)
+    → count_ones (mask / 2 ^ (i * 8))
+       ≡ count_ones (mask / 2 ^ ((i + 1) * 8)) + count_ones (bit_and (mask / 2 ^ (i * 8)) 255)
+next_panel mask i =
+    let n = mask / 2 ^ (i * 8) in
+    let more : (i + 1) * 8 ≡ i * 8 + 8 = omega in
+    let high : mask / 2 ^ ((i + 1) * 8) ≡ n / 256 =
+        rw (more, pow-add 2 (i * 8) 8, ← div-div-eq-div-mul mask (2 ^ (i * 8)) 256) in
+    let low : bit_and n 255 ≡ n % 256 = bit_and-two-pow-sub-one 8 n in
+    let parts = count_ones_parts 8 (n / 256) (n % 256) omega in
+    rw (high, low) (ap count_ones (sym (div-add-mod' n 256)) ∙ parts)
+
+pub safe_zeros : (n : ℕ) → SafeShifts (replicate n 0)
+unfolding replicate
+safe_zeros zero _ _ found = absurd cc
+safe_zeros (suc n) zero _ found = grind_qf
+safe_zeros (suc n) (suc i) v found = safe_zeros n i v found
+
+-- A difference contained in the accumulated mask disappears under its complement.
+pub fixed_key : (key origin mask : ℕ) → mask < 2 ^ 64
+    → bit_or (bit_xor key origin) mask ≡ mask
+    → bit_and key (2 ^ 64 - 1 - mask) ≡ bit_and origin (2 ^ 64 - 1 - mask)
+fixed_key key origin mask fits contained =
+    let fixed = 2 ^ 64 - 1 - mask in
+    let diff = bit_xor key origin in
+    let empty = complements 64 mask fixed omega in
+    let cleared_diff : bit_and diff fixed ≡ 0 =
+      sym (bit_or-zero (bit_and diff fixed))
+        ∙ ap (bit_or (bit_and diff fixed)) (sym empty)
+        ∙ sym (bit_and-bit_or_distrib_right diff mask fixed)
+        ∙ ap (λ x. bit_and x fixed) contained ∙ empty in
+    (bit_xor-eq-zero_iff (bit_and key fixed) (bit_and origin fixed)).0
+      (sym (bit_and-bit_xor_distrib_right key origin fixed) ∙ cleared_diff)
+
+-- The power-of-two guard and the digit selected by trailing_zeros
+-- determine the exact row count.
+pub cube_size : (n k : ℕ) → 0 < n → bit_and n (n - 1) ≡ 0
+    → n / 2 ^ k % 2 ≡ 1 → n ≡ 2 ^ k
+cube_size n k pos one digit =
+    let p = 2 ^ k in
+    let hit : bit_and n p ≡ p = rw (bit_and-two-pow k n, test_bit_def n k, digit) refl in
+    let low = bit_and-le_left n p in
+    let rev = bit_and_comm p n ∙ hit in
+    let empty : p % n ≡ 0 =
+      sym (bit_and-sub-one p n pos one)
+        ∙ ap (λ x. bit_and x (n - 1)) (sym rev)
+        ∙ bit_and_assoc p n (n - 1)
+        ∙ ap (bit_and p) one ∙ bit_and-zero p in
+    elim (split_bool (ltb p n)) [
+      | inl smaller ↦
+          let lt : p < n = grind_qf in
+          absurd (omega (mod-eq_of_lt lt, two-pow-pos k))
+      | inr large ↦ grind_qf
+    ]
+
+-- Both bitmaps address a row by a word index and a bit within that word.
+abbrev pub marked : List ℕ → ℕ → Bool
+marked words i = test_bit (get_or words (i / 64) 0) (i % 64)
+
+abbrev pub mark : List ℕ → ℕ → List ℕ
+mark words i = set words (i / 64) (bit_or (get_or words (i / 64) 0) (2 ^ (i % 64)))
+
+pub marked_here : (words : List ℕ) (i : ℕ)
+    → i / 64 < length words → marked (mark words i) i ≡ true
+marked_here words i room =
+    let bit = i % 64 in
+    rw (get_or-set_same words (i / 64) _ 0 room, test_bit-bit_or, test_bit-two-pow,
+      (eqb-eq-true_iff bit bit).1 refl) grind_qf
+
+pub marked_elsewhere : (words : List ℕ) (i j : ℕ)
+    → i / 64 < length words → j ≢ i → marked (mark words i) j ≡ marked words j
+marked_elsewhere words i j room other =
+    elim (split_bool (eqb (j / 64) (i / 64))) [
+      | inl together ↦
+          let same : j / 64 ≡ i / 64 = grind_qf in
+          let apart : j % 64 ≢ i % 64 = λ hit. other omega in
+          rw (same, get_or-set_same words (i / 64) _ 0 room, test_bit-bit_or, test_bit-two-pow,
+            (eqb-eq-false_iff (j % 64) (i % 64)).1 apart) grind_qf
+      | inr separate ↦
+          let apart : j / 64 ≢ i / 64 = λ hit. absurd grind_qf in
+          rw (get_or-set_other words (i / 64) (j / 64) _ 0 apart) refl
+    ]
+
+-- Count only the ranks in the table, excluding padding in the last word.
+unfoldable pub tally : List ℕ → ℕ → ℕ
+tally words zero = 0
+tally words (suc n) = tally words n + cond (marked words n) 1 0
+
+pub tally_bound : (words : List ℕ) (n : ℕ) → tally words n ≤ n
+unfolding tally
+tally_bound words zero = omega
+tally_bound words (suc n) =
+    let prev = tally_bound words n in
+    elim (split_bool (marked words n)) [
+      | inl present ↦ rw present omega
+      | inr absent ↦ rw absent omega
+    ]
+
+pub tally_full : (words : List ℕ) (n i : ℕ)
+    → tally words n ≡ n → i < n → marked words i ≡ true
+unfolding tally
+tally_full words zero i full before = absurd omega
+tally_full words (suc n) i full before =
+    let bound = tally_bound words n in
+    elim (split_bool (marked words n)) [
+      | inl present ↦
+          let eq = rw present at full in
+          elim (split_bool (ltb i n)) [
+            | inl earlier ↦ tally_full words n i omega grind_qf
+            | inr last ↦ grind_qf
+          ]
+      | inr absent ↦
+          let eq = rw absent at full in
+          absurd omega
+    ]
+
+tally_unchanged : (words : List ℕ) (n i : ℕ)
+    → i / 64 < length words → n ≤ i → tally (mark words i) n ≡ tally words n
+unfolding tally
+tally_unchanged words zero i room after = refl
+tally_unchanged words (suc n) i room after =
+    rw (tally_unchanged words n i room omega, marked_elsewhere words i n room (λ same. absurd omega)) refl
+
+pub tally_step : (words : List ℕ) (n i : ℕ)
+    → i / 64 < length words → i < n → marked words i ≡ false
+    → tally (mark words i) n ≡ tally words n + 1
+unfolding tally
+tally_step words zero i room before clear = absurd omega
+tally_step words (suc n) i room before clear =
+    elim (split_bool (ltb i n)) [
+      | inl earlier ↦
+          let lt : i < n = grind_qf in
+          rw (tally_step words n i room lt clear, marked_elsewhere words i n room (λ same. absurd omega)) omega
+      | inr last ↦
+          let same : n ≡ i = grind_qf in
+          rw (same, tally_unchanged words i i room omega, marked_here words i room, clear) omega
+    ]
+
+zero_word : (n i : ℕ) → get_or (replicate n zero) i 0 ≡ 0
+unfolding replicate
+zero_word zero i = refl
+zero_word (suc n) zero = refl
+zero_word (suc n) (suc i) = zero_word n i
+
+pub tally_zero : (m n : ℕ) → tally (replicate m 0) n ≡ 0
+unfolding tally
+tally_zero m zero = refl
+tally_zero m (suc n) =
+    rw (tally_zero m n, zero_word m (n / 64), zero-test_bit (n % 64)) refl
+
+pub rank_clear : (words : List ℕ) (i : ℕ)
+    → bit_and (get_or words (i / 64) 0) (2 ^ (i % 64)) ≡ 0
+    → marked words i ≡ false
+rank_clear words i empty =
+    elim (split_bool (marked words i)) [
+      | inl present ↦
+          let bad = rw (bit_and-two-pow (i % 64) (get_or words (i / 64) 0), present) at empty in
+          absurd (omega (two-pow-pos (i % 64)))
+      | inr absent ↦ absent
+    ]
+
+-- Reconstruct the compressed ordinal from the populated byte panels.
+abbrev pub panel_rank : List (List ℕ) → List ℕ → ℕ → ℕ → ℕ
+panel_rank parts shifts raw zero = 0
+panel_rank parts shifts raw (suc j) =
+    let shift = get_or shifts j 0 in
+    let byte = bit_and (raw / 2 ^ shift) 255 in
+    bit_or (panel_rank parts shifts raw j) (get_or (get_or parts j []) byte 0)
+
+abbrev pub rank_of : List (List ℕ) → List ℕ → ℕ → ℕ → ℕ
+rank_of parts shifts used raw = panel_rank parts shifts raw (min used 8)
+
+-- The rank of every processed row is occupied and has the right color.
+-- Conversely each occupied rank has a unique witness in the processed prefix.
+mod _ (rank : ℕ → ℕ) (color : ℕ → Bool) where
+  abbrev pub Indexed : ℕ → List ℕ → List ℕ → Type 0
+  Indexed j used colors =
+      ((k : ℕ) → marked used k ≡ false → marked colors k ≡ false)
+      × ((i : ℕ) → i < j → marked used (rank i) ≡ true)
+      × ((k : ℕ) → marked used k ≡ true
+          → (i : ℕ) × (i < j) × (rank i ≡ k) × (marked colors k ≡ color i)
+            × ((t : ℕ) → t < j → rank t ≡ k → t ≡ i))
+
+  pub indexed_zero : (m : ℕ) → Indexed 0 (replicate m 0) (replicate m 0)
+  indexed_zero m =
+      (λ k empty. empty, λ i early. absurd omega, λ k full.
+        absurd (cc (full, zero_word m (k / 64), zero-test_bit (k % 64))))
+
+  pub indexed_next : (j k : ℕ) (used colors after : List ℕ)
+      → Indexed j used colors
+      → k ≡ rank j
+      → k / 64 < length used
+      → marked used k ≡ false
+      → marked after k ≡ color j
+      → ((t : ℕ) → t ≢ k → marked after t ≡ marked colors t)
+      → Indexed (j + 1) (mark used k) after
+  indexed_next j k used colors after prior key room free written kept =
+      let hit = marked_here used k room in
+      let distinct : (i : ℕ) → i < j → rank i ≢ k = λ i before same.
+        absurd (cc (prior.1 i before, same, free)) in
+      (λ t empty.
+        let other : t ≢ k = λ same. absurd (cc (same, empty, hit)) in
+        kept t other ∙ prior.0 t (sym (marked_elsewhere used k t room other) ∙ empty),
+       λ i before.
+        elim (split_bool (ltb i j)) [
+          | inl old ↦
+              let early : i < j = grind_qf in
+              marked_elsewhere used k (rank i) room (distinct i early) ∙ prior.1 i early
+          | inr last ↦
+              let same : i ≡ j = grind_qf in
+              rw (same, ← key) hit
+        ],
+       λ t full.
+        elim (split_bool (eqb t k)) [
+          | inl here ↦
+              let same : t ≡ k = grind_qf in
+              (j, omega, sym key ∙ sym same, rw same written,
+               λ i before eq.
+                elim (split_bool (ltb i j)) [
+                  | inl old ↦ absurd (distinct i grind_qf (eq ∙ same))
+                  | inr last ↦ grind_qf
+                ])
+          | inr there ↦
+              let other : t ≢ k = (eqb-eq-false_iff t k).0 there in
+              let prev = prior.2 t (sym (marked_elsewhere used k t room other) ∙ full) in
+              (prev.0, omega prev.1, prev.2, kept t other ∙ prev.3,
+               λ i before eq.
+                elim (split_bool (ltb i j)) [
+                  | inl old ↦ prev.4 i grind_qf eq
+                  | inr last ↦
+                      let same : i ≡ j = grind_qf in
+                      absurd (other (sym eq ∙ ap rank same ∙ sym key))
+                ])
+        ])
+
+-- At level d a set bit means at least d of the processed bits differ.
+abbrev pub Plane : ℕ → ℕ → ℕ → Type 0
+Plane bias bit plane =
+    (lane : ℕ) → lane < 64 → test_bit plane lane ≡ test_bit (bit_xor lane bias) bit
+
+abbrev pub Level : ℕ → ℕ → List ℕ → ℕ → Type 0
+Level bias bits words d =
+    (lane : ℕ) → lane < 64
+    → test_bit (get_or words d 0) lane ≡ leb d (Counts.count_ones bits (bit_xor lane bias))
+
+abbrev pub Levels : ℕ → ℕ → List ℕ → Type 0
+Levels bias bits words = (d : ℕ) → d < 8 → Level bias bits words d
+
+-- The inner loop descends. Higher levels already reflect the new plane.
+abbrev pub Updating : ℕ → ℕ → List ℕ → ℕ → Type 0
+Updating bias bit words degree =
+    ((d : ℕ) → d ≤ degree → Level bias bit words d)
+    × ((d : ℕ) → degree < d → d < 8 → Level bias (suc bit) words d)
+
+pub count_bound : (bits n : ℕ) → Counts.count_ones bits n ≤ bits
+count_bound zero n = omega
+count_bound (suc bit) n = omega (count_bound bit n)
+
+pub levels_zero : (bias : ℕ) → Levels bias 0 (set (replicate 8 0) 0 (2 ^ 64 - 1))
+unfolding replicate
+levels_zero bias d small lane low =
+    elim (split_bool (eqb d 0)) [
+      | inl first ↦
+          let same : d ≡ 0 = grind_qf in
+          rw (same, get_or-set_same (replicate 8 0) 0 (2 ^ 64 - 1) 0 omega,
+            test_bit-two-pow-sub-one 64 lane) grind_qf
+      | inr later ↦
+          let other : d ≢ 0 = (eqb-eq-false_iff d 0).0 later in
+          rw (get_or-set_other (replicate 8 0) 0 d (2 ^ 64 - 1) 0 other,
+            zero_word 8 d, zero-test_bit lane) grind_qf
+    ]
+
+pub levels_begin : (bias bit : ℕ) (words : List ℕ)
+    → bit < 6 → Levels bias bit words → Updating bias bit words (bit + 1)
+levels_begin bias bit words low old =
+    (λ d before. old d omega,
+      λ d after small lane fits.
+        let n = bit_xor lane bias in
+        let limit = count_bound bit n in
+        rw (old d small lane fits) grind_qf)
+
+pub levels_done : (bias bit : ℕ) (words : List ℕ)
+    → Updating bias bit words 0 → Levels bias (suc bit) words
+levels_done bias bit words updated d small =
+    elim (split_bool (eqb d 0)) [
+      | inl first ↦ λ lane fits. rw (updated.0 d grind_qf lane fits) grind_qf
+      | inr later ↦ updated.1 d grind_qf small
+    ]
+
+abbrev pub raised : List ℕ → ℕ → ℕ → ℕ
+raised words degree plane =
+    bit_or (get_or words degree 0) (bit_and (get_or words (degree - 1) 0) plane)
+
+pub levels_step : (bias bit plane degree : ℕ) (words : List ℕ)
+    → 0 < degree → degree < 8 → degree < length words
+    → Plane bias bit plane → Updating bias bit words degree
+    → Updating bias bit (set words degree (raised words degree plane)) (degree - 1)
+levels_step bias bit plane degree words positive small room digit old =
+    let fresh = raised words degree plane in
+    (λ d before lane low.
+      let different : d ≢ degree = λ same. absurd omega in
+      rw (get_or-set_other words degree d fresh 0 different) (old.0 d omega lane low),
+     λ d after bound lane low.
+      elim (split_bool (eqb d degree)) [
+        | inl here ↦
+            let same : d ≡ degree = grind_qf in
+            let n = bit_xor lane bias in
+            rw (same, get_or-set_same words degree fresh 0 room, test_bit-bit_or, test_bit-bit_and,
+              old.0 degree omega lane low, old.0 (degree - 1) omega lane low,
+              digit lane low, test_bit_def n bit) grind_qf
+        | inr later ↦
+            let different : d ≢ degree = (eqb-eq-false_iff d degree).0 later in
+            rw (get_or-set_other words degree d fresh 0 different) (old.1 d grind_qf bound lane low)
+      ])
+
+-- Enumerate a bit of each lane number from least significant lane to most.
+abbrev pub stripe : ℕ → ℕ → ℕ → ℕ
+stripe bit start zero = 0
+stripe bit start (suc n) = start / 2 ^ bit % 2 + 2 * stripe bit (suc start) n
+
+stripe_digit : (bit start n lane : ℕ) → lane < n
+    → test_bit (stripe bit start n) lane ≡ test_bit (start + lane) bit
+stripe_digit bit start zero lane low = absurd omega
+stripe_digit bit start (suc n) zero low =
+    rw (test_bit-zero, test_bit_def (start + 0) bit) grind_qf
+stripe_digit bit start (suc n) (suc lane) low =
+    let half : stripe bit start (suc n) / 2 ≡ stripe bit (suc start) n = omega in
+    let same : start + suc lane ≡ suc start + lane = omega in
+    rw (test_bit-suc, half, same) (stripe_digit bit (suc start) n lane omega)
+
+pub plane_direct : (bias bit : ℕ) → bit_and (bias / 2 ^ bit) 1 ≡ 0
+    → Plane bias bit (stripe bit 0 64)
+plane_direct bias bit clear lane low =
+    let off : test_bit bias bit ≡ false =
+      grind_qf (bit_and-two-pow-sub-one 1 (bias / 2 ^ bit), test_bit_def bias bit) in
+    let same : 0 + lane ≡ lane = omega in
+    rw (stripe_digit bit 0 64 lane low, same, test_bit-bit_xor, off) grind_qf
+
+pub plane_inverse : (bias bit : ℕ) → bit_and (bias / 2 ^ bit) 1 ≢ 0
+    → stripe bit 0 64 < 2 ^ 64
+    → Plane bias bit (2 ^ 64 - 1 - stripe bit 0 64)
+plane_inverse bias bit set_bit fits lane low =
+    let on : test_bit bias bit ≡ true =
+      grind_qf (bit_and-two-pow-sub-one 1 (bias / 2 ^ bit), test_bit_def bias bit) in
+    let same : 0 + lane ≡ lane = omega in
+    rw (← bit_not_of_lt 64 (stripe bit 0 64) fits, test_bit-bit_not,
+      stripe_digit bit 0 64 lane low, same, test_bit-bit_xor, on) grind_qf
+
+-- The number of selected places determines the range of the compressed key.
+pub extract_range : (width mask key : ℕ) → mask < 2 ^ width
+    → extract width key mask < 2 ^ count_ones mask
+extract_range zero mask key fits =
+    let empty : mask ≡ 0 = omega in
+    rw (extract-zero key mask, empty, count_ones-zero) omega
+extract_range (suc width) mask key fits =
+    let power = pow-suc 2 width in
+    let bits = count_ones_step mask in
+    let half = extract_range width (mask / 2) (key / 2) omega in
+    elim (odd_or_even mask) [
+      | inl odd ↦
+          let more : count_ones mask ≡ suc (count_ones (mask / 2)) = omega in
+          rw (extract_odd width key mask odd, more, pow-suc 2 (count_ones (mask / 2))) omega
+      | inr even ↦
+          let same : count_ones mask ≡ count_ones (mask / 2) = omega in
+          rw (extract_even width key mask even, same) half
+    ]
+
+-- Keep the unselected bits fixed. Equal ranks then give equal original keys.
+pub extract_unique : (width mask outside x y : ℕ)
+    → mask + outside + 1 ≡ 2 ^ width
+    → x < 2 ^ width → y < 2 ^ width
+    → bit_and x outside ≡ bit_and y outside
+    → extract width x mask ≡ extract width y mask
+    → x ≡ y
+extract_unique zero mask outside x y total left right fixed packed = omega
+extract_unique (suc width) mask outside x y total left right fixed packed =
+    let power = pow-suc 2 width in
+    let first = bit_and_step x outside in
+    let second = bit_and_step y outside in
+    let rest : bit_and (x / 2) (outside / 2) ≡ bit_and (y / 2) (outside / 2) = grind_qf in
+    let finish = extract_unique width (mask / 2) (outside / 2) (x / 2) (y / 2)
+      omega omega omega rest in
+    elim (odd_or_even mask) [
+      | inl odd ↦
+          let a = extract_odd width x mask odd in
+          let b = extract_odd width y mask odd in
+          let upper = finish omega in
+          omega
+      | inr even ↦
+          let upper = finish (sym (extract_even width x mask even) ∙ packed ∙ extract_even width y mask even) in
+          grind_qf
+    ]
+
+-- Comparing compressed ranks has the same distance as comparing the
+-- selected bits of the key with a bias deposited at those places.
+pub packed_count : (width mask key bias : ℕ)
+    → mask < 2 ^ width → bias < 2 ^ count_ones mask
+    → count_ones (bit_xor (extract width key mask) bias)
+      ≡ count_ones (bit_and (bit_xor key (deposit width bias mask)) mask)
+packed_count zero mask key bias fits small =
+    let empty : mask ≡ 0 = omega in
+    let low : bias ≡ 0 = omega (rw (empty, count_ones-zero) at small) in
+    rw (extract-zero key mask, low, bit_xor-zero 0, empty, bit_and-zero) refl
+packed_count (suc width) mask key bias fits small =
+    let power = pow-suc 2 width in
+    let bits = count_ones_step mask in
+    let packed = extract (suc width) key mask in
+    let spread = deposit (suc width) bias mask in
+    let x = bit_xor packed bias in
+    let y = bit_xor key spread in
+    let z = bit_and y mask in
+    let upper_x = bit_xor_step packed bias in
+    let upper_y = bit_xor_step key spread in
+    let masked = bit_and_step y mask in
+    let cx = count_ones_step x in
+    let cz = count_ones_step z in
+    elim (odd_or_even mask) [
+      | inl odd ↦
+          let more : count_ones mask ≡ suc (count_ones (mask / 2)) = omega in
+          let room = rw (more, pow-suc 2 (count_ones (mask / 2))) at small in
+          let ex = extract_odd width key mask odd in
+          let dep = deposit_odd width bias mask odd in
+          let rest = packed_count width (mask / 2) (key / 2) (bias / 2) omega omega in
+          let px : packed / 2 ≡ extract width (key / 2) (mask / 2) = omega in
+          let py : spread / 2 ≡ deposit width (bias / 2) (mask / 2) = omega in
+          let xm : x / 2 ≡ bit_xor (extract width (key / 2) (mask / 2)) (bias / 2) =
+            rw (← px) omega in
+          let ym : y / 2 ≡ bit_xor (key / 2) (deposit width (bias / 2) (mask / 2)) =
+            rw (← py) omega in
+          let zm : z / 2 ≡ bit_and (y / 2) (mask / 2) = grind_qf in
+          grind_qf
+      | inr even ↦
+          let same : count_ones mask ≡ count_ones (mask / 2) = omega in
+          let ex = extract_even width key mask even in
+          let dep = deposit_even width bias mask even in
+          let rest = packed_count width (mask / 2) (key / 2) bias omega (rw (← same) small) in
+          let py : spread / 2 ≡ deposit width bias (mask / 2) = omega in
+          let ym : y / 2 ≡ bit_xor (key / 2) (deposit width bias (mask / 2)) =
+            rw (← py) omega in
+          let zm : z / 2 ≡ bit_and (y / 2) (mask / 2) = grind_qf in
+          grind_qf
+    ]
+
+abbrev pub Projects : ℕ → List (List ℕ) → List ℕ → ℕ → Type 0
+Projects mask parts shifts used =
+    (key : ℕ) → key < 2 ^ 64 → rank_of parts shifts used key ≡ extract 64 key mask
+
+pub deposit_empty : (w r : ℕ) → deposit w r 0 ≡ 0
+deposit_empty zero r = deposit-zero r 0
+deposit_empty (suc w) r = rw (deposit_even w r 0 refl, deposit_empty w r) refl
+
+pub deposit_blank : (w m : ℕ) → deposit w 0 m ≡ 0
+deposit_blank zero m = deposit-zero 0 m
+deposit_blank (suc w) m =
+    let prev = deposit_blank w (m / 2) in
+    elim (odd_or_even m) [
+      | inl odd ↦ rw (deposit_odd w 0 m odd, prev) refl
+      | inr even ↦ rw (deposit_even w 0 m even, prev) refl
+    ]
+
+abbrev pub chosen_bit : ℕ → ℕ → ℕ
+chosen_bit r one = cond (eqb (r % 2) 1) one 0
+
+-- Remove the least selected place. It consumes exactly one rank bit,
+-- even when that bit is zero.
+pub spread_step : (w a b r : ℕ) → 0 < a → 0 < b → a + b ≡ 2 ^ w
+    → deposit w r a ≡ bit_or (chosen_bit r (bit_and a b)) (deposit w (r / 2) (cleared a b))
+spread_step zero a b r pos neg sum = absurd omega
+spread_step (suc w) a b r pos neg sum =
+    let power = pow-suc 2 w in
+    let one = bit_and a b in
+    let next = cleared a b in
+    let axis = bit_and_step a b in
+    let strip = bit_xor_step a one in
+    elim (odd_or_even a) [
+      | inl odd ↦
+          let zero_high = complements w (a / 2) (b / 2) omega in
+          let single : one ≡ 1 = grind_qf in
+          let even : next % 2 ≡ 0 = grind_qf (bit_xor-zero (a / 2)) in
+          let half : next / 2 ≡ a / 2 = grind_qf (bit_xor-zero (a / 2)) in
+          let flag : chosen_bit r one ≡ r % 2 = grind_qf in
+          let rest = deposit w (r / 2) (a / 2) in
+          rw (deposit_odd w r a odd, flag, deposit_even w (r / 2) next even, half,
+            bit_or_step (r % 2) (2 * rest)) (grind_qf (zero-bit_or rest))
+      | inr even ↦
+          let high = bit_and (a / 2) (b / 2) in
+          let mask = cleared (a / 2) (b / 2) in
+          let half : one / 2 ≡ high = grind_qf in
+          let aligned : next % 2 ≡ 0 = grind_qf in
+          let shifted : next / 2 ≡ mask = grind_qf in
+          let flag : chosen_bit r one ≡ 2 * chosen_bit r high = grind_qf in
+          let prev = spread_step w (a / 2) (b / 2) r omega omega omega in
+          let rest = deposit w (r / 2) mask in
+          rw (deposit_even w r a even, deposit_even w (r / 2) next aligned, shifted, flag, prev,
+            bit_or_step (2 * chosen_bit r high) (2 * rest)) grind_qf
+    ]
+
+pub extract_empty : (w value : ℕ) → extract w value 0 ≡ 0
+extract_empty zero value = extract-zero value 0
+extract_empty (suc w) value = extract_even w value 0 refl ∙ extract_empty w (value / 2)
+
+abbrev pub picked : ℕ → ℕ → ℕ
+picked value one = cond (eqb (bit_and value one) 0) 0 1
+
+-- Reading the least selected place produces the low bit of the packed word.
+pub gather_step : (w a b value : ℕ) → 0 < a → 0 < b → a + b ≡ 2 ^ w
+    → extract w value a ≡ picked value (bit_and a b) + 2 * extract w value (cleared a b)
+gather_step zero a b value pos neg sum = absurd omega
+gather_step (suc w) a b value pos neg sum =
+    let power = pow-suc 2 w in
+    let one = bit_and a b in
+    let next = cleared a b in
+    let axis = bit_and_step a b in
+    let strip = bit_xor_step a one in
+    elim (odd_or_even a) [
+      | inl odd ↦
+          let zero_high = complements w (a / 2) (b / 2) omega in
+          let single : one ≡ 1 = grind_qf in
+          let even : next % 2 ≡ 0 = grind_qf (bit_xor-zero (a / 2)) in
+          let half : next / 2 ≡ a / 2 = grind_qf (bit_xor-zero (a / 2)) in
+          let flag : picked value one ≡ value % 2 =
+            grind_qf (bit_and-two-pow-sub-one 1 value) in
+          rw (extract_odd w value a odd, flag, extract_even w value next even, half) refl
+      | inr even ↦
+          let high = bit_and (a / 2) (b / 2) in
+          let mask = cleared (a / 2) (b / 2) in
+          let half : one / 2 ≡ high = grind_qf in
+          let aligned : next % 2 ≡ 0 = grind_qf in
+          let shifted : next / 2 ≡ mask = grind_qf in
+          let flag : picked value one ≡ picked (value / 2) high =
+            grind_qf (bit_and_step value one) in
+          let prev = gather_step w (a / 2) (b / 2) (value / 2) omega omega omega in
+          rw (extract_even w value a even, extract_even w value next aligned, shifted, flag) prev
+    ]
+
+-- Zero padding of the mask consumes no extra output places.
+pub extract_padded : (width extra x mask : ℕ) → mask < 2 ^ width
+    → extract (width + extra) x mask ≡ extract width x mask
+extract_padded zero extra x mask fits =
+    let empty : mask ≡ 0 = omega in
+    rw (empty, extract_empty, extract_empty) refl
+extract_padded (suc w) extra x mask fits =
+    let width : suc w + extra ≡ suc (w + extra) = omega in
+    let half = extract_padded w extra (x / 2) (mask / 2) (omega (pow-suc 2 w)) in
+    rw width (elim (odd_or_even mask) [
+      | inl odd ↦ rw (extract_odd (w + extra) x mask odd, extract_odd w x mask odd, half) refl
+      | inr even ↦ rw (extract_even (w + extra) x mask even, extract_even w x mask even, half) refl
+    ])
+
+-- Splitting the input at a byte boundary splits the output at the
+-- population count of the lower part of the mask.
+pub extract_split : (width k x mask : ℕ) → k ≤ width
+    → extract width x mask
+      ≡ extract k (x % 2 ^ k) (mask % 2 ^ k)
+        + 2 ^ count_ones (mask % 2 ^ k) * extract (width - k) (x / 2 ^ k) (mask / 2 ^ k)
+extract_split w zero x mask inside =
+    let same : w - 0 ≡ w = omega in
+    rw (extract-zero, count_ones-mod-one mask, same, div-one x, div-one mask) omega
+extract_split zero (suc k) x mask inside = absurd omega
+extract_split (suc w) (suc k) x mask inside =
+    let smaller = extract_split w k (x / 2) (mask / 2) omega in
+    let lo = x % 2 ^ suc k in
+    let low = mask % 2 ^ suc k in
+    let offset = count_ones (mask / 2 % 2 ^ k) in
+    let high = extract (w - k) (x / 2 / 2 ^ k) (mask / 2 / 2 ^ k) in
+    let xv = mod-two-pow-suc x k in
+    let mv = mod-two-pow-suc mask k in
+    let xh : lo / 2 ≡ x / 2 % 2 ^ k = omega in
+    let mh : low / 2 ≡ mask / 2 % 2 ^ k = omega in
+    let left : suc w - suc k ≡ w - k = omega in
+    let count = count_ones-mod-two-pow-suc mask k in
+    rw (left, div-two-pow-suc x k, div-two-pow-suc mask k)
+      (elim (odd_or_even mask) [
+        | inl odd ↦
+            let step : count_ones low ≡ suc offset = omega in
+            let twice : 2 ^ suc offset * high ≡ 2 * (2 ^ offset * high) =
+              rw (pow-succ' 2 offset, mul_assoc) refl in
+            rw (extract_odd w x mask odd, extract_odd k lo low omega, xh, mh, step, twice) omega
+        | inr even ↦
+            let step : count_ones low ≡ offset = omega in
+            rw (extract_even w x mask even, extract_even k lo low omega, xh, mh, step) smaller
+      ])
+
+-- The runtime builds one 32-bit entry per byte value, although the
+-- source key and remaining mask are 64-bit words.
+pub extract_byte : (x mask : ℕ) → mask < 2 ^ 64
+    → extract 64 x mask
+      ≡ extract 32 (bit_and x 255) (bit_and mask 255)
+        + 2 ^ count_ones (bit_and mask 255) * extract 64 (x / 256) (mask / 256)
+extract_byte x mask fits =
+    let lo = extract_padded 8 24 (x % 256) (mask % 256) omega in
+    let hi = extract_padded 56 8 (x / 256) (mask / 256) omega in
+    rw (bit_and-two-pow-sub-one 8 x, bit_and-two-pow-sub-one 8 mask, lo, hi)
+      (extract_split 64 8 x mask omega)
+
+abbrev pub remaining : ℕ → ℕ → ℕ → ℕ
+remaining key mask i = extract 64 (key / 2 ^ (i * 8)) (mask / 2 ^ (i * 8))
+
+pub remaining_step : (key mask i : ℕ) → mask < 2 ^ 64
+    → remaining key mask i
+      ≡ extract 32 (bit_and (key / 2 ^ (i * 8)) 255) (bit_and (mask / 2 ^ (i * 8)) 255)
+        + 2 ^ count_ones (bit_and (mask / 2 ^ (i * 8)) 255) * remaining key mask (i + 1)
+remaining_step key mask i fits =
+    let power : 2 ^ ((i + 1) * 8) ≡ 2 ^ (i * 8) * 256 =
+      let more : (i + 1) * 8 ≡ i * 8 + 8 = omega in
+      rw (more, pow-add 2 (i * 8) 8) refl in
+    let low : mask / 2 ^ (i * 8) < 2 ^ 64 = omega (div-le_self mask (2 ^ (i * 8))) in
+    rw (power, ← div-div-eq-div-mul key (2 ^ (i * 8)) 256,
+        ← div-div-eq-div-mul mask (2 ^ (i * 8)) 256)
+      (extract_byte (key / 2 ^ (i * 8)) (mask / 2 ^ (i * 8)) low)
+
+-- The prefix handles exactly the bits below the next input byte.
+abbrev pub PrefixRank : ℕ → ℕ → ℕ → List (List ℕ) → List ℕ → ℕ → Type 0
+PrefixRank mask i lower parts shifts used =
+    (key : ℕ) → key < 2 ^ 64 →
+      (panel_rank parts shifts key used < 2 ^ lower)
+      × (panel_rank parts shifts key used + 2 ^ lower * remaining key mask i ≡ extract 64 key mask)
+
+abbrev pub Filled : List (List ℕ) → List (List ℕ) → ℕ → ℕ → ℕ → ℕ → Type 0
+Filled old parts used part lower word =
+    ((j : ℕ) → j < used → get_or parts j [] ≡ get_or old j [])
+    × ((b : ℕ) → b < word → get_or (get_or parts used []) b 0 ≡ extract 32 b part * 2 ^ lower)
+
+pub same_prefix : (old parts : List (List ℕ)) (shifts : List ℕ) (used shift key j : ℕ)
+    → ((k : ℕ) → k < used → get_or parts k [] ≡ get_or old k [])
+    → j ≤ used → panel_rank parts (set shifts used shift) key j ≡ panel_rank old shifts key j
+same_prefix old parts shifts used shift key zero rows le = refl
+same_prefix old parts shifts used shift key (suc j) rows le =
+    let diff : j ≢ used = λ same. absurd omega in
+    rw (same_prefix old parts shifts used shift key j rows omega, rows j omega,
+        get_or-set_other shifts used j shift 0 diff) refl
+
+pub prefix_skip : (mask i lower : ℕ) (parts : List (List ℕ)) (shifts : List ℕ) (used : ℕ)
+    → mask < 2 ^ 64 → bit_and (mask / 2 ^ (i * 8)) 255 ≡ 0
+    → PrefixRank mask i lower parts shifts used
+    → PrefixRank mask (i + 1) lower parts shifts used
+prefix_skip mask i lower parts shifts used fits empty prior key small =
+    let split = remaining_step key mask i fits in
+    let step = rw (empty, extract_empty, count_ones-zero) at split in
+    let same : remaining key mask i ≡ remaining key mask (i + 1) = omega in
+    ((prior key small).0, rw (← same) (prior key small).1)
+
+pub prefix_done : (mask lower : ℕ) (parts : List (List ℕ)) (shifts : List ℕ) (used : ℕ)
+    → mask < 2 ^ 64 → used ≤ 8 → PrefixRank mask 8 lower parts shifts used
+    → Projects mask parts shifts used
+prefix_done mask lower parts shifts used fits bound prior key small =
+    let end : mask / 2 ^ (8 * 8) ≡ 0 = omega in
+    let full = (prior key small).1 in
+    let done = rw (end, extract_empty, mul-zero) at full in
+    rw (min-eq_left bound) omega
+
+pub prefix_start : (mask : ℕ) (parts : List (List ℕ)) (shifts : List ℕ)
+    → PrefixRank mask 0 0 parts shifts 0
+prefix_start mask parts shifts key small =
+    (omega, rw (div-one key, div-one mask, one-mul) omega)
+
+pub packed_sum : (prefix lower part b : ℕ)
+    → prefix < 2 ^ lower → part < 2 ^ 32
+    → prefix + extract 32 b part * 2 ^ lower < 2 ^ (lower + count_ones part)
+packed_sum prefix lower part b low fits =
+    let x = extract 32 b part in
+    let step : suc x ≤ 2 ^ count_ones part = omega (extract_range 32 part b fits) in
+    let full = mul-le-mul_right (2 ^ lower) step in
+    rw (pow-add, mul_comm (2 ^ lower) (2 ^ count_ones part))
+      (omega (rw (suc-mul) at full))
+
+pub fill_next : (old parts : List (List ℕ)) (row : List ℕ) (used part lower word value : ℕ)
+    → used < length parts → word < length row → get_or parts used [] ≡ row
+    → part < 2 ^ 32 → lower + count_ones part ≤ 17
+    → value ≡ extract 32 word part
+    → Filled old parts used part lower word
+    → Filled old (set parts used (set row word ((value * 2 ^ lower) % 2 ^ 32)))
+        used part lower (word + 1)
+fill_next old parts row used part lower word value room index same fits limit eq prior =
+    let size = packed_sum 0 lower part word (two-pow-pos lower) fits in
+    let safe : value * 2 ^ lower < 2 ^ 32 =
+      omega (two-pow-le-two-pow (lower + count_ones part) 32 omega, rw (← eq) at size) in
+    (λ j before.
+        let apart : j ≢ used = λ hit. absurd omega in
+        rw (get_or-set_other parts used j _ [] apart) (prior.0 j before),
+     λ b before.
+        rw (get_or-set_same parts used _ [] room)
+          (elim (split_bool (eqb b word)) [
+             | inl hit ↦
+                 let equal = (eqb-eq-true_iff b word).0 hit in
+                 rw (equal, get_or-set_same row word _ 0 index, mod-eq_of_lt safe, eq) refl
+             | inr miss ↦
+                 let diff = (eqb-eq-false_iff b word).0 miss in
+                 rw (get_or-set_other row word b _ 0 diff, ← same) (prior.1 b grind_qf)
+           ]))
+
+pub prefix_next : (mask i lower : ℕ) (old parts : List (List ℕ)) (shifts : List ℕ)
+    (used shift part word : ℕ)
+    → mask < 2 ^ 64 → used < length shifts → shift ≡ i * 8
+    → part ≡ bit_and (mask / 2 ^ shift) 255 → part < 2 ^ 32 → 256 ≤ word
+    → PrefixRank mask i lower old shifts used
+    → Filled old parts used part lower word
+    → PrefixRank mask (i + 1) (lower + count_ones part) parts (set shifts used shift) (suc used)
+prefix_next mask i lower old parts shifts used shift part word fits room offset chunk bound all prior rows key small =
+    let prefix = panel_rank old shifts key used in
+    let b = bit_and (key / 2 ^ shift) 255 in
+    let byte : b < word = omega (bit_and-two-pow-sub-one 8 (key / 2 ^ shift)) in
+    let low = (prior key small).0 in
+    let added : panel_rank parts (set shifts used shift) key (suc used)
+          ≡ prefix + extract 32 b part * 2 ^ lower =
+      rw (same_prefix old parts shifts used shift key used rows.0 omega,
+          get_or-set_same shifts used shift 0 room, rows.1 b byte, bit_or_comm,
+          mul-two-pow-bit_or lower _ prefix low) omega in
+    let whole = (prior key small).1 in
+    let step = remaining_step key mask i fits in
+    let split : remaining key mask i ≡ extract 32 b part + 2 ^ count_ones part * remaining key mask (i + 1) =
+      rw (chunk, offset) step in
+    let total = rw (split, mul-add, ← mul_assoc) at whole in
+    (rw (added) (packed_sum prefix lower part b low bound),
+      rw (added, pow-add, mul_comm (extract 32 b part) (2 ^ lower)) omega)
+
+-- The guard takes the original default exactly when no row matches.
+abbrev with_default : Option ℕ → Option ℕ → Option ℕ
+with_default none d = d
+with_default (some l) d = some l
+
+target_default : (cs : List (ℕ × ℕ)) (d : Option ℕ) (x : ℕ)
+    → target cs d x ≡ with_default (target cs none x) d
+target_default [] d x = refl
+target_default (c ∷ cs) d x =
+    elim (split_bool (eqb c.0 x)) [
+      | inl hit ↦ rw (hit) refl
+      | inr miss ↦ rw (miss) (target_default cs d x)
+    ]
+
+abbrev pub guard_bit : RawThreshold → ℕ → Bool
+guard_bit p x = eqb (bit_and x (2 ^ 64 - 1 - p.varying)) p.fixed
+
+abbrev pub threshold_bit : RawThreshold → ℕ → Bool
+threshold_bit p x = ltb (count_ones (bit_and (bit_xor x p.bias) p.varying)) p.cut
+
+pub threshold_target : (f : Func) (rows : Run) (p : RawThreshold) (d : Option ℕ) (x : ℕ)
+    → RawThresholdOf f rows p → x < 2 ^ 64
+    → target (cases_of f rows) d x
+      ≡ cond (guard_bit p x) (some (cond (threshold_bit p x) p.below.id p.above.id)) d
+threshold_target f rows p d x certified small =
+    rw (target_default (cases_of f rows) d x, certified.1 x small)
+      (elim (split_bool (guard_bit p x)) [
+        | inl hit ↦ rw (hit) refl
+        | inr miss ↦ rw (miss) refl
+      ])

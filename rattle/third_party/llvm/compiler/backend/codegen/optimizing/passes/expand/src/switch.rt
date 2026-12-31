@@ -1,3 +1,6 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// Modified by TOS Network in 2026.
 //===- LowerSwitch.cpp - Eliminate Switch instructions --------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -7,11 +10,13 @@
 //===----------------------------------------------------------------------===//
 // Modified by Anthropic, 2026-12-14
 
-//! A switch as a tree of comparisons and tests of masks, whose leaves are jumps and jump tables.
-//! The keys are sorted and distinct, so the arithmetic on them cannot wrap.
+//! A complete two-target switch may use a fixed-bit guard and a population-count threshold.
+//! Otherwise build a tree of comparisons and mask tests with jumps and jump tables at its leaves.
+//! The tree uses sorted, distinct keys so its arithmetic cannot wrap.
 
 pub mod guarded;
 pub mod masks;
+mod radial;
 pub mod spans;
 
 ghost { from Rattle.expand.specs.Deciding use decided, deciding };
@@ -56,6 +61,16 @@ const MAX_CHAIN_SPANS: u32 = 4;
 const MAX_DEPTH: u32 = 84;
 
 const ROOM: usize = MAX_DEPTH as usize;
+
+#[derive(Clone, Copy)]
+struct RawThreshold {
+    varying: u64,
+    fixed: u64,
+    bias: u64,
+    cut: usize,
+    below: Label,
+    above: Label,
+}
 
 #[derive(Clone, Copy)]
 struct Switch {
@@ -144,6 +159,9 @@ pub(crate) fn choose_keeping(
         × Leaves out.old out.new block.id (end_of f.now (Term.Switch on cases otherwise))
     }
 {
+    if !only_first && first.is_none() && radial::try_lower(f, out, block, on, cases, otherwise) {
+        return;
+    }
     let sorted = spans::sorted(f, cases, out);
     if out.full {
         return;
