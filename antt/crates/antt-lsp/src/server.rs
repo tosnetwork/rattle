@@ -185,12 +185,12 @@ impl<'f> Server<'f> {
                 .get(..5)
                 .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
         {
-            let path = without_dot_segments(&uri_to_path(uri));
+            let path = uri_to_path(uri);
             if path.starts_with('/')
                 && let Some(open) = self.docs.keys().find(|key| {
                     key.get(..5)
                         .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
-                        && without_dot_segments(&uri_to_path(key)) == path
+                        && same_document_path(&path, &uri_to_path(key))
                 })
             {
                 params["textDocument"]["uri"] = Value::String(open.clone());
@@ -886,6 +886,33 @@ pub fn path_to_uri(path: &str) -> String {
         }
     }
     s
+}
+
+/// An editor can name an unsaved file, so the file itself need not exist.
+/// Only fold a parent step across an ordinary directory or a missing component.
+/// Across a directory symlink, the filesystem follows the link before taking
+/// the parent. If inspection fails, keep the two spellings separate.
+fn same_document_path(a: &str, b: &str) -> bool {
+    fn can_fold(path: &str) -> bool {
+        let mut prefix = std::path::PathBuf::from("/");
+        for part in path.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    match std::fs::symlink_metadata(&prefix) {
+                        Ok(meta) if meta.is_dir() => {}
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                        _ => return false,
+                    }
+                    prefix.pop();
+                }
+                name => prefix.push(name),
+            }
+        }
+        true
+    }
+
+    a == b || (without_dot_segments(a) == without_dot_segments(b) && can_fold(a) && can_fold(b))
 }
 
 /// An absolute `path` without its `.`, `..` and empty segments, as RFC 3986 §5.2.4 takes them out of a URI:

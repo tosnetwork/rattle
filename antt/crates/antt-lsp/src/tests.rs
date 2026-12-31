@@ -424,6 +424,45 @@ fn a_definition_through_an_alias_uses_the_unsaved_edit() {
     assert!(reply(3).get("error").is_some());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_parent_after_a_directory_link_keeps_two_documents_separate() {
+    use crate::server::path_to_uri;
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("antt-lsp-parent-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::create_dir_all(dir.join("other/child")).unwrap();
+    std::os::unix::fs::symlink("other/child", dir.join("link")).unwrap();
+    let uri = |name| path_to_uri(dir.join(name).to_str().unwrap());
+    let first = uri("a.antt");
+    let second = uri("link/../a.antt");
+    let mut replies = Vec::new();
+    for saved in [true, false] {
+        if saved {
+            fs::write(dir.join("a.antt"), "first").unwrap();
+            fs::write(dir.join("other/a.antt"), "second").unwrap();
+        } else {
+            fs::remove_file(dir.join("a.antt")).unwrap();
+            fs::remove_file(dir.join("other/a.antt")).unwrap();
+        }
+        let (out, _) = session(&[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+                "textDocument":{"uri":first,"languageId":"antt","version":1,"text":"use def"}}}),
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+                "textDocument":{"uri":second,"languageId":"antt","version":1,"text":"other"}}}),
+            json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":second}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{
+                "textDocument":{"uri":first},"position":{"line":0,"character":1}}}),
+        ]);
+        replies.push(out.into_iter().find(|m| m["id"] == 2).unwrap());
+    }
+    fs::remove_dir_all(dir).unwrap();
+    for reply in replies {
+        assert_eq!(reply["result"][0]["uri"], first, "{reply}");
+    }
+}
+
 #[test]
 fn large_definition_positions_do_not_wrap_to_a_use() {
     let mut msgs = vec![
