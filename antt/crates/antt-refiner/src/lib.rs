@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The core of the elaborator (docs/elaborator/crates.md): from the tree of a group to the parts that the kernel is given, or to a
 //! refusal as data.
@@ -26,6 +28,8 @@ mod ahead;
 mod audit;
 mod block;
 mod call;
+// we keep the module name since only the filename con.rs is reserved on Windows
+#[path = "constructors.rs"]
 mod con;
 mod cube;
 mod cx;
