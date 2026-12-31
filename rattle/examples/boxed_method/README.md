@@ -23,13 +23,15 @@ Both ordinary calls have the same spelling apart from the receiver.
 From the inner `rattle/` directory on Linux with a built compiler, run
 
 ```sh
+set -e
 bazel test --define checked=off //examples/boxed_method:all
 out=$(mktemp -d)
 rustc --version
 for file in src/main.rs qualified.rs; do
-    rustc --edition=2021 --emit=mir="$out/calls.mir",link="$out/example" "examples/boxed_method/$file"
-    "$out/example"
-    grep 'as Which>::which' "$out/calls.mir"
+    name=${file##*/}
+    rustc --edition=2021 --emit=mir="$out/$name.mir",link="$out/$name.bin" "examples/boxed_method/$file"
+    "$out/$name.bin"
+    grep 'as Which>::which' "$out/$name.mir"
 done
 ```
 
