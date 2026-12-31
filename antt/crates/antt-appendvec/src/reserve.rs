@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The reservation under an [`AppendVec`](crate::AppendVec): `cap` bytes of address space
 //! mapped `PROT_NONE` — committed nowhere, charged against no overcommit limit in any Linux
@@ -226,6 +228,11 @@ impl Drop for Region {
         debug_assert_eq!(r, 0, "munmap failed: errno {}", errno());
     }
 }
+
+/// The smallest page that any system antt runs on maps. A reservation starts on a page, so it is
+/// aligned to this much everywhere, whatever [`page_size`] says on the machine at hand; an element
+/// type aligned to no more fits every reservation (`AppendVec::with_capacity`).
+pub(crate) const SMALLEST_PAGE: usize = 4096;
 
 fn page_size() -> usize {
     // SAFETY: sysconf has no preconditions.

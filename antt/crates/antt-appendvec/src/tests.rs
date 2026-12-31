@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 use super::*;
 
@@ -38,6 +40,23 @@ fn push_publish_get_truncate() {
     r1.refresh();
     assert_eq!(r1.slice(10, 14), &[200, 7, 8, 9]);
     assert!(r1.slice(5, 5).is_empty());
+}
+
+/// An element aligned to the smallest page, the most that `with_capacity` takes, is written and
+/// read back in place: the reservation starts on a page, so each of its slots is aligned. (A
+/// zero-sized element, or one aligned to more, does not compile: see `with_capacity`.)
+#[test]
+fn an_element_aligned_to_the_smallest_page_is_stored() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    #[repr(align(4096))]
+    struct Paged(u32);
+    let (v, mut w) = AppendVec::<Paged>::with_capacity(3).unwrap();
+    for i in 0..3 {
+        assert_eq!(w.push(Paged(i)).unwrap(), i as usize);
+    }
+    w.publish();
+    let r = v.reader();
+    assert_eq!((r.get(0), r.get(2)), (Paged(0), Paged(2)));
 }
 
 #[test]
