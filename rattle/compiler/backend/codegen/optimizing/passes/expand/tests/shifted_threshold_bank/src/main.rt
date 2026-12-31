@@ -103,7 +103,10 @@ fn check_rows(f: &mut Func, out: &mut Func, dims: usize, stuck: bool, duplicate:
     for j in 0..n {
         let ordinal = (j.wrapping_mul(0x9e37_79b9usize) + 173) & (n - 1);
         let raw = if duplicate && j == n - 1 { raw_key(173, dims) } else { raw_key(ordinal, dims) };
-        let to = if label_for(ordinal, dims) == 7 { a } else { b };
+        // Give the last copy the other destination so last-wins sorting is observable.
+        let to = if duplicate && j == n - 1 {
+            if label_for(173, dims) == 7 { b } else { a }
+        } else if label_for(ordinal, dims) == 7 { a } else { b };
         build::push_case(f, Case { key: raw, to });
     }
     let run = run::from(0, f.ncases);
@@ -133,7 +136,17 @@ fn check_rows(f: &mut Func, out: &mut Func, dims: usize, stuck: bool, duplicate:
         }
     }
     if duplicate {
-        return !out.full && population == 0;
+        if out.full || population != 0 || out.ncases < n - 1 {
+            return false;
+        }
+        // The fallback appends the sorted, deduplicated rows before any derived tables.
+        let expected = if label_for(173, dims) == 7 { a } else { b };
+        for row in &out.cases[..n - 1] {
+            if row.key == raw_key(173, dims) {
+                return row.to.id == expected.id;
+            }
+        }
+        return false;
     }
     if out.full || out.ncases != 0 || population != 1 {
         return false;
