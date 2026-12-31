@@ -81,10 +81,10 @@ impl Product {
     }
 }
 
-/// Whether some λ in a term has this name at any other position among its binders. A λ that is the
-/// whole body of another continues its positions. It skips tuple, record and implicit binders.
-/// It reads the text as a snippet at column 0, and finds no binders if
-/// that doesn't parse.
+/// Whether a λ binds this name at a different position. A λ that forms the whole body
+/// of another continues its numbering, so `λ a. λ b. t` counts like `λ a b. t`.
+/// Each tuple pattern, record pattern or implicit binder occupies one position as `_`.
+/// The snippet starts at column 0. A parse failure yields no binders.
 pub fn binds_elsewhere(text: &str, name: &str, position: usize) -> bool {
     // This only saves parsing. A pattern counts as `_`.
     if name != "_" && !may_spell(text, name) {
