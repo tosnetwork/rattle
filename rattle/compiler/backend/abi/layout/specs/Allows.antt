@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What each function may do beyond its bounds' methods. The longest path that it is in decides.
 
@@ -35,6 +37,7 @@ allowances = [
   ("gaps::better_gap", allocations),
   ("gaps::gap_score", allocations),
   ("gaps::longest_gap", allocations),
+  ("gaps::ordered_gap_for_large_layout", allocations),
   ("gaps::search_gaps", allocations),
   ("held::Held::impl-Drop::drop", fallible_allocations),
   ("held::impl-Held::restart", no_more),

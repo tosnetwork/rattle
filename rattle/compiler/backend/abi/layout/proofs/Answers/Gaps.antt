@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Gaps {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -9,7 +11,9 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.layout.crate.needs {𝓁} as goal
 from Rattle.layout.specs.Internal.Variants use gap_after, gap_score, later_best
-from Rattle.layout.specs.Lemmas.Gaps use consecutive_are_distinct, consecutive_gap
+from Rattle.layout.specs.Lemmas.Gaps use
+    begin_scan, consecutive_are_distinct, consecutive_gap, final_choice, increasing_distinct,
+    increasing_one, increasing_step, scan_choice
 from Rattle.layout.specs.Lemmas.Loops use at_item, item_read, last_best_pair, past_item, rest_of
 from Rattle.layout.specs.Types.MemoEntry use view_fields as entry_fields
 from RattleLanguage.Bytes use range
@@ -17,7 +21,10 @@ from RattleLanguage.Layout.Rules use last_best
 from RattleLanguage.Layout.Scalars use niche
 from RattleLemmas.Proofs.Rules use common_steps
 from native.List use get_or, length
+from native.Nat use mod-eq_of_lt
+from RattleLanguage.Target use address_space
 from std.List use map, ◌∷◌
+from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub gaps-are_distinct-returns-then-has_number : goal.gaps-are_distinct-returns-then-has_number-goal
@@ -170,3 +177,51 @@ gaps-search_gaps-loop-index-preserved known =
 
 pub gaps-search_gaps-returns-clause-best : goal.gaps-search_gaps-returns-clause-best-goal
 gaps-search_gaps-returns-clause-best known = grind (usual, entry_fields, common_steps)
+
+pub gaps-ordered_gaps-loop-index-init : goal.gaps-ordered_gaps-loop-index-init-goal
+gaps-ordered_gaps-loop-index-init known =
+    let given-fact =
+      known.requires.used _ (item_read known.args.used.now 0 0 known.requires.some_used).member in
+    (grind (usual, entry_fields), known.element-used.is, increasing_one known.args.used.now,
+      omega, grind (usual, entry_fields), omega,
+      begin_scan known.args.count known.args.used.now known.element-used.value known.element-used.is)
+
+pub gaps-ordered_gaps-loop-index-preserved : goal.gaps-ordered_gaps-loop-index-preserved-goal
+gaps-ordered_gaps-loop-index-preserved known =
+    let given-fact =
+      known.requires.used _
+        (item_read known.args.used.now known.loop-index.index 0
+          (rw known.len.ensures.value at known.loop-index-test.is)).member in
+    let prior = known.loop-index.invariant in
+    let fits = mod-eq_of_lt {n = known.loop-index.index + 1} {m = address_space known.target} omega in
+    rw fits (grind (usual, entry_fields), grind_qf,
+      increasing_step known.args.used.now known.loop-index.index known.loop-index.previous
+        known.element-used-2.value omega prior.2 prior.1 known.element-used-2.is
+        known.if-next-previous.is, grind_qf, grind (usual, entry_fields), omega,
+      scan_choice known.args.count known.args.used.now known.loop-index.index
+        known.loop-index.previous known.element-used-2.value known.loop-index.best.0
+        known.loop-index.best.1 known.if-free-best.best-field-0 known.if-free-best.best-field-1
+        known.requires.used omega prior.1 known.element-used-2.is prior.3
+        known.if-next-previous.is prior.6 (λ larger. grind_qf) (λ smaller. grind_qf))
+
+pub gaps-ordered_gaps-returns-clause-some : goal.gaps-ordered_gaps-returns-clause-some-goal
+gaps-ordered_gaps-returns-clause-some known =
+    let prior = known.loop-index.invariant in
+    let used = known.args.used.now in
+    let done : known.loop-index.index ≡ length used = grind_qf in
+    let order = rw done at prior.2 in
+    let last = rw done at prior.1 in
+    let scanned = rw done at prior.6 in
+    let distinct = increasing_distinct used order in
+    let finish = final_choice known.args.count used known.element-used.value
+      known.loop-index.previous known.loop-index.best.0 known.loop-index.best.1 in
+    elim known.if-wrapped-best.branch [
+      | inl way ↦ rw way.value-is
+          (prior.0, omega, distinct, finish known.loop-index.previous known.wrapped.result
+            known.requires.used order known.element-used.is last scanned
+            (λ win. grind_qf) (λ lose. absurd omega))
+      | inr way ↦ rw way.value-is
+          (omega, prior.4, distinct, finish known.loop-index.best.0 known.loop-index.best.1
+            known.requires.used order known.element-used.is last scanned
+            (λ win. absurd omega) (λ lose. grind_qf))
+    ]
