@@ -1,4 +1,7 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // Modified by Anthropic, 2026-12-14
+// Modified by TOS Network in 2026.
 
 //! Streams of bytes, and reading and writing files by their descriptors. A system call may wait forever.
 //!
@@ -85,6 +88,7 @@ pub fn read(file: u32, buffer: &mut [u8]) -> result::Result<usize, Errno>
     ensures same_length { length buffer.new ≡ length buffer.old }
     ensures at_most { (count : ℕ) → result ≡ Ok count → count ≤ length buffer.old }
     panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ file _. call_on "read" file) this-clauses run }
 
     requires io { 0 < length buffer.old }
     always io { specs.io.Own (specs.io.Reads file (length buffer.old) io.old) io.log }

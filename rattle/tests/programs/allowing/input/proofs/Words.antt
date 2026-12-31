@@ -1,0 +1,41 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Count at word starts. Zero represents a separator, positive values
+-- represent other bytes. Track the count and the length of the open word.
+from Prim.Native.Nat use suc, zero, ℕ
+from std.List use List, [], flatten, foldl, foldl-append, ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev State : Type 0
+State = ℕ × ℕ
+
+step : State → ℕ → State
+step s zero = (s.0, 0)
+step (n, zero) (suc _) = (suc n, 1)
+step (n, suc k) (suc _) = (n, suc (suc k))
+
+abbrev scan : State → List ℕ → State
+scan = foldl step
+
+-- Each chunk contains only the returned prefix of a successful read.
+-- Assume their concatenation is the input, in order, up to EOF.
+partition : (s : State) (chunks : List (List ℕ)) → scan s (flatten chunks) ≡ foldl scan s chunks
+unfolding flatten
+partition s [] = refl
+partition s (xs ∷ rest) = foldl-append step s xs (flatten rest) ∙ partition (scan s xs) rest
+
+eof : (s : State) → scan s [] ≡ s
+eof s = refl
+
+whole : scan (0, 0) [ 1, 2 ] ≡ (1, 2)
+unfolding step
+whole = refl
+
+split : foldl scan (0, 0) [ [ 1 ], [ 2 ] ] ≡ (1, 2)
+unfolding step
+split = refl
+
+short : foldl scan (0, 0) [ [ 1, 0 ], [ 0 ], [ 2 ], [ 3 ] ] ≡ (2, 2)
+unfolding step
+short = refl
