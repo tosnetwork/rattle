@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! How to implement `Encode`, and tests of what the contracts don't say.
 
@@ -141,6 +143,30 @@ mod tests {
             assert!(numbers.at(5).is_none());
             assert!(numbers.are_below(last as usize + 1) && !numbers.are_below(last as usize));
         }
+    }
+
+    #[test]
+    fn wide_offsets_must_rise_within_and_between_words() {
+        let ordered = |xs: &[u32]| Numbers::new(Numbers::columns(xs)).never_fall();
+        let high = 0x1_0000;
+        assert!(ordered(&[0, 1, 2, 3, 4, 5, high]));
+        assert!(ordered(&[0, 1, 2, 3, 4, 5, high, high]));
+        assert!(ordered(&[0, 1, 2, 3, 4, 5, high, high, u32::MAX]));
+        assert!(!ordered(&[0, 1, 2, 3, 4, 5, high, 6]));
+        assert!(!ordered(&[0, 1, 2, high, 4, 5, 6, 7]));
+        assert!(!ordered(&[0, 1, 2, 3, 4, 5, high, high, 6]));
+    }
+
+    #[test]
+    fn a_literal_writer_keeps_the_original_bytes() {
+        let mut plain = Splicer::for_plain_texts();
+        let mut original = Splicer::new();
+        for text in [Vec::new(), noise(1, 128), noise(2, 129), noise(3, 400)] {
+            plain.add_plain(&text);
+            original.add_plain(&text);
+            assert!(plain.len() == original.len());
+        }
+        assert!(plain.into_bytes() == original.into_bytes());
     }
 
     #[test]
