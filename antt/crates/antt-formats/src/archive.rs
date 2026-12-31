@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! An interface: the parts of all that a module and those below it show, in one file.
 
@@ -95,12 +97,38 @@ pub fn places(
         if named && !begins.windows(says.len()).any(|it| it == says.as_bytes()) {
             return Err(damaged(()));
         }
-        parts.insert(name, place);
+        // Two parts under one module: one would be silently dropped, so the file is damaged.
+        let start = place.start;
+        if parts.insert(name, place).is_some() {
+            return Err(format!(
+                "{} (duplicate module part at byte {start})",
+                damaged(())
+            ));
+        }
     }
     let mut sum = [0; 32];
     file.read_exact(&mut sum).map_err(damaged)?;
     match at + 32 == length {
         true => Ok((by, root, parts, sum)),
         false => Err(damaged(())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_duplicate_part_is_damaged() {
+        let part = |bytes: &[u8]| ("M".to_string(), bytes.to_vec());
+        let data = written("kernel", "M", &[part(&[1]), part(&[2])]);
+        let second = data.len() - 32 - 1;
+        assert!(
+            listed(&data)
+                .unwrap_err()
+                .ends_with(&format!("duplicate module part at byte {second})"))
+        );
+        let (_, parts) = listed(&written("kernel", "M", &[part(&[1])])).unwrap();
+        assert_eq!(parts["M"], [1]);
     }
 }
