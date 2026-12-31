@@ -82,6 +82,10 @@ The `+` keeps the usual build outputs and checks. The group lists only this targ
 `//examples/rounding:rounding.tests` separately for the crate with its tests. A cached result carries
 the same [trust assumptions](docs/THREAT_MODEL.md) as in a normal build.
 
+The [loop placement experiment](tools/loop-placement/README.md) checks that requesting
+these files leaves eight O3 executables unchanged and compares their running times
+with unproved builds at matching loop offsets.
+
 ## Building without proofs
 
 `rattle build --unproved` skips all proofs, which is the fastest way to iterate. Rattle makes no guarantees for these builds, and even safe code can corrupt memory.
