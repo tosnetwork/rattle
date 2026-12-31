@@ -6,16 +6,39 @@
 //! Byte offsets ↔ the protocol's positions (zero-based line, UTF-16 code-unit column).
 
 use serde_json::{Value, json};
+use std::borrow::Cow;
+use std::sync::OnceLock;
+
+const STEP: usize = 1024;
+
+struct LongLine {
+    start: usize,
+    // Absolute byte offset and UTF-16 column, at character boundaries.
+    marks: OnceLock<Vec<(usize, u32)>>,
+}
 
 /// Line starts of one text, for converting both ways.
 pub struct LineIndex<'a> {
-    text: &'a str,
+    text: Cow<'a, str>,
+    long: Vec<LongLine>,
     /// Byte offset of the first character of each line (line 0 starts at 0).
     starts: Vec<usize>,
 }
 
 impl<'a> LineIndex<'a> {
     pub fn new(text: &'a str) -> LineIndex<'a> {
+        Self::index(Cow::Borrowed(text))
+    }
+
+    pub(crate) fn owned(text: String) -> LineIndex<'static> {
+        LineIndex::index(Cow::Owned(text))
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    fn index(text: Cow<'a, str>) -> Self {
         let mut starts = vec![0];
         for (i, b) in text.bytes().enumerate() {
             // LSP counts LF, CRLF and a lone CR as one line break each.
@@ -23,7 +46,47 @@ impl<'a> LineIndex<'a> {
                 starts.push(i + 1);
             }
         }
-        LineIndex { text, starts }
+        let mut long = Vec::new();
+        for (line, &start) in starts.iter().enumerate() {
+            let end = starts.get(line + 1).copied().unwrap_or(text.len());
+            if end - start > STEP {
+                long.push(LongLine {
+                    start,
+                    marks: OnceLock::new(),
+                });
+            }
+        }
+        LineIndex { text, starts, long }
+    }
+
+    // Only index a long line once it is queried. Short lines need no extra storage.
+    fn checkpoint(
+        &self,
+        start: usize,
+        end: usize,
+        before: impl Fn(&(usize, u32)) -> bool,
+    ) -> (usize, u32) {
+        if end - start <= STEP {
+            return (start, 0);
+        }
+        let line = self
+            .long
+            .binary_search_by_key(&start, |line| line.start)
+            .unwrap();
+        let marks = self.long[line].marks.get_or_init(|| {
+            let mut marks = vec![(start, 0)];
+            let mut next = STEP;
+            let mut units = 0;
+            for (i, c) in self.text[start..end].char_indices() {
+                if i >= next {
+                    marks.push((start + i, units));
+                    next = i + STEP;
+                }
+                units += c.len_utf16() as u32;
+            }
+            marks
+        });
+        marks[marks.partition_point(before) - 1]
     }
 
     /// The line a byte offset is on (clamped into the text).
@@ -44,11 +107,10 @@ impl<'a> LineIndex<'a> {
         }
         let line = self.line_of(offset);
         let (start, end) = self.line_span(line);
-        let col: usize = self.text[start..offset.min(end)]
-            .chars()
-            .map(char::len_utf16)
-            .sum();
-        (line as u32, col as u32)
+        let offset = offset.min(end);
+        let (from, units) = self.checkpoint(start, end, |&(byte, _)| byte <= offset);
+        let col: usize = self.text[from..offset].chars().map(char::len_utf16).sum();
+        (line as u32, units + col as u32)
     }
 
     pub fn position_json(&self, offset: usize) -> Value {
@@ -73,10 +135,10 @@ impl<'a> LineIndex<'a> {
             return self.text.len();
         }
         let (start, end) = self.line_span(line);
-        let mut units = 0u32;
-        for (i, c) in self.text[start..end].char_indices() {
+        let (from, mut units) = self.checkpoint(start, end, |&(_, col)| col <= character);
+        for (i, c) in self.text[from..end].char_indices() {
             if units >= character {
-                return start + i;
+                return from + i;
             }
             units += c.len_utf16() as u32;
         }

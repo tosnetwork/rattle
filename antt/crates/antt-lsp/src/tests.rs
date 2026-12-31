@@ -2052,3 +2052,128 @@ fn framing_stops_the_request_loop_on_a_duplicate_length() {
         b"{}"
     );
 }
+
+#[test]
+fn long_lines_agree_with_utf16_at_every_byte_and_code_unit() {
+    for len in [1023, 1024, 1025, 3080] {
+        let line = "a𝕀λ".repeat(len / 7) + &"a".repeat(len % 7);
+        let text = format!("𝕀\r\n{line}\r\n{line}\r");
+        let index = LineIndex::new(&text);
+        for (number, start) in [(1, 6), (2, 8 + line.len())] {
+            let mut column = 0;
+            for (i, ch) in line.char_indices() {
+                for byte in i..i + ch.len_utf8() {
+                    assert_eq!(index.position(start + byte), (number, column));
+                }
+                assert_eq!(index.offset(number, column), start + i);
+                if ch.len_utf16() == 2 {
+                    assert_eq!(index.offset(number, column + 1), start + i + ch.len_utf8());
+                }
+                column += ch.len_utf16() as u32;
+            }
+            assert_eq!(index.offset(number, u32::MAX), start + line.len());
+            assert_eq!(index.position(start + line.len()), (number, column));
+            if number == 1 {
+                assert_eq!(index.position(start + line.len() + 1), (number, column));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_full_edit_replaces_cached_lines_and_columns() {
+    let prefix = "𝕀 ".repeat(500);
+    let column = prefix.encode_utf16().count();
+    let mut hover = hover_request();
+    hover["params"]["position"] = json!({"line":1,"character":column});
+    let mut edited = hover.clone();
+    edited["id"] = json!(3);
+    edited["params"]["position"] = json!({"line":0,"character":column+1});
+    let (out, clean) = session(&[
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{
+            "uri":URI,"languageId":"antt","version":1,"text":format!("def\r\n{prefix}use")}}}),
+        hover,
+        json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{
+            "textDocument":{"uri":URI,"version":2},
+            "contentChanges":[{"text":format!(" {prefix}use\r\ndef")}]}}),
+        edited,
+        json!({"jsonrpc":"2.0","id":4,"method":"shutdown"}),
+        json!({"jsonrpc":"2.0","method":"exit"}),
+    ]);
+    assert!(clean);
+    for (id, line, character) in [(2, 1, column), (3, 0, column + 1)] {
+        let answer = out.iter().find(|msg| msg["id"] == id).unwrap();
+        assert_eq!(
+            answer["result"]["range"]["start"],
+            json!({"line":line,"character":character})
+        );
+    }
+}
+
+#[test]
+#[ignore = "timing only, run with --release --ignored --nocapture"]
+fn bench_lsp_positions() {
+    let text = format!("use def\r\n{}", "😃α\r\n".repeat(10000));
+    let mut requests = vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":URI,"text":text,"version":1,"languageId":"antt"}}}),
+    ];
+    for i in 0..600 {
+        let mut req = hover_request();
+        req["id"] = json!(i + 2);
+        if i % 2 == 0 {
+            req["method"] = json!("textDocument/definition");
+        }
+        requests.push(req);
+    }
+    requests.push(json!({"jsonrpc":"2.0","id":700,"method":"shutdown"}));
+    requests.push(json!({"jsonrpc":"2.0","method":"exit"}));
+    for _ in 0..3 {
+        let now = std::time::Instant::now();
+        let (out, clean) = session(&requests);
+        assert!(clean);
+        assert_eq!(out.iter().filter(|o| !o["result"].is_null()).count(), 601);
+        eprintln!("600 requests {:?}", now.elapsed());
+        let text = "a😃β".repeat(20000);
+        let now = std::time::Instant::now();
+        let idx = LineIndex::new(&text);
+        for i in 0..4000 {
+            std::hint::black_box(idx.range_json(i * 35, i * 35 + 1));
+        }
+        eprintln!("4000 ranges {:?}", now.elapsed());
+        // Time delivery as well as the isolated range conversions above.
+        let prefix = "😃".repeat(32000);
+        let dense = format!("{prefix} {}", "bad ".repeat(512));
+        let messages = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}),
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+                "textDocument":{"uri":URI,"languageId":"antt","version":1,"text":dense}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"shutdown"}),
+            json!({"jsonrpc":"2.0","method":"exit"}),
+        ];
+        let now = std::time::Instant::now();
+        let (out, clean) = session(&messages);
+        let elapsed = now.elapsed();
+        assert!(clean);
+        let published = out
+            .iter()
+            .find(|m| m["method"] == "textDocument/publishDiagnostics")
+            .unwrap();
+        let diagnostics = published["params"]["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 512);
+        for (i, diagnostic) in diagnostics.iter().enumerate() {
+            let start = 64001 + 4 * i;
+            assert_eq!(
+                diagnostic["range"],
+                json!({
+                    "start":{"line":0, "character":start},
+                    "end":{"line":0, "character":start+3}
+                })
+            );
+        }
+        eprintln!("512 diagnostics {elapsed:?}");
+    }
+}
