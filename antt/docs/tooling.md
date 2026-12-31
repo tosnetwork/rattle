@@ -541,6 +541,8 @@ record {
 
 Built as `antt fmt` (`crates/antt-elab/src/fmt.rs`); the canonical form in full, with its width of 100 columns, and the tested guarantees (parse-stability, idempotence, one layout), are `elaborator/s7-report-and-formatter.md` §7.5. It writes through a link, by the fixities of the project in which it is run: in a tree that you did not write it can so change what a file outside says, so use `--check` there.
 
+On Unix, the formatter preserves the owner, group and permissions when replacing a file by rename. If the file has several hard links, it writes in place so that every name sees the change. Readers may see a partial edit during that write. If the write fails, the formatter tries to restore the original text and reports any failure to restore it.
+
 ## `antt check --no-advice`
 
 For a FILE of many attempts, most of which are refused. `antt check` and `antt report` then skip the further runs that add words to FILE's refusals, probes and open blanks: the trial runs for an `unfolding` line, a tactic's advice, what two sides compute to, what would fit a blank, and the look for a missing name. Verdicts, kinds and places are the same. FILE's records are neither read nor written, so all of it is elaborated again.

@@ -608,7 +608,7 @@ fn fmt(
             FmtMode::Write => {
                 // (under the hold: the process is not ended for its memory half-way through)
                 if formatted != src
-                    && let Err(e) = hold.during(|| replace(path, &formatted))
+                    && let Err(e) = hold.during(|| replace(path, &src, &formatted))
                 {
                     say(format_args!("antt: cannot write {file}: {e}"));
                     unread = true;
@@ -624,22 +624,99 @@ fn fmt(
     }
 }
 
-/// Puts `text` in the place of the file at `path` in one step, since another run may be reading that file for its fixities. A symlink's target is replaced, and the file's
-/// mode is kept. A file that may not be written is left alone.
-fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+/// Publish regular files by rename. For hard links we must keep the inode, and
+/// for a symlink we format its target. Open the original for writing in either case.
+fn replace(path: &std::path::Path, original: &str, text: &str) -> std::io::Result<()> {
+    #[cfg(not(unix))]
+    let _ = original;
     let path = std::fs::canonicalize(path)?;
-    let old = std::fs::OpenOptions::new().append(true).open(&path)?;
-    let mut beside = path.clone().into_os_string();
+    let old = std::fs::OpenOptions::new().write(true).open(&path)?;
+    let was = old.metadata()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if was.nlink() > 1 {
+            return write_linked(old, original, text);
+        }
+    }
     let now = std::time::UNIX_EPOCH
         .elapsed()
         .map_or(0, |it| it.as_nanos());
-    beside.push(format!(".{}.{now:x}.fmt", std::process::id()));
-    let mut new = std::fs::File::create_new(&beside)?;
-    let written = (old.metadata())
-        .and_then(|old| new.set_permissions(old.permissions()))
-        .and_then(|()| std::io::Write::write_all(&mut new, text.as_bytes()))
-        .and_then(|()| std::fs::rename(&beside, &path));
-    written.inspect_err(|_| _ = std::fs::remove_file(&beside))
+    let beside = path.with_file_name(format!(".antt-fmt.{}.{now:x}", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut new = options.open(&beside)?;
+    let write = || -> std::io::Result<()> {
+        std::io::Write::write_all(&mut new, text.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let created = new.metadata()?;
+            if (created.uid(), created.gid()) != (was.uid(), was.gid()) {
+                std::os::unix::fs::fchown(&new, Some(was.uid()), Some(was.gid()))?;
+            }
+        }
+        new.set_permissions(was.permissions())?;
+        drop(new);
+        std::fs::rename(&beside, &path)
+    };
+    write().inspect_err(|_| _ = std::fs::remove_file(&beside))
+}
+
+/// A hard-linked file cannot be replaced atomically across all its names.
+/// Keep the old tail until the write succeeds and try to undo any partial write.
+#[cfg(unix)]
+fn write_linked(mut file: std::fs::File, original: &str, text: &str) -> std::io::Result<()> {
+    use std::io::{Seek, Write};
+    write_or_restore(original, text, |s| {
+        file.rewind()?;
+        file.write_all(s.as_bytes())?;
+        file.set_len(s.len() as u64)
+    })
+}
+
+#[cfg(unix)]
+fn write_or_restore(
+    original: &str,
+    text: &str,
+    mut put: impl FnMut(&str) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    if let Err(error) = put(text) {
+        if let Err(undo) = put(original) {
+            return Err(std::io::Error::other(format!(
+                "{error}, restoring original failed: {undo}"
+            )));
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_partial_write_restores_the_old_text_or_reports_both_errors() {
+    let original = "x  =  y\n";
+    for restore in [true, false] {
+        let mut bytes = original.as_bytes().to_vec();
+        let error = write_or_restore(original, "x = y\n", |s| {
+            if s != original {
+                bytes[..3].copy_from_slice(&s.as_bytes()[..3]);
+                return Err(std::io::Error::other("partial write"));
+            }
+            if !restore {
+                return Err(std::io::Error::other("undo failed"));
+            }
+            bytes = s.as_bytes().to_vec();
+            Ok(())
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("partial write"));
+        assert_eq!(error.contains("undo failed"), !restore);
+        assert_eq!(bytes == original.as_bytes(), restore);
+    }
 }
 
 /// `antt check FILE.antt` on a surface file: elaborate it declaration by declaration through
