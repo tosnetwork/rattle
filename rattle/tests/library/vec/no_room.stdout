@@ -1,3 +1,8 @@
+allocate 8
+grow 8 to 16
+deallocate 16
+allocate 0
+deallocate 0
 allocate 32
 grow 32 to 64
 deallocate 64
