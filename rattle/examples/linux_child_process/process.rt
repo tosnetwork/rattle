@@ -19,7 +19,7 @@ pub enum ProcessError {
     InvalidStatus,
 }
 unsafe extern "C" {
-    safe fn sg_run_wait_linux(argv: *const *const u8) -> i32;
+    fn sg_run_wait_linux(argv: *const *const u8) -> i32;
 }
 
 /// Run a caller-selected, trusted absolute executable directly, with literal
@@ -44,7 +44,9 @@ pub fn run_wait(program: &str, args: &[&str]) -> Result<ChildStatus, ProcessErro
     for (i, arg) in owned.iter().enumerate() {
         argv[i] = arg.as_ptr();
     }
-    let code = sg_run_wait_linux(argv.as_ptr());
+    // SAFETY: at most 32 NUL-terminated strings, followed by a null pointer.
+    // The bridge borrows both the array and its strings only until it returns.
+    let code = unsafe { sg_run_wait_linux(argv.as_ptr()) };
     drop(owned);
     match code {
         0..=255 => Ok(ChildStatus::Exited(code as u8)),
