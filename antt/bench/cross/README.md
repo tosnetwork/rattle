@@ -1,5 +1,13 @@
 # Cross-system comparison: AnTT against smalltt, Agda, Lean 4 and cctt
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
+For a [paired arithmetic example](omega/README.md), see the separate
+AnTT and Lean measurements for proof construction, replay and evaluation.
+
 Scripts and transcriptions for running András Kovács's [smalltt benchmark programs](https://github.com/AndrasKovacs/smalltt#benchmarks)
 and cctt's negPath benchmark on AnTT and on the other systems, on one machine, as fresh processes,
 plus antt-only rows on this tree's real code for comparing AnTT with itself over time (`real.sh`).
