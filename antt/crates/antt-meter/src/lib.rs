@@ -17,10 +17,13 @@
 //! A program that links antt and runs its work by `antt_terms::with_large_stack` calls [`run`] in its
 //! place.
 //!
-//! Linux alone ([`resident`]): elsewhere nothing is watched.
+//! Linux and macOS ([`resident`]). Other systems have no watcher.
+//! On macOS the default limit is nine tenths of physical memory. The free memory estimate
+//! for scheduling ([`left`]) remains unavailable.
 #![forbid(unsafe_code)]
 
 use std::fs::File;
+#[cfg(any(test, not(target_os = "macos")))]
 use std::io::Read;
 use std::path::Path;
 #[cfg(test)]
@@ -64,11 +67,15 @@ impl Hold {
 /// The bytes of memory that this process holds resident, if the system says.
 /// It allocates nothing and takes no lock, so a host's `fork` on another thread cannot catch it holding one.
 pub fn resident() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    return antt_process_sys::resident_bytes();
+    #[cfg(not(target_os = "macos"))]
     resident_kib(File::open("/proc/self/status").ok()?)?.checked_mul(1024)
 }
 
 /// Read VmRSS in KiB without allocating. A long Groups line can push the field
 /// past the first read, and a short read may split the key or its value.
+#[cfg(any(test, not(target_os = "macos")))]
 fn resident_kib(mut text: impl Read) -> Option<u64> {
     let key = b"VmRSS:";
     let mut piece = [0u8; 4096];
@@ -156,7 +163,22 @@ fn kib_after(text: &[u8], key: &[u8]) -> Option<u64> {
 /// Nine tenths of what this process can have: of the machine's memory or, if that is less, of the
 /// least limit on a control group that it stands in (cgroup v2 or v1), which is how a container is
 /// held. `None` where the system does not say how much memory the machine has.
+///
+/// On macOS the default is nine tenths of physical memory.
 pub fn default_limit() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    return antt_process_sys::physical_memory().map(nine_tenths);
+    #[cfg(not(target_os = "macos"))]
+    default_limit_by_proc()
+}
+
+#[cfg(target_os = "macos")]
+fn nine_tenths(total: u64) -> u64 {
+    total / 10 * 9
+}
+
+#[cfg(not(target_os = "macos"))]
+fn default_limit_by_proc() -> Option<u64> {
     let groups = groups();
     let limits = groups.iter().filter_map(Group::limit);
     Some(limits.fold(of_the_machine(b"MemTotal:")?, u64::min) / 10 * 9)
@@ -356,7 +378,7 @@ mod tests {
 
     /// A test holds this lock while it relies on [`resident`] or changes it by tens of MB. All the tests here run in one process
     /// and [`resident`] counts them all, so memory that one takes or frees between another's two readings spoils its sums.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn alone_with_what_is_resident() -> std::sync::MutexGuard<'static, ()> {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
@@ -470,6 +492,49 @@ mod tests {
         let near = resident().expect("Linux says") + (64 << 20);
         assert!(left(near).is_some_and(|left| left <= 128 << 20));
         assert!(left(u64::MAX) < default_limit() && left(0) == Some(0));
+    }
+
+    /// Compare with the byte count directly, independent of the page size sysconf reports.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_default_is_nine_tenths_of_physical_memory() {
+        let output = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .expect("sysctl runs");
+        assert!(output.status.success());
+        let bytes = std::str::from_utf8(&output.stdout)
+            .expect("text")
+            .trim()
+            .parse::<u64>()
+            .expect("bytes");
+        assert_eq!(default_limit(), Some(nine_tenths(bytes)));
+    }
+
+    /// What the system says moves with what the process touches, and reserving address space does not move it.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn what_is_touched_is_seen_and_what_is_reserved_is_not() {
+        let _alone = alone_with_what_is_resident();
+        let before = resident().expect("the system says");
+        let stack = std::thread::Builder::new().stack_size(1 << 30);
+        let (ready, go) = std::sync::mpsc::channel::<()>();
+        let idle = stack
+            .spawn(move || {
+                _ = go.recv();
+            })
+            .expect("a thread with a stack of 1 GiB");
+        let reserved = resident().expect("the system says");
+        assert!(reserved < before + (64 << 20), "{before} {reserved}");
+        ready.send(()).expect("the thread waits");
+        idle.join().expect("no panic");
+        let held = vec![1u8; 64 << 20];
+        // Keep the allocation and its writes observable in release builds.
+        std::hint::black_box(&held);
+        let after = resident().expect("the system says");
+        assert!(after >= before + (48 << 20), "{before} {after}");
+        drop(held);
+        assert!(default_limit().is_some_and(|l| l > after));
     }
 
     #[test]
