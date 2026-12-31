@@ -1,0 +1,12 @@
+-- Copyright 2026 TOS Network
+from mathlib.Base.Prop.Prf use out
+from mathlib.Base.Logic use ◌≡ᵖ◌
+from mathlib.Core.Core use Subsingleton
+from std.HLevel use Unit-prop, prop→set
+
+pub on_set {ℓ} : {A : Type ℓ} → IsSet A → Subsingleton A → IsProp A
+unfolding ◌≡ᵖ◌
+on_set set h x y = out (set x y) (h.all_eq' x y)
+
+pub on_unit : Subsingleton (Unit {0}) → IsProp (Unit {0})
+on_unit = on_set (prop→set Unit-prop)

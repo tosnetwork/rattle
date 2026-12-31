@@ -1,0 +1,28 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- Adapted from @kotonagusi, anthropics/rattle issue 1507.
+from std.Circle use S¹, base, loop
+from std.Circle.LoopSpace use winding
+from std.HLevel use is_prop→PathP, prop→set
+from std.Int use pos-ne-negsuc
+from std.Nat use zero
+from std.Path use ap, refl, sym
+from mathlib.Base.Logic use ◌≐◌, ◌≡ᵖ◌
+from mathlib.Base.Prop use El, El-prop, Ω
+from mathlib.Base.Steps use in_refl
+from mathlib.Core.Core use Subsingleton
+
+ind : (P : S¹ → Ω) → El (P base) → (x : S¹) → El (P x)
+ind P b base = b
+ind P b (loop i) =
+  is_prop→PathP (λ j. El (P (loop j))) (λ j. El-prop (P (loop j))) b b i
+
+all_eq : (x y : S¹) → x ≐ y
+all_eq x y = ind (λ t. t ≡ᵖ y) (ind (λ t. base ≡ᵖ t) in_refl y) x
+
+pub circle_subsingleton : Subsingleton S¹
+circle_subsingleton = record { all_eq' = all_eq }
+
+pub circle_not_prop : ¬ IsProp S¹
+circle_not_prop p =
+  pos-ne-negsuc zero zero (ap winding (prop→set p base base refl (sym loop)))
