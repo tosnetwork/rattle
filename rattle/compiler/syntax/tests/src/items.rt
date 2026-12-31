@@ -576,3 +576,11 @@ fn impl_self_types_starting_with_a_qualifier() {
         }
     }
 }
+
+#[test]
+fn block_hints_do_not_extend_into_the_next_item() {
+    check(
+        "fn a() { #![allow(unused)] } fn b() {}",
+        "Function [a] [{ #![allow(unused)] }];Function [b] [{}];",
+    );
+}

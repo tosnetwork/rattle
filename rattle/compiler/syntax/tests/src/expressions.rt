@@ -256,3 +256,45 @@ fn comparisons_and_shift_assignments_keep_their_operands() {
     check("n <= limit", "Binary [n] [limit]");
     check("n <<= bits", "Assign [n] [bits]");
 }
+
+#[test]
+fn hints_before_quoted_patterns_preserve_spans() {
+    for hint in ["", "#[allow(unused)] ", "#[doc = \"an arm\"] "] {
+        for pattern in ["'a'", "\"a\""] {
+            let text = format!("{{ match x {{ {hint}{pattern} => 1, _ => 2 }} }}");
+            let body = syntax::parse_body(&text).expect("the match parses");
+            let ExprKind::Match { arms, .. } = first_expr(&body).kind() else {
+                panic!("expected a match")
+            };
+            let arm = arms.get(0).expect("the first arm");
+            assert_eq!(crate::show::text_at(&text, arm.pattern().span()), pattern);
+            assert_eq!(crate::show::text_at(&text, arm.body().span()), "1");
+        }
+    }
+}
+
+#[test]
+fn hinted_async_closures() {
+    for hint in ["", "#[inline] ", "#[allow(unused)] "] {
+        for inner in ["|| 0", "move |x| x"] {
+            let text = format!("{{ [{hint}async {inner}] }}");
+            let body = syntax::parse_body(&text).expect("the array parses");
+            let ExprKind::Array(items) = first_expr(&body).kind() else {
+                panic!("expected an array")
+            };
+            let item = items.get(0).expect("the closure");
+            assert_eq!(show(&text, parts(item.kind())), format!("AsyncClosure [{inner}]"));
+        }
+    }
+    assert!(syntax::parse_body("{ let c = [#[inline] async { 0 }]; }").is_err());
+}
+
+#[test]
+fn inner_hints_need_no_statement() {
+    assert!(syntax::parse_body("{ #![allow(unused)] }").is_ok());
+    assert!(syntax::parse_body("{ #![allow(unused)] #![allow(dead_code)] }").is_ok());
+    assert!(syntax::parse_body("{ { #![allow(unused)] } }").is_ok());
+    assert!(syntax::parse_body("{ #![allow(unused)] let x = 1; }").is_ok());
+    assert!(syntax::parse_body("{ #[allow(unused)] }").is_err());
+    assert!(syntax::parse_body("{ #![allow(unused)] #[allow(unused)] }").is_err());
+}
