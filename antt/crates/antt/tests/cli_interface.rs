@@ -536,6 +536,54 @@ fn the_link_holds_the_steps_to_one_tree() {
     room.links(&["c", "q"], 2, "`mod` line for q.X");
 }
 
+/// An existing source file that cannot be inspected must not be treated as absent.
+#[cfg(unix)]
+#[test]
+fn no_interface_stands_for_a_text_that_cannot_be_looked_at() {
+    use std::os::unix::fs::PermissionsExt;
+    let room = Room::new("unseen-text");
+    room.library("q", "q", &[], "pub mod K\n");
+    room.write("q/src/K/Lib.antt", UNIT);
+    room.is(&["interface", "q/src/K", "q/src/K.iantt"], 0, "");
+    room.write("q/src/K/Lib.antt", EMPTY);
+    room.library("top", "top", &[], "x : q.K.T\nx = q.K.mk\n");
+    let project = r#"{"name": "top", "mounts": {"q": "../q"}}"#;
+    room.write("top/antt-project.json", project);
+    let check = ["check", "--interfaces", "top"];
+    room.is(&check, 1, "mk");
+    let folder = room.0.join("q/src/K");
+    let original = std::fs::metadata(&folder).unwrap().permissions();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o644)).expect("closed");
+    let closed = room.0.join("q/src/K/Lib.antt").symlink_metadata().is_err();
+    let said = closed.then(|| antt(&room.0, &check));
+    std::fs::set_permissions(&folder, original).expect("opened");
+    if let Some((ended, said)) = said {
+        let refused = ended == Some(2) && said.contains("may stand for a text that is there");
+        assert!(refused, "{said}");
+        assert!(
+            said.contains("K.iantt") && said.contains("K/Lib.antt"),
+            "{said}"
+        );
+    } else {
+        eprintln!("directory search permissions are not enforced on this host");
+    }
+    room.is(&check, 1, "mk");
+    room.write("q/src/K/Lib.antt", UNIT);
+    let restored = antt(&room.0, &check);
+    let clean = antt(&room.0, &["check", "--no-cache", "top"]);
+    assert_eq!(clean.0, Some(0), "{clean:?}");
+    assert_eq!(restored.0, clean.0, "{restored:?}");
+    // Compare the module and declaration counts without the elapsed time.
+    fn counts(report: &str) -> &str {
+        let line = report
+            .lines()
+            .find(|line| line.contains("checked together:"))
+            .expect(report);
+        line.rsplit_once(", in ").expect(report).0
+    }
+    assert_eq!(counts(&restored.1), counts(&clean.1));
+}
+
 #[test]
 fn a_folder_with_a_left_over_interface_gets_none() {
     let room = Room::new("left-over");

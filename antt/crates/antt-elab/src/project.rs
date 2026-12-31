@@ -307,11 +307,18 @@ impl Looked {
         it
     }
 
-    /// Whether anything stands at the place of the file of the module `name`. `None`: it has no such place.
-    pub(crate) fn a_file_of(&self, name: &str, project: &Project) -> Option<bool> {
+    /// Whether anything stands at the place of the file of the module `name`. `None`: it has no such place. `Err`: nothing
+    /// was seen, but the system can't say what stands at one of its two places ([`Project::unseen_place`]), so a file
+    /// may be there.
+    pub(crate) fn a_file_of(&self, name: &str, project: &Project) -> Result<Option<bool>, String> {
         let look = &mut |at: &Path| self.at(name, at);
-        let path = project.path_by(&project.module_named(name)?, look)?;
-        Some(look(&path).is_some())
+        let Some(m) = project.module_named(name) else {
+            return Ok(None);
+        };
+        match project.path_by(&m, look).map(|path| look(&path).is_some()) {
+            Some(false) => project.unseen_place(&m).map_or(Ok(Some(false)), Err),
+            there => Ok(there),
+        }
     }
 
     /// Notes what `other` has noted.
@@ -803,6 +810,25 @@ impl Project {
     fn places_at(folder: &Path) -> [PathBuf; 2] {
         let inside = folder.join(format!("{ROOT_FILE}.antt"));
         [folder.with_extension("antt"), inside]
+    }
+
+    /// A place of `m`'s file at which the system can't say what stands, and why: a path that is too long, that goes
+    /// through too many links, or that lies below a folder closed to the reader. A file may stand there, which
+    /// [`what_is_at`] would take for nothing. `None`: the system can look at each place.
+    pub(crate) fn unseen_place(&self, m: &ModuleRef) -> Option<String> {
+        let src = self.libraries[m.library].src()?;
+        let places = match m.name.is_empty() {
+            true => vec![src.join(format!("{ROOT_FILE}.antt"))],
+            false => Self::places_below(src, &m.name).to_vec(),
+        };
+        places
+            .iter()
+            .find_map(|place| match place.symlink_metadata() {
+                Err(e) if !nothing_is_there(&e) => {
+                    Some(format!("can't look at {}: {e}", place.display()))
+                }
+                _ => None,
+            })
     }
 
     /// That both places have a file for `m`, if they do. (One behind a link to a folder is none.)

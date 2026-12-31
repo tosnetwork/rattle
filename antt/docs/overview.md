@@ -4,7 +4,10 @@ The long form of `README.md`. Paths are from AnTT's folder.
 
 Research preview. Not maintained and not accepting contributions.
 
-Copyright 2026 Anthropic PBC
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
 
 AnTT is a proof assistant for predicative Cartesian cubical type theory: cooltt's cofibrations and extension types, V types, and Cavallo and Harper's indexed higher inductive types, under a small Agda with Rust's modules and tactics as terms.
 It is written in Rust for work on verification, with agents as its users.
@@ -71,6 +74,8 @@ The next paragraph and list are history. They are of the old kernel, which decid
 - **The laws above** are asked of every definition of `lib` and the ports: 13.5 million instances decided a night, none violated, 0.9 million undecided or skipped.
 - **Tests:** <!--accept-->2,423<!----> texts that must pass, <!--reject-->1,928<!----> that must be refused. Of 179 faults planted in the kernel and its reader at their blind spots 57 were caught on Oct 2, and 165 on Oct 10, once tests were written for them. Of 149 more, planted on Nov 25 in lines newer than Oct 10, 130 were caught, and 145 once tests were written. The nets outside the kernel are thinner than that: of 112 cases where a bug planted in the elaborator had an effect, nothing in AnTT saw 41, and 25 of them admitted a statement false as written (Nov 11); in the cache tests caught 13 of 21 planted faults (Nov 22).
 - **Attacks by AI agents** ran daily from Sep 3 to Oct 15, and on risky changes since (a reread of whole mechanisms on Nov 27, and the attacks that followed it, drew 139 of the wrong yeses below), and each night some 270,000 altered texts and 280,000 values are checked. Rattle's own audit has found no wrong yes in the kernel.
+
+**Historical scope.** The counts and open cases below describe revision `3237c1496`. In this version, a check stops if it cannot remove old carried parts (C125). It also reports a source inspection error before accepting an interface in place of missing source (part of E291). The other E291 cases remain open.
 
 A *wrong yes* is a text that was accepted and should not have been, or that meant another term than it reads. We know of 591 on the trunk since Aug 31 (a lower bound), nearly all found by our own attacks on made-up text. Not counted: faults caught in drafts, misread texts that the record gives no row (its class E280), and a Rust caller's misuse of the kernel's API (16 rows in the record).
 
