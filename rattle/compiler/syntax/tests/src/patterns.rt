@@ -1,8 +1,11 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: tests of our fixes.
+// Modified by TOS Network in 2026.
 
-use crate::show::{Parts, show};
-use syntax::{Pattern, PatternKind, StatementKind, Type, TypeKind};
+use crate::show::{Parts, show, text_at};
+use syntax::{Pattern, PatternKind, SegmentArguments, StatementKind, Type, TypeKind};
 
 fn pattern_parts(whole: Pattern<'_>) -> Parts {
     match whole.kind() {
@@ -129,4 +132,32 @@ fn types() {
     check("_: (A,)", "Tuple [A]");
     check("_: for<'a> unsafe fn(&'a A) -> !", "Fn [&'a A] [!]");
     check("_: dyn Fn(A) -> B + Send + 'a", "Dyn");
+    check("_: &dyn Fn::(A) -> B", "Reference [dyn Fn::(A) -> B]");
+    check("_: impl ::a::FnOnce::() -> B", "Impl");
+}
+
+#[test]
+fn callable_segments_keep_the_name_inputs_and_result() {
+    for spelling in ["Fn(A, B) -> C", "Fn::(A, B) -> C", "Fn :: (A, B) -> C"] {
+        let text = format!("{{ let _: {spelling} = f; }}");
+        let body = syntax::parse_body(&text).expect("a callable path");
+        let statement = body.block().statements().get(0).expect("the let");
+        let StatementKind::Let { ty: Some(ty), .. } = statement.kind() else {
+            panic!("expected a type")
+        };
+        let TypeKind::Path(path) = ty.kind() else {
+            panic!("expected a path")
+        };
+        assert_eq!(text_at(&text, path.span()), spelling);
+        assert_eq!(path.segments().len(), 1);
+        let segment = path.segments().get(0).expect("the callable segment");
+        assert_eq!(text_at(&text, segment.name().span()), "Fn");
+        let SegmentArguments::Fn { inputs, output } = segment.arguments() else {
+            panic!("expected callable arguments")
+        };
+        assert_eq!(inputs.len(), 2);
+        assert_eq!(text_at(&text, inputs.get(0).expect("first").span()), "A");
+        assert_eq!(text_at(&text, inputs.get(1).expect("second").span()), "B");
+        assert_eq!(text_at(&text, output.expect("result").span()), "C");
+    }
 }

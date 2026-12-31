@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: accept parenthesized arguments after `::`.
 -- Modified by TOS Network in 2026.
 
 -- The parser's tests of the next tokens.
@@ -23,8 +24,8 @@ from native.Bool use leb
 abbrev pub at_name : Test
 at_name = at Identifier or at SelfValue or at SelfType or at Crate or at Super
 
--- A `::` that a further segment of a path follows. A path ends before any other `::`, as
--- the one of `k :: { x }`, so that a macro's argument can end there.
+-- After segment arguments, a name after `::` continues the path. A macro argument
+-- can end before the separator in `k :: { x }` or `k :: *`.
 abbrev pub at_further_segment : Test
 at_further_segment =
     at ColonColon
@@ -46,6 +47,9 @@ at_path = at_plain_path or (at_byte b'<' and non (at Le or at ShlEq))
 
 abbrev pub at_turbofish : Test
 at_turbofish = at ColonColon and (second_is Lt or second_is Shl)
+
+abbrev pub at_separated_inputs : Test
+at_separated_inputs = at ColonColon and second_is OpenParen
 
 abbrev pub at_type_arguments : Test
 at_type_arguments = at Lt or at Shl or at OpenParen
