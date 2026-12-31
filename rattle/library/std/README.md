@@ -104,6 +104,8 @@ No contract rules out:
 
 ### IO, files and the process
 
+- On Linux, `TcpListener::bind` requests a backlog of 128. `TcpListener::bind_with_backlog` accepts 0 through 2147483647 and rejects larger requests before address resolution. Linux may cap the queue. See the [loopback tests and socket effects](../../tests/programs/linux/udp_batch/README.md).
+
 - `io::read` doesn't see what `stdin` has buffered.
 - The free functions `io::read` and `os::linux::read` limit the caller's effect to reads on the supplied descriptor. This excludes the runtime's own calls. The [input example](../../tests/programs/allowing/input/src/main.rt) pins the limit to descriptor 0. It makes one request and handles either result. A limit alone promises neither progress nor success.
 - With a nonempty buffer and successful reads, use only the returned prefix. The rest of the buffer may have changed. For a stream where a zero count signals EOF, [Words.antt](../../tests/programs/allowing/input/proofs/Words.antt) models those prefixes as lists with separators mapped to zero and other bytes to positive numbers. Given the same input in order, any partition gives the same word count and open word length. The proof uses unbounded natural numbers and assumes the mapping. It covers the pure counter separately from the single read above.
