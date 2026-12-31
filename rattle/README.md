@@ -110,6 +110,8 @@ Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of me
 
 This builds AnTT with Cargo, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times, checking that the last two builds match byte for byte. The result is in `build/rattle`. A healthy run can be silent for an hour, and it prints a harmless note that some functions aren't compiled. After editing the compiler or the logic, run `./bootstrap.sh build/rattle` to rebuild from your existing compiler in about 45 minutes.
 
+Large crates resolve their imports one round per AnTT process. This reduces peak memory for some imports at the cost of repeating work. It does not reduce the memory needed for the biggest individual step. See the [stage 0 measurements](reference/stage0/README.md) before choosing a job count.
+
 To limit the number of simultaneous compiler commands, including both kinds of interface generation,
 set `JOBS` to a decimal integer from 1 to 2147483647 without leading zeros.
 The initial AnTT build also reads `CARGO_BUILD_JOBS` for Cargo's parallelism.
