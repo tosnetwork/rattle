@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Copies libraries into the facade, and errors out of it. This is trusted.
 
@@ -491,9 +493,10 @@ pub fn read_error(raw: &facade::Error, found: Option<Location>) -> Error
         Error::Rejected {
             location: location.slice(facade::start(raw), facade::end(raw)),
             message: advised(message),
+            declaration: String::from(facade::declaration(raw)),
         }
     } else {
-        Error::Rejected { location, message }
+        Error::Rejected { location, message, declaration: String::new() }
     }
 }
 

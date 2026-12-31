@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The imports from the facade. We assume only that each is safe to call, and that it ends:
 //! it returns or aborts. `AnttMayPanic` is true, so it assumes nothing. It is opaque so that no proof of ours
@@ -661,6 +663,11 @@ unsafe extern "Rust" {
 
     #[rust_name = "Error::is_undefined"]
     pub safe fn is_undefined(error: &Error) -> bool
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
+    #[rust_name = "Error::declaration"]
+    pub safe fn declaration(error: &Error) -> &str
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 

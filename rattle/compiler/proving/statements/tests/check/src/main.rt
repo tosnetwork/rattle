@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! States crates and has antt check the result.
 //!
@@ -389,7 +391,7 @@ fn crate_attribute<'a>(root: &'a syntax::File<'_>, name: &str) -> Option<syntax:
 fn describe(error: &antt::Error, files: &[SourceFile]) -> String {
     match error {
         antt::Error::Other { message } => message.clone(),
-        antt::Error::Rejected { location, message }
+        antt::Error::Rejected { location, message, .. }
         | antt::Error::Undefined { location, message } => {
             let rest = files.get(location.file() as usize).and_then(|file| file
                 .as_str()

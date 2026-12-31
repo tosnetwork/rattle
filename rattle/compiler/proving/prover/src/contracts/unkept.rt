@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Says what to write where a type, a claim or a `mod` line doesn't fit its place. Only antt can tell.
 
@@ -12,7 +14,7 @@ pub fn explain(errors: Vec<Error>) -> Vec<Error> {
     let (mut explained, mut told) = (Vec::new(), Vec::new());
     for error in errors {
         if let Error::Antt(
-            antt::Error::Rejected { location, message }
+            antt::Error::Rejected { location, message, .. }
             | antt::Error::Undefined { location, message },
         ) = &error
             && let Some(advice) = reworded(message)
