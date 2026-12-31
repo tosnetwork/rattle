@@ -145,6 +145,7 @@ pub fn check_module_segment(segment: &str) -> Result<(), String> {
         return Err("an empty segment of a module's name".into());
     }
     if segment.contains('.') {
+        let segment = written_out(segment);
         return Err(format!(
             "`{segment}` is not one segment of a module's name: a dot separates two segments"
         ));
@@ -155,22 +156,26 @@ pub fn check_module_segment(segment: &str) -> Result<(), String> {
 /// [`check_module_name`]'s test of `seg`, one segment of `name`, which holds no dot. The error quotes `name`.
 fn check_segment(name: &str, seg: &str) -> Result<(), String> {
     if seg.is_empty() {
-        return Err(format!("`{name}` has an empty segment"));
+        let shown = written_out(name);
+        return Err(format!("`{shown}` has an empty segment"));
     }
     if seg == "deriving" {
+        let shown = written_out(name);
         return Err(format!(
-            "`{name}`: `deriving` cannot be a module name segment: it is a reserved word"
+            "`{shown}`: `deriving` cannot be a module name segment: it is a reserved word"
         ));
     }
     if seg.contains(antt_text::atoms::HOLE) {
+        let shown = written_out(name);
         return Err(format!(
-            "`{name}`: `◌` cannot stand in a module name (it marks an operator's argument place)"
+            "`{shown}`: `◌` cannot stand in a module name (it marks an operator's argument place)"
         ));
     }
     // (the loader takes the longest beginning of a `use` path that is a module, and would take `a.b.*` for this one)
     if seg == "*" {
+        let shown = written_out(name);
         return Err(format!(
-            "`{name}`: `*` cannot be a module name segment (`from a.b use *` brings every name of the module `a.b`)"
+            "`{shown}`: `*` cannot be a module name segment (`from a.b use *` brings every name of the module `a.b`)"
         ));
     }
     // a segment is a run of the lexer's name characters, so that an `import` can write it, minus
@@ -180,8 +185,9 @@ fn check_segment(name: &str, seg: &str) -> Result<(), String> {
         .chars()
         .find(|&c| matches!(c, '/' | '\\' | ':') || !crate::token::is_name_char(c))
     {
+        let shown = written_out(name);
         return Err(format!(
-            "`{name}` is not a module name: the character U+{:04X} cannot stand in a segment (a segment is written like any name, with no white space and none of `( ) {{ }} ; , @ \" « »`, and may not contain `/`, `\\` or `:`): modules are named by dotted path below the library's `src/`, `Data.Vec` for `src/Data/Vec.antt`",
+            "`{shown}` is not a module name: the character U+{:04X} cannot stand in a segment (a segment is written like any name, with no white space and none of `( ) {{ }} ; , @ \" « »`, and may not contain `/`, `\\` or `:`): modules are named by dotted path below the library's `src/`, `Data.Vec` for `src/Data/Vec.antt`",
             c as u32
         ));
     }
@@ -189,7 +195,8 @@ fn check_segment(name: &str, seg: &str) -> Result<(), String> {
     if (seg == "_" || seg.starts_with('?'))
         && let Err(why) = crate::names::Name::atom(seg)
     {
-        return Err(format!("`{name}` is not a module name: {why}"));
+        let shown = written_out(name);
+        return Err(format!("`{shown}` is not a module name: {why}"));
     }
     Ok(())
 }
@@ -648,7 +655,10 @@ impl Project {
     pub(crate) fn ill_mounted(&self) -> Option<String> {
         let lost = |it: &&Mount| it.by.max(it.library) >= self.libraries.len();
         if let Some(it) = self.mounts.iter().find(lost) {
-            return Some(format!("the mount at `{}` names no library", it.at));
+            return Some(format!(
+                "the mount at `{}` names no library",
+                written_out(&it.at)
+            ));
         }
         if self.mounts.is_empty() {
             return None;
@@ -699,8 +709,10 @@ impl Project {
                 _ => return None,
             };
             Some(format!(
-                "library `{name}` cannot be mounted at `{}` for library `{}`: {why}",
-                it.at, by.name
+                "library `{}` cannot be mounted at `{}` for library `{}`: {why}",
+                written_out(name),
+                written_out(&it.at),
+                written_out(&by.name),
             ))
         })
     }
@@ -1301,6 +1313,37 @@ mod tests {
             axioms: Vec::new(),
             mounts: Vec::new(),
             unread: Vec::new(),
+        }
+    }
+
+    /// Quoting is for diagnostics only. Clients still receive the original strings.
+    #[test]
+    fn diagnostics_quote_controls_and_preserve_unicode_names() {
+        assert!(check_module_name("数据.Δ").is_ok());
+        for (bad, shown) in [
+            ("数据.\tΔ", r"数据.\u{9}Δ"),
+            ("数据.\nΔ", r"数据.\u{a}Δ"),
+            ("数据.\rΔ", r"数据.\u{d}Δ"),
+        ] {
+            let reason = check_module_name(bad).unwrap_err();
+            assert!(check_module_segment(bad).unwrap_err().contains(shown));
+            assert!(reason.contains(shown), "{reason:?}");
+            let mut p = of(&[("主\n库", "owner", &[1]), ("依\t赖", "other", &[])]);
+            p.mounts.push(Mount {
+                by: 0,
+                library: 1,
+                at: bad.into(),
+            });
+            let error = p.ill_mounted().unwrap();
+            for expected in [shown, r"主\u{a}库", r"依\u{9}赖"] {
+                assert!(error.contains(expected), "{error:?}");
+            }
+            assert!(!error.chars().any(char::is_control));
+            assert_eq!(p.mounts[0].at, bad);
+            assert_eq!(p.libraries[0].name, "主\n库");
+            p.mounts[0].library = 2;
+            let lost = p.ill_mounted().unwrap();
+            assert!(lost.contains(shown) && !lost.chars().any(char::is_control));
         }
     }
 
