@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The statics of a run that computes a value. The semantics has no such thing.
 //!
@@ -9,7 +11,7 @@
 use crate::language::value::{BlockId, Pointer};
 use crate::machine::memory::Block;
 use base::ItemId;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The blocks from this one on are statics.
 pub(crate) const FIRST_STATIC: BlockId = 0x8000_0000;
@@ -24,6 +26,8 @@ pub(crate) struct LazyStatics {
     ids: Vec<ItemId>,
     /// Those that have been read, unless they hold a cell, or point to a function or a table.
     pub(crate) kept: HashMap<BlockId, Block>,
+    /// Nonempty kept blocks travel with their index when compute swaps in the next run.
+    pub(crate) by_address: BTreeMap<u64, BlockId>,
 }
 
 pub(crate) fn start_of(block: BlockId) -> u64 {
@@ -36,6 +40,7 @@ impl LazyStatics {
             blocks: HashMap::new(),
             ids: Vec::new(),
             kept: HashMap::new(),
+            by_address: BTreeMap::new(),
         }
     }
 

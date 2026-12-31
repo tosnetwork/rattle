@@ -151,7 +151,7 @@ impl Block {
 pub(crate) struct Memory {
     /// The live blocks.
     blocks: HashMap<BlockId, Block>,
-    /// Those that aren't empty, by their first address.
+    /// Nonempty blocks local to this run, by their first address.
     by_address: BTreeMap<u64, BlockId>,
     next_id: BlockId,
     last_freed: u64,
@@ -184,8 +184,16 @@ impl Memory {
 
     /// The last block that has any of these addresses.
     fn overlapping(&self, addresses: Range) -> Option<BlockId> {
-        let (_, id) = self.by_address.range(..addresses.end()).next_back()?;
-        if self.blocks.get(id)?.addresses.overlaps(addresses) {
+        // If either predecessor overlaps, the later one does too, since the blocks are disjoint.
+        let end = addresses.end();
+        let local = self.by_address.range(..end).next_back();
+        let kept = self.lazy.by_address.range(..end).next_back();
+        let id = match (local, kept) {
+            (Some((a, id)), Some((b, other))) => if *a > *b { id } else { other },
+            (Some((_, id)), None) | (None, Some((_, id))) => id,
+            (None, None) => return None,
+        };
+        if self.find(*id)?.addresses.overlaps(addresses) {
             Some(*id)
         } else {
             None
@@ -251,6 +259,11 @@ impl Memory {
             return None;
         }
 
+        // Its fixed address may already be occupied by an earlier allocation.
+        if self.find(id).is_some() || (addresses.size > 0 && self.overlapping(addresses).is_some()) {
+            return None;
+        }
+
         // A pointer to a function or a table means nothing in another run, and another run may be
         // barred from reading a cell.
         let has_symbol = bytes.iter().any(|it| it.is_of_symbol());
@@ -264,8 +277,14 @@ impl Memory {
         };
         if has_symbol || has_cell {
             self.blocks.insert(id, block);
+            if addresses.size > 0 {
+                self.by_address.insert(addresses.start, id);
+            }
         } else {
             self.lazy.kept.insert(id, block);
+            if addresses.size > 0 {
+                self.lazy.by_address.insert(addresses.start, id);
+            }
         }
         Some(())
     }
@@ -434,7 +453,7 @@ impl Memory {
             start: address,
             size: 1,
         })
-            && let Some(block) = self.blocks.get(&id)
+            && let Some(block) = self.find(id)
             && block.is_exposed
             && block.has_address(address)
         {
@@ -442,4 +461,155 @@ impl Memory {
         }
         Pointer::without_provenance(address)
     }
+}
+
+#[test]
+#[unconfined]
+fn filled_statics_are_in_the_address_index() {
+    for cell in [false, true] {
+        let mut memory = Memory::new(64);
+        let start = start_of(FIRST_STATIC);
+        memory.fill_static(FIRST_STATIC, vec![Byte::new(7); 4], cell).unwrap();
+        assert!(memory.overlapping(Range { start: start + 3, size: 1 }) == Some(FIRST_STATIC));
+        assert!(memory.overlapping(Range { start: start + 4, size: 1 }).is_none());
+        memory.last_freed = start;
+        let mut choices = Choices::new(2, false);
+        let next = memory.allocate(BlockKind::Stack, 1, 1, &mut choices).unwrap();
+        assert!(next.addresses.start < start || next.addresses.start >= start + 4);
+    }
+}
+
+#[test]
+#[unconfined]
+fn materialization_respects_existing_allocations() {
+    let mut memory = Memory::new(64);
+    let start = start_of(FIRST_STATIC);
+    memory.last_freed = start + 1;
+    let mut choices = Choices::new(2, false);
+    let first = memory.allocate(BlockKind::Stack, 1, 1, &mut choices).unwrap();
+    assert!(first.addresses.start == start + 1);
+    assert!(memory.fill_static(FIRST_STATIC, vec![Byte::new(7); 4], false).is_none());
+    assert!(memory.find(FIRST_STATIC).is_none());
+    assert!(memory.overlapping(first.addresses) == Some(first.block));
+}
+
+#[test]
+#[unconfined]
+fn kept_statics_remain_indexed_in_the_next_run() {
+    let mut first = Memory::new(64);
+    first.fill_static(FIRST_STATIC, vec![Byte::new(7); 4], false).unwrap();
+    let mut next = Memory::new(64);
+    std::mem::swap(&mut first.lazy, &mut next.lazy);
+    assert!(next.find(FIRST_STATIC).is_some());
+    assert!(next.overlapping(Range { start: start_of(FIRST_STATIC), size: 1 }) == Some(FIRST_STATIC));
+}
+
+#[test]
+#[unconfined]
+fn ordinary_static_lookup_requires_exposure() {
+    let mut memory = Memory::new(64);
+    let mut choices = Choices::new(2, false);
+    let loc = memory.allocate(BlockKind::Static, 4, 1, &mut choices).unwrap();
+    let start = loc.addresses.start;
+    assert!(memory.find_exposed(start).block().is_err());
+    memory.expose(Pointer::into_block(loc.block, start));
+    assert!(memory.find_exposed(start + 3).block().ok() == Some(loc.block));
+    assert!(memory.find_exposed(start + 4).block().is_err());
+}
+
+#[test]
+#[unconfined]
+fn placement_fixture_reuses_the_requested_address() {
+    let mut memory = Memory::new(64);
+    let start = start_of(FIRST_STATIC);
+    memory.last_freed = start + 1;
+    let mut choices = Choices::new(2, false);
+    let first = memory.allocate(BlockKind::Stack, 1, 1, &mut choices).unwrap();
+    assert!(first.addresses.start == start + 1);
+    assert!(memory.overlapping(first.addresses) == Some(first.block));
+}
+
+#[test]
+#[unconfined]
+fn kept_statics_prevent_reuse_in_the_next_run() {
+    let mut first = Memory::new(64);
+    first.fill_static(FIRST_STATIC, vec![Byte::new(7); 4], false).unwrap();
+    let mut next = Memory::new(64);
+    std::mem::swap(&mut first.lazy, &mut next.lazy);
+    let start = start_of(FIRST_STATIC);
+    next.last_freed = start + 1;
+    let mut choices = Choices::new(2, false);
+    let other = next.allocate(BlockKind::Stack, 1, 1, &mut choices).unwrap();
+    let retained = next.find(FIRST_STATIC).unwrap();
+    assert!(!retained.addresses.overlaps(other.addresses));
+}
+
+#[test]
+#[unconfined]
+fn adjacent_eager_and_lazy_statics_stay_distinct() {
+    let mut memory = Memory::new(64);
+    let start = start_of(FIRST_STATIC);
+    memory.last_freed = start - 1;
+    let mut choices = Choices::new(2, false);
+    let first = memory.allocate(BlockKind::Static, 1, 1, &mut choices).unwrap();
+    assert!(first.addresses.start == start - 1);
+    memory.expose(first.pointer());
+    memory.fill_static(FIRST_STATIC, vec![Byte::new(1); 4], false).unwrap();
+    assert!(memory.overlapping(first.addresses) == Some(first.block));
+    assert!(memory.overlapping(Range { start: start - 1, size: 2 }) == Some(FIRST_STATIC));
+    assert!(memory.find_exposed(start - 1).block().ok() == Some(first.block));
+    assert!(memory.find_exposed(start).block().is_err());
+}
+
+#[test]
+#[unconfined]
+fn local_and_kept_statics_have_different_lifetimes() {
+    let mut first = Memory::new(64);
+    let local = FIRST_STATIC + 1;
+    first.fill_static(FIRST_STATIC, vec![Byte::new(7); 4], false).unwrap();
+    first.fill_static(local, vec![Byte::new(8); 4], true).unwrap();
+    let here = Range { start: start_of(local), size: 1 };
+    let both = Range { start: start_of(FIRST_STATIC), size: SPACING + 1 };
+    assert!(first.overlapping(here) == Some(local));
+    assert!(first.overlapping(both) == Some(local));
+    assert!(first.find_exposed(here.start).block().is_err());
+    let mut next = Memory::new(64);
+    std::mem::swap(&mut first.lazy, &mut next.lazy);
+    assert!(next.overlapping(here).is_none());
+    assert!(next.overlapping(both) == Some(FIRST_STATIC));
+    assert!(next.find_exposed(both.start).block().is_err());
+    next.fill_static(local, vec![Byte::new(9); 4], true).unwrap();
+    assert!(next.overlapping(here) == Some(local));
+}
+
+#[test]
+#[unconfined]
+fn lazy_fill_refuses_a_block_crossing_its_start() {
+    for cell in [false, true] {
+        let mut memory = Memory::new(64);
+        let start = start_of(FIRST_STATIC);
+        memory.last_freed = start - 1;
+        let mut choices = Choices::new(2, false);
+        let first = memory.allocate(BlockKind::Static, 2, 1, &mut choices).unwrap();
+        assert!(first.addresses.start == start - 1);
+        assert!(memory.fill_static(FIRST_STATIC, vec![Byte::new(1); 1], cell).is_none());
+        assert!(memory.find(FIRST_STATIC).is_none());
+        assert!(memory.overlapping(first.addresses) == Some(first.block));
+        memory.deallocate(BlockKind::Static, first.pointer(), 2).unwrap();
+        memory.fill_static(FIRST_STATIC, vec![Byte::new(1); 1], cell).unwrap();
+        assert!(memory.overlapping(first.addresses) == Some(FIRST_STATIC));
+    }
+}
+
+#[test]
+#[unconfined]
+fn empty_lazy_statics_do_not_shadow_a_live_block() {
+    let mut memory = Memory::new(64);
+    let start = start_of(FIRST_STATIC);
+    memory.last_freed = start;
+    let mut choices = Choices::new(2, false);
+    let loc = memory.allocate(BlockKind::Stack, 4, 1, &mut choices).unwrap();
+    assert!(loc.addresses.start == start);
+    memory.fill_static(FIRST_STATIC, Vec::new(), false).unwrap();
+    assert!(memory.overlapping(loc.addresses) == Some(loc.block));
 }
