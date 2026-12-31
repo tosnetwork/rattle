@@ -7460,6 +7460,7 @@ impossible = grind
     for name in ["only_named", "of_two_values", "impossible"] {
         assert_eq!(said[name].0, "rejected", "{name}: {}", said[name].2);
     }
+    assert_eq!(said["impossible"].1, "grind-outside-the-fragment");
 }
 
 /// No option moves that ceiling, so a module with such a refusal has its checked file.
@@ -10409,7 +10410,7 @@ no_such = grind
         said.contains("4 declaration(s) admitted, 1 rejected"),
         "{said}"
     );
-    assert!(said.contains("in `no_such`"), "{said}");
+    assert!(said.contains("TacticRefused: in `no_such`"), "{said}");
 }
 
 /// The closure in `search` goes ahead whatever its first turn has spent.
@@ -13853,4 +13854,5 @@ no_such = grind
         assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
     }
     assert_eq!(said["no_such"].0, "rejected", "{}", said["no_such"].2);
+    assert_eq!(said["no_such"].1, "grind-outside-the-fragment");
 }
