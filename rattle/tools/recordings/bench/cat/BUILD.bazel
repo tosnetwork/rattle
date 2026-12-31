@@ -1,0 +1,17 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
+
+load("//tests:defs.bzl", "program_test")
+
+# For planted/, which is this crate with one recorded run changed.
+exports_files(glob(["src/**", "specs/**", "proofs/**"]))
+
+program_test(
+    name = "cat",
+    input = "src/main.rt",
+    optimize_too = True,
+    output = "src/main.rt",
+    deps = ["//library/std"],
+)
