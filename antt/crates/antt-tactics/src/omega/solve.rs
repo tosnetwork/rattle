@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! One attempt at one statement: what is at hand is read within the counts, sorted into groups and decided, with splits on demand.
 //! A split is dropped if the proof of a case does not rest on it (Gaschnig's backjumping).
@@ -835,11 +837,7 @@ impl Call<'_, '_, '_> {
                 let brings = self.brought_by(cx, x, how);
                 (brings.cases.is_some() || !brings.facts.is_empty()).then_some(())?;
                 let (a, b) = (of(self, a), of(self, b));
-                Some(match op {
-                    K::Div if b.is_zero() => b,
-                    K::Mod if b.is_zero() => a,
-                    _ => self.worked_out(op, &a, &b),
-                })
+                Some(self.worked_out(op, &a, &b))
             }
             Is::Plain | Is::Pred(_) => {
                 let a = self.brought_by(cx, x, how).cases.as_ref()?.1[0];
