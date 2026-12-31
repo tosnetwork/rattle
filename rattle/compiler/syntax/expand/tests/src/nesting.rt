@@ -237,6 +237,33 @@ fn a_path_stops_before_an_import_group_or_a_glob() {
 }
 
 #[test]
+fn macro_arguments_in_rs_may_name_clause_words() {
+    let rules = "{ (total_if) => { struct Total; }; (panics_only_if) => { struct Panics; }; (prove ! ()) => { struct Proof; }; (outer (prove ! ())) => { struct Nested; } }";
+    assert_eq!(expand(rules, "total_if"), Ok("struct Total ;".to_string()));
+    assert_eq!(expand(rules, "panics_only_if"), Ok("struct Panics ;".to_string()));
+    assert_eq!(expand(rules, "prove!()"), Ok("struct Proof ;".to_string()));
+    assert_eq!(expand(rules, "outer(prove!())"), Ok("struct Nested ;".to_string()));
+}
+
+#[test]
+fn macro_arguments_in_rt_distinguish_names_from_contracts() {
+    let rules = "{ ($($any:tt)*) => {} }";
+    for name in ["total_if", "panics_only_if"] {
+        assert!(expanded_item(rules, name, false).is_ok(), "{name}");
+    }
+    for input in [
+        "fn f() total_if { true } {}",
+        "fn f() panics_only_if { false } {}",
+        "total_if label { true }",
+        "prove! { claim }",
+        "outer(prove! { claim })",
+        "#[total] fn f() {}",
+    ] {
+        assert!(matches!(expanded_item(rules, input, false), Err(Error::TakesContract)), "{input}");
+    }
+}
+
+#[test]
 fn contract_constants_use_the_radix_of_the_expression() {
     for (source, reference) in [
         ("0b_1010", 0b_1010u128),

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Finding the contracts and marks that a macro may not take or write.
 
@@ -22,7 +24,12 @@ pub(super) fn has_contract(arguments: &Tokens, is_rs: bool) -> bool {
 
         match arguments.spelling(index) {
             "ensures" | "ghost" | "requires" if arguments.is(index, TokenKind::Identifier) => {}
-            "ensures" | "ghost" | "panics_only_if" | "requires" | "total_if" => return true,
+            "ensures" | "ghost" | "requires" => return true,
+            "panics_only_if" | "total_if"
+                if !is_rs && starts_clause(arguments, docs::next_token(arguments, index)) =>
+            {
+                return true;
+            }
             "always" | "canceled" | "spec"
                 if is_in_header
                     && !takes_name(arguments.spelling(index.saturating_sub(1)))
@@ -30,7 +37,7 @@ pub(super) fn has_contract(arguments: &Tokens, is_rs: bool) -> bool {
                 return true;
             }
             "for" if is_in_header && next_word(arguments, index).starts_with("\"") => return true,
-            "prove" if next_word(arguments, index) == "!" => return true,
+            "prove" if !is_rs && next_word(arguments, index) == "!" => return true,
             "#" if starts_mark(arguments, docs::next_token(arguments, index)) => return true,
             "fn" => is_in_header = !is_rs,
             "{" if is_in_header => {
