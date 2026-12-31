@@ -1,3 +1,10 @@
+<!--
+Copyright 2026 Anthropic PBC
+Copyright 2026 TOS Network
+SPDX-License-Identifier: Apache-2.0
+Modified by TOS Network in 2026.
+-->
+
 # Details of a run
 
 ## What the runner chooses
@@ -13,6 +20,19 @@
 - Mappings lie a few pages apart from a random place between 42 and 59 TiB up, or at free hints. Unmapped or discarded memory is not reclaimed (so servers grow without end), but its addresses are used again. Calls on a range of more than 16 GiB, other than `munmap`, are refused, as is an `mremap` to that size that needs a new place chosen. So sanitizers that reserve shadow memory do not start.
 - A mapping, or a call on a range, costs time and memory by its size, even if untouched. Finding a place costs time by what is mapped. A shared mapping, or one of a file in the box, costs time at every call to the host.
 - Two runs with one seed are the same if the inputs and the host's replies are, and no thread runs while another waits for time, for another process or for a contested event.
+
+## Vector counts and argument errors
+
+For `readv` and `writev` on a valid pipe, Linux accepts zero vectors and rejects more than 1024 with `EINVAL` before reading the array. For counts from 1 through 1024 the model first checks the initial 16-byte pair, then imports the array. A null array in this range gives `EFAULT`. Both the array parameter and its count use the same limit. The restrictions on very large counts in `importIovec` still apply.
+
+When a faulted argument would force an error in `Outside.submit`, the runner uses `EINVAL` if a checked argument failed and the signature lists no `EFAULT` refusal. For example, invalid `getrandom` flags take precedence over an inaccessible output. If the signature lists both errors, or no check failed, the runner forces `EFAULT`. Faults on `inCounted` and `outReceived` alone do not enter this branch.
+
+After building, run these checks from `x86-model/x86-run`. Each execution checks its own results against the expected Linux errors.
+
+    lake env lean tests/Iovec.lean
+    cc -O2 tests/vectored_io.c -o .lake/vectored_io
+    .lake/vectored_io
+    .lake/build/bin/x86-run .lake/vectored_io
 
 ## What the guest can reach
 
