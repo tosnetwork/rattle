@@ -1891,14 +1891,101 @@ fn say_the_interfaces(table: &antt_elab::elab::Table) {
     }
 }
 
+/// Why `antt interface` may not write at `at`, if it may not. It replaces only its own output, which
+/// `ours` tells, and a link, which is replaced, not written through.
+fn in_the_way(at: &str, what: &str, ours: fn(&str) -> std::io::Result<bool>) -> Option<String> {
+    let meta = match std::fs::symlink_metadata(at) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(format!("{at}: {e}")),
+    };
+    let kind = meta.file_type();
+    if kind.is_symlink() {
+        return None;
+    }
+    match kind.is_file().then(|| ours(at)).transpose() {
+        Ok(Some(true)) => None,
+        Ok(_) => Some(format!(
+            "{at} is there already, and is no {what}, so nothing is written over it. Remove it, or choose another FILE."
+        )),
+        Err(e) => Some(format!("{at}: {e}")),
+    }
+}
+
+/// Reject unrelated files cheaply before checking the archive structure and checksum.
+fn is_an_interface(at: &str) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(at)?;
+    let mut bytes = Vec::new();
+    let prefix = b"antt-interface ";
+    file.by_ref()
+        .take(prefix.len() as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes != prefix {
+        return Ok(false);
+    }
+    file.read_to_end(&mut bytes)?;
+    Ok(antt_elab::interface::listed(&bytes).is_ok())
+}
+
+/// Whether the file at `at` is the record of an interface ([`antt_elab::interface::record`]).
+fn is_a_record(at: &str) -> std::io::Result<bool> {
+    // (read only as far as it is JSON)
+    let file = std::io::BufReader::new(std::fs::File::open(at)?);
+    let record = serde_json::from_reader::<_, serde_json::Value>(file);
+    use std::collections::BTreeMap;
+    type Lines = BTreeMap<String, (bool, Option<String>)>;
+    type Texts = BTreeMap<String, String>;
+    let sum = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    Ok(record.is_ok_and(|mut it| {
+        let Some(fields) = it.as_object_mut() else {
+            return false;
+        };
+        let mut take = |key: &str| fields.remove(key).unwrap_or_default();
+        take("root").is_string()
+            && take("wrote").as_str().is_some_and(sum)
+            && serde_json::from_value::<Vec<String>>(take("read"))
+                .is_ok_and(|read| read.iter().all(|s| sum(s)))
+            && serde_json::from_value::<Vec<String>>(take("checked")).is_ok()
+            && serde_json::from_value::<Lines>(take("lines")).is_ok()
+            && fields
+                .remove("texts")
+                .is_none_or(|v| serde_json::from_value::<Texts>(v).is_ok())
+            && fields.is_empty()
+    }))
+}
+
 /// `antt interface DIR FILE`: checks the modules at DIR, and writes what they show into FILE ([`antt_elab::interface`]).
 fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
+    // (else the check would run for nothing, and leave a record in the working folder or beside the folder. A link
+    // to a folder is replaced, not written through.)
+    if to.is_empty() {
+        say(format_args!(
+            "antt: FILE is empty, so no interface is written. Choose a name like `lib.iantt`."
+        ));
+        return ExitCode::from(CALLED_INCORRECTLY);
+    }
+    if to.ends_with('/') || std::fs::symlink_metadata(to).is_ok_and(|it| it.is_dir()) {
+        say(format_args!(
+            "antt: {to} names a folder, so no interface is written there. Choose a name like `lib.iantt`."
+        ));
+        return ExitCode::from(CALLED_INCORRECTLY);
+    }
     // (a file system may ignore case)
     let name = to.to_ascii_lowercase();
     if name.ends_with(".antt") || name.ends_with("antt-project.json") {
         say(format_args!(
             "antt: {to} looks like a source or project file, so no interface is written over it. Choose a name like `lib.iantt`."
         ));
+        return ExitCode::from(CALLED_INCORRECTLY);
+    }
+    let record_at = format!("{to}.record");
+    let taken = || {
+        in_the_way(to, "interface", is_an_interface)
+            .or_else(|| in_the_way(&record_at, "record of an interface", is_a_record))
+    };
+    if let Some(why) = taken() {
+        say(format_args!("antt: {why}"));
         return ExitCode::from(CALLED_INCORRECTLY);
     }
     let (pf, only) = match of_a_folder(std::path::Path::new(dir)) {
@@ -1956,19 +2043,40 @@ fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
     say_the_interfaces(&session.table);
     let met = session.table.interfaces().expect("it wrote one");
     let record = antt_elab::interface::record(&root, &bytes, met);
-    // (A check that has the old file open goes on reading that. And a link in either place is replaced, not written through.)
-    let put = |at: &str, bytes: &[u8]| {
+    // (Each is written beside its place, and both are moved there at the end. A check that has the old file open goes on reading that. And a link in either place is replaced, not written through.)
+    let beside = |at: &str, bytes: &[u8]| {
         let new = format!("{at}.{}.new", std::process::id());
-        // (a run that was killed may have left it)
-        let _ = std::fs::remove_file(&new);
         let mut file = std::fs::File::create_new(&new)?;
         (std::io::Write::write_all(&mut file, bytes))
-            .and_then(|()| std::fs::rename(&new, at))
             .inspect_err(|_| _ = std::fs::remove_file(&new))
+            .map(|()| new)
     };
-    match put(&format!("{to}.record"), &record).and_then(|()| put(to, &bytes)) {
+    let written = beside(&record_at, &record).and_then(|record_new| match beside(to, &bytes) {
+        Ok(new) => Ok([record_new, new]),
+        Err(e) => {
+            let _ = std::fs::remove_file(&record_new);
+            Err(e)
+        }
+    });
+    let news = match written {
+        Ok(news) => news,
+        Err(e) => {
+            say(format_args!("antt: {to}: {e}"));
+            return ExitCode::from(CALLED_INCORRECTLY);
+        }
+    };
+    let gone = || news.iter().for_each(|it| _ = std::fs::remove_file(it));
+    // (looked at again: the check and the writing may have taken a while, and something may stand there now)
+    if let Some(why) = taken() {
+        gone();
+        say(format_args!("antt: {why}"));
+        return ExitCode::from(CALLED_INCORRECTLY);
+    }
+    let [record_new, new] = &news;
+    match std::fs::rename(record_new, &record_at).and_then(|()| std::fs::rename(new, to)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            gone();
             say(format_args!("antt: {to}: {e}"));
             ExitCode::from(CALLED_INCORRECTLY)
         }

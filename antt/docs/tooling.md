@@ -1,5 +1,10 @@
 # Editor tooling and formatter
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 *What is built, then the design, two requirements on it, and a formatter with the two decisions it needs (ragged, not column-aligned; the OCaml separator convention).*
 
 ## What exists
@@ -303,7 +308,7 @@ library gate 3.96 → 0.67 s, port gate 5.61 → 2.75 s.
 
 ## `antt interface`, for a build in steps
 
-`antt interface DIR FILE` checks what `antt check DIR` checks (of a project's folder, its own library), and writes into FILE what those modules show. DIR may be a folder below a source root. A FILE whose name ends in `.antt` or `antt-project.json` is refused. It prints nothing of axioms or the cache, and takes no `--no-cache`: give it an empty `ANTT_CACHE_DIR`.
+`antt interface DIR FILE` checks what `antt check DIR` checks (of a project's folder, its own library), and writes into FILE what those modules show. DIR may be a folder below a source root. Choose a file name other than a source file or project manifest. The command checks both FILE and `FILE.record` before replacing either. An existing regular file must be a readable interface archive or a record in the expected format, respectively. A symbolic link is replaced and its target is left alone. The two renames are separate, so avoid concurrent writers and regenerate both files after an interrupted update. It prints nothing of axioms or the cache, and takes no `--no-cache`: give it an empty `ANTT_CACHE_DIR`.
 `src/a/b.iantt` of a library `L` stands for the module `L.a.b` and all below it, if a `mod` line names that module and it has no file, and `"mounts"` takes the interface of a library in place of its folder.
 An interface leaves out a library that is mounted at a child of one of its modules: mount that library again, at the same path, in each project above.
 A body of those modules is left out, unless it opens by unfolding names that they show or names of other modules than theirs. (An `abbrev` with an `unfolding` line, or an `unfold … in`, over a name of those modules opens above only if each interface on the way shows the name as `unfoldable`.) An edit of such a body does not move the file, unless the edit changes its `unfolding` line, or the axioms or native extensions under it, or makes it name, or cease to name, a module that comes as an interface, or an interface that was read holds a part of its module. A check, `antt nf` or `antt print --standalone` that needs a body that was left out ends with exit status 3; a check's verdict is then `body-not-handed`. All steps of a build need one antt executable and one `--step-limit`.
@@ -611,3 +616,5 @@ name only. The cache works under the flag. `antt info` and
 server, which takes no such flag: `"native-extensions": ["nat"]` at its top. The flag on the command line and
 that list, as written, together name every extension that a run trusts; the summary line says which of the two enabled each (the flag, where both name it),
 and so does a diagnostic at the top of a document in an editor (information, kind `NativeCode`).
+
+<!-- Modified by TOS Network in 2026. -->
