@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The library behind `nat` knows nothing of the kernel's stack budget. So a call that starts just above
 //! the budget's floor must fit into `StackBudget::MARGIN`.
@@ -78,7 +80,7 @@ fn no_call_takes_a_third_of_the_margin() {
             let (x, y) = (number(m, 1), number(n, 2));
             for op in [MUL, DIV, MOD] {
                 measure(format!("{} on {m} and {n} limbs", OPS[op]), &mut || {
-                    black_box(Nat.reduce(op, &[&x, &y]));
+                    black_box(Nat.reduce(op, &[&x, &y]).expect("the measured call succeeds"));
                 });
             }
             if n == 1 || n == m {
@@ -89,7 +91,10 @@ fn no_call_takes_a_third_of_the_margin() {
                 });
                 for exponent in [2, 3, 5, 10] {
                     measure(format!("{m} limbs to the power {exponent}"), &mut || {
-                        black_box(Nat.reduce(POW, &[&x, &[exponent]]));
+                        black_box(
+                            Nat.reduce(POW, &[&x, &[exponent]])
+                                .expect("the measured call succeeds"),
+                        );
                     });
                 }
             }

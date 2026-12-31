@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `char`: Unicode scalar values, by Rust's `char`. It binds `Char` of its module [`MODULE`], a
 //! checked data type `char : (n : ℕ) → IsScalar n → Char`, whose closed constructor terms are then literals. It
@@ -12,6 +14,7 @@
 
 use crate::nat::{encode_u64, small};
 use antt_terms::native::{Field, NativeExtension, NativeModule, Peeled, Produced, ScalarLiterals};
+use antt_terms::{Error, ErrorKind};
 
 /// The `char` extension.
 #[derive(Debug)]
@@ -109,11 +112,20 @@ impl ScalarLiterals for Char {
     fn ops(&self) -> &'static [&'static str] {
         &OPS
     }
-    fn reduce(&self, op: usize, args: &[&[u8]]) -> Produced {
+    fn reduce(&self, op: usize, args: &[&[u8]]) -> Result<Produced, Error> {
         let (0, [c]) = (op, args) else {
-            panic!("char: no operation #{op} of {} argument(s)", args.len());
+            return Err(Error::new(
+                ErrorKind::Internal,
+                format!("char: no operation #{op} of {} argument(s)", args.len()),
+            ));
         };
-        Produced::Lit(encode_u64(decode(c).len_utf8() as u64))
+        if !self.is_canonical(c) {
+            return Err(Error::new(
+                ErrorKind::InvalidLiteral,
+                "char: reduce of a non-canonical payload",
+            ));
+        }
+        Ok(Produced::Lit(encode_u64(decode(c).len_utf8() as u64)))
     }
 }
 
@@ -162,5 +174,19 @@ mod tests {
     #[should_panic(expected = "a number that is none")]
     fn a_surrogate_is_not_constructed() {
         Char.construct(0, &[&encode_u64(0xD800)]);
+    }
+
+    #[test]
+    fn wrong_operation_or_arity_and_bad_payload_are_refused() {
+        let a = encode('a');
+        let a = &a[..];
+        let cases: [(usize, Vec<&[u8]>); 3] = [(1, vec![a]), (0, vec![]), (0, vec![a, a])];
+        for (op, args) in cases {
+            let err = Char.reduce(op, &args).unwrap_err();
+            assert_eq!(err.kind, ErrorKind::Internal, "{op} {args:?}");
+        }
+        let err = Char.reduce(0, &[b"\x80"]).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::InvalidLiteral);
+        assert_eq!(Char.reduce(0, &[a]).unwrap(), Produced::Lit(encode_u64(1)));
     }
 }
