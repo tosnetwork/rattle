@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- Words of a long sum or difference: the step that takes a carry gives what the lines on words
 -- give, and its carry is the two flags of one limb.
@@ -80,6 +82,12 @@ pub taken_twice_word :
     (a b c : ℕ) → c < 2 → at Size.S64 BinOp.Sub (at Size.S64 BinOp.Sub a b) c ≡ limb_word true a b c
 taken_twice_word a b c bit =
     rw (sub_word (at Size.S64 BinOp.Sub a b) c, sub_word a b, word_minus a b c) omega
+
+-- a number that a line adds takes away what gives 2 ^ 64 with it
+pub added_back : (a n : ℕ)
+    → n < 2 ^ 64
+    → at Size.S64 BinOp.Add a n ≡ at Size.S64 BinOp.Sub a ((2 ^ 64 - n) % 2 ^ 64)
+added_back a n small = rw (add_word a n, sub_word a ((2 ^ 64 - n) % 2 ^ 64)) omega
 
 -- the first flag says whether a + b reached 2 ^ 64
 first_flag : (a b u r f : ℕ)

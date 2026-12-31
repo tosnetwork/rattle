@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What walk/arith/limbs.rt reads of the lines of a long sum or difference, and what it leaves.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
@@ -12,13 +14,14 @@ from Rattle.simplify.specs.Rules.Gathering use Joins
 from Rattle.simplify.specs.Walk.Conditions use TestHolding
 from Rattle.simplify.specs.Walk.Conditions.FlagArms use IsBit
 from Rattle.simplify.specs.Walk.Told use
-    Both, Has, Live, Valued, expr_word, inst_word, no_reg, word_of
+    Both, Has, Knows, Live, Valued, expr_word, inst_word, no_reg, word_of
 from Rattle.simplify.specs.Walk.Values use DefIs, Resolved
 from Rattle.simplify.types use
     walk-arith-limbs-Two as Two, walk-arith-limbs-rests-Division as Division,
     walk-state-Dest as Dest, walk-state-Walk as Walk, walk-tables-value_table-Expr as Expr,
     walk-tables-value_table-Limbs as Limbs, walk-tables-values-Values as Values
 from Rattle.walk_rules.specs.Lemmas.Arms.Kit use On
+from Rattle.walk_rules.specs.Lemmas.Gives use Equal
 from Rattle.walk_theory.specs.Facts use Fact
 from RattleLemmas.Widths use of_bool, w64
 from RattleLemmas.Words use truncate, wrapping_add, wrapping_sub
@@ -42,6 +45,19 @@ abbrev pub Made : Func → Values → BinOp → Operand → Option Two → Type 
 Made out v op x Option.none = Unit {0}
 Made out v op x (Option.some t) =
     Live out t.x × Live out t.y × (d : Reg) × DefIs (Inst.Bin op Size.S64 d t.x t.y) out v x
+
+-- with Some t, the word reads as t.x less t.y at 64 bits
+abbrev pub Less : Func → Values → Operand → Option Two → Type 0
+Less out v x Option.none = Unit {0}
+Less out v x (Option.some t) =
+    Live out t.x
+    × Live out t.y
+    × ((fs : List Fact) (sc : ℕ → Bool)
+        → Knows fs sc out v
+        → Has sc x
+        → Has sc t.x
+          × Has sc t.y
+          × Equal fs (λ ρ. operand ρ x) (On Size.S64 BinOp.Sub t.x t.y))
 
 -- with Some s, the word is that of the step
 abbrev pub StepOf : Func → Values → Bool → Operand → Option Limbs → Type 0
