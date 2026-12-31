@@ -1,0 +1,15 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌<◌
+use trial.New as New
+use trial.Old as Old
+
+pub witness : Old.accepts 75 × (New.accepts 75 → ⊥)
+witness = (omega, λ h. omega)
+
+pub digits : (x : ℕ) → x < 10 → Old.accepts x → New.accepts x
+digits x digit valid = omega
+
+pub retained : (x : ℕ) → x < 10 → Old.accepts x → Old.promises x (New.f x)
+retained x digit valid = New.sound x (digits x digit valid)

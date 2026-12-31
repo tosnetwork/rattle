@@ -1,0 +1,8 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ◌≤◌
+from trial.Api use bound, f
+
+pub at75 : 75 ≤ f 75
+at75 = bound 75 omega

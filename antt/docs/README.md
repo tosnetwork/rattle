@@ -1,10 +1,16 @@
 # docs/ — index
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 `README.md` (one level up) is the entry, and `overview.md` its long form; to write AnTT, start at `primer.md`.
 Everything longer is here, one topic per file.
 
 | File | What it specifies |
 |---|---|
+| [Comparing library contracts](upgrades/README.md) | Checking refinement, replaying an unchanged client and verifying a breaking change with a witness |
 | `primer.md` | for an agent that has never seen AnTT and is to write proofs in it. It is short and made to be searched: a first screen with the five commands and where each topic is, then what AnTT lacks, the work loop, how to find a declaration, the language, paths and propositions, pitfalls. Its snippets stand in the files of `primer/`, and `crates/antt/tests/primer.rs` fails when AnTT no longer does what the text says |
 | `primer-goals.md`, `primer-language.md`, `primer-tactics.md`, `primer-pitfalls.md` | the primer's fine print, under its section numbers: §2 and §3 (holes, probes, how terms are printed, errors); §4 (the language); §4.9 and §4.10 (the tactics); §6 (pitfalls, with measurements). The same test checks them |
 | `primer-cubes.md` | the cubical notation, which the primer leaves out: squares, dependent paths, higher inductive types; the same test checks it |
