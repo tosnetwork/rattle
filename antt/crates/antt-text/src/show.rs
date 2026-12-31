@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A core term as data, and antt's spelling of it.
 //!
@@ -4871,7 +4873,7 @@ fn lay_out_once(
                     Some(x) => {
                         s.extend([T("PathP ("), Name(x), T(". "), N(*a, Prec::Binder), T(")")])
                     }
-                    None => s.extend([T("Path "), ARGUMENT, N(*a, Prec::Proj)]),
+                    None => s.extend([prim(), T("Path "), ARGUMENT, N(*a, Prec::Proj)]),
                 }
                 s.extend([
                     T(" "),
