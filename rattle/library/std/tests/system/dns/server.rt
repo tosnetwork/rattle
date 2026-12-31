@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The server answers on this machine, over UDP and over TCP.
 
@@ -39,7 +41,7 @@ fn serve_streams(listener: TcpListener) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     let text = b"# a comment\nnameserver ::1\nnameserver bad\ndomain old\n\
-        search a.example b.example. ; no more\noptions ndots:2 timeout:99 x\n";
+        search a.example b.example. ; no more\noptions ndots:2 timeout:99 x # attempts:5 ; ndots:1\n";
     let mut resolver = Resolver::parse(text);
     print!("{:?} {} ", resolver.servers, resolver.search.len());
     println!("{} {:?} {}", resolver.dots, resolver.timeout, resolver.attempts);

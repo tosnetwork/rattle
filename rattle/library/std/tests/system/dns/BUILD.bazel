@@ -1,6 +1,8 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
 
+# Modified by TOS Network in 2026.
 load("//tests:defs.bzl", "program_test")
 
 # Both outputs were written by hand.
@@ -28,5 +30,15 @@ program_test(
     output = "server.txt",
     proved = False,
     root = "server.rt",
+    deps = ["//library/std"],
+)
+
+program_test(
+    name = "zones",
+    srcs = ["zones.rt"],
+    interpret = False,
+    optimize_too = True,
+    proved = False,
+    root = "zones.rt",
     deps = ["//library/std"],
 )

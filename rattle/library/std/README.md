@@ -1,5 +1,10 @@
 # std
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 The library for programs that have an operating system: `Arc`, `String`, formatting, `fs`, `io`, `thread` and the locks of `sync`. It also has `core`'s and [`alloc`'s](../alloc/README.md) modules, under the same names. A crate that uses it lists `//library/std` in its `deps`, and so gets its prelude. A program has to list it even if only a dependency uses it, since the prelude gives it an allocator. The default allocator has thread locals, and the link keeps those even in a program that starts no thread.
 
 The crates `alloc`, `os`, `access`, `heap` and `global` are below it, so a program that uses it can't have its own crates of those names.
@@ -119,6 +124,7 @@ No contract rules out:
 - Clocks, `sleep`, sockets, `process::id` and `process::exit` need an unconfined function, and so does dropping a socket or an `OwnedFd`. A claim allows only the clocks, and one on files doesn't allow `thread::available_parallelism`. `specs/Allows.antt` lists the calls of all but those two of `process`, so they work under a limit. A socket writes by `sendto`, so a limit that allows that also allows `send_to` any address. `now`, `elapsed` and `sleep` panic if Linux refuses the call, so a program that never panics uses `Instant::try_now`, `SystemTime::try_elapsed` and `try_sleep`. The tests that run a socket are tagged `needs_loopback`, and run only when named.
 - `signal::Signals` has seven signals. Nothing unblocks them, and `new` fails once a thread has been started. A function with `io` clauses has to `close` one, as `library/std/tests/system/signals` does, or keep it in a `ManuallyDrop`, and a claim on files allows none of its calls.
 - A host's name is looked up in `/etc/hosts`, and then by asking the servers in `/etc/resolv.conf`. The look-up fails if either file is there and can't be read, but `localhost` needs no right to read them. Nothing reads `nsswitch.conf`, and a server's IPv4 addresses come first. `net::dns` has the resolver and its messages, for a program that chooses its own servers.
+- IPv6 nameservers can include a decimal scope ID such as `fe80::1%2`. For a name such as `fe80::1%eth0`, the system resolver looks up the interface in Linux's `/proc/net/if_inet6`. If the table is unavailable or the name is missing, it skips that server. For file-free parsing, `Resolver::parse` accepts numeric scopes and `Resolver::parse_with_interfaces` also accepts names from a supplied table. On an `options` line, a word beginning with `#` or `;` ends the options.
 - There is no `Command`, since the logic doesn't allow its calls.
 
 ### Threads and locks
