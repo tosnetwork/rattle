@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 mod invariants {𝓁} where
 pub mod Waiting
@@ -36,7 +38,7 @@ pub from Rattle.layout.crate.invariants.Fields {𝓁} use
     fields-first_align, fields-largest_align, fields-place
 pub from Rattle.layout.crate.invariants.Gaps {𝓁} use
     gaps-are_distinct, gaps-gap_after, gaps-greatest_of, gaps-has_number, gaps-is_consecutive,
-    gaps-search_gaps
+    gaps-ordered_gaps, gaps-search_gaps
 pub from Rattle.layout.crate.invariants.Held {𝓁} use held-add_parts, held-impl-Held-count
 pub from Rattle.layout.crate.invariants.Interner {𝓁} use
     interner-add_slot, interner-impl-Interner-count, interner-impl-Interner-find,

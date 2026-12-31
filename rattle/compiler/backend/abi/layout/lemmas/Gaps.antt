@@ -1,27 +1,30 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- The longest gap after the numbers 0, 1, 2 and so on.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.layout.specs.Internal.Variants use IsConsecutive, gap_after, gap_score, steps_to
-from Rattle.layout.specs.Lemmas.Loops use item_exists, to_get_elem, to_slice_get
+from Rattle.layout.specs.Internal.Variants use IsConsecutive, gap_after, gap_score, later_best, steps_to
+from Rattle.layout.specs.Lemmas.Loops use item_exists, item_found, last_best_pair, none_left, to_get_elem, to_slice_get
 from Rattle.layout.specs.Lemmas.Orders use distinct_by_index
 from RattleLanguage.Bytes use Range, range
 from RattleLanguage.Layout.Rules use largest, last_best, longest_gap, smallest
 from RattleLanguage.Proofs.Usable.Lists use
-    each_map, each_rest, largest_at, largest_is_least, map_at, smallest_at
+    each_map, each_rest, split_bool, largest_at, largest_is_least, map_at, smallest_at
 from RattleLanguage.Proofs.Usable.Numbers use wraps
 from RattleLists.Elements use is_below
-from RattleUsable.Conditions use Each, are_distinct
+from RattleUsable.Conditions use Each, In, are_distinct
 from native.Bool use ltb
 from native.Decide use ℕ_discrete
-from native.List use get_elem?, length, length-map
-from native.Nat use le_of_eq, mod-lt
+from native.List use drop, get_elem?, get_elem? as slice_get, length, length-map
+from native.Nat use le_of_eq, mod-lt, mul-le-mul_right, suc-mul
 from std.Bool use false, true
+from std.Logic use inl, inr
 from std.List use List, [], map, ◌∷◌
 use std.Option as maybe
-from std.Option use none, some
+from std.Option use none, some, some as Some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 last_is_best : {A : Type 0} (score : A → ℕ) (list : List A) (index : ℕ) (last : A)
@@ -113,3 +116,271 @@ mod _ (count last : ℕ) (used : List ℕ) (consecutive : IsConsecutive used)
 pub consecutive_are_distinct : (used : List ℕ) → IsConsecutive used → are_distinct used ≡ true
 consecutive_are_distinct used consecutive =
     distinct_by_index used λ i j n a b. sym (consecutive i n a) ∙ consecutive j n b
+
+-- A successful scan has checked each adjacent pair in the prefix.
+abbrev pub Increasing : List ℕ → ℕ → Type 0
+Increasing used end = (i j x y : ℕ) → i < j → j < end
+    → slice_get used i ≡ Some x → slice_get used j ≡ Some y → x < y
+
+pub increasing_one : (used : List ℕ) → Increasing used 1
+increasing_one used i j x y earlier below a b = absurd omega
+
+pub increasing_step : (used : List ℕ) (end previous next : ℕ)
+    → 0 < end → Increasing used end
+    → slice_get used (end - 1) ≡ Some previous
+    → slice_get used end ≡ Some next
+    → previous < next
+    → Increasing used (end + 1)
+increasing_step used end previous next positive order before after rises i j x y earlier below a b =
+    elim (ℕ_discrete j end) [
+      | no less ↦ order i j x y earlier omega a b
+      | yes last ↦
+          let same : y ≡ next = grind_qf only (last, b, after) in
+          elim (ℕ_discrete i (end - 1)) [
+            | yes near ↦
+                let equal : x ≡ previous = grind_qf only (near, a, before) in
+                omega only (same, equal, rises)
+            | no far ↦ omega only (same, rises, order i (end - 1) x previous omega omega a before)
+          ]
+    ]
+
+pub increasing_distinct : (used : List ℕ)
+    → Increasing used (length used) → are_distinct used ≡ true
+increasing_distinct used order = distinct_by_index used λ i j n a b.
+    let low = is_below used i {a = n} a in
+    let high = is_below used j {a = n} b in
+    elim (split_bool (ltb i j)) [
+      | inl earlier ↦ absurd (omega only (order i j n n grind_qf high a b))
+      | inr later ↦ elim (ℕ_discrete i j) [
+          | yes same ↦ same
+          | no apart ↦ absurd (omega only (order j i n n grind_qf low b a))
+      ]
+    ]
+
+mod _ (used : List ℕ) (order : Increasing used (length used)) where
+  monotone : (i j x y : ℕ) → i ≤ j
+      → slice_get used i ≡ Some x → slice_get used j ≡ Some y → x ≤ y
+  monotone i j x y before a b = elim (ℕ_discrete i j) [
+    | yes same ↦ grind_qf
+    | no apart ↦ omega only (order i j x y omega (is_below used j {a = y} b) a b)
+  ]
+
+steps_forward : (count from to : ℕ) → from < to → to < count
+    → steps_to count from to ≡ to - from - 1
+steps_forward count from to earlier small =
+    grind_qf (wraps (to + count - from - 1) count omega)
+
+mod _ (count : ℕ) (used : List ℕ) (order : Increasing used (length used))
+    (fits : Each (λ n. n < count) used) where
+  adjacent_free : (i x y : ℕ)
+      → slice_get used i ≡ Some x → slice_get used (i + 1) ≡ Some y
+      → smallest (steps_to count x) count used ≡ y - x - 1
+  adjacent_free i x y a b =
+      let next : In y used = (i + 1, to_get_elem used (i + 1) b) in
+      let small = fits y next in
+      let rises = order i (i + 1) x y omega (is_below used (i + 1) {a = y} b) a b in
+      let lower : Each (λ n. y - x - 1 ≤ steps_to count x n) used =
+        λ n (j, found).
+          let at = to_slice_get used j found in
+          elim (split_bool (ltb i j)) [
+            | inl later ↦
+                let after = monotone used order (i + 1) j y n grind_qf b at in
+                omega only (after, steps_forward count x n omega (fits n (j, found)))
+            | inr earlier ↦
+                let before = monotone used order j i n x grind_qf at a in
+                omega only (small, steps_back count x n before omega)
+          ] in
+      omega only (smallest_at (steps_to count x) count used y next,
+        steps_forward count x y rises small,
+        smallest_is_greatest (steps_to count x) (y - x - 1) count used omega lower)
+
+  wrapped_free : (first last : ℕ)
+      → slice_get used 0 ≡ Some first → slice_get used (length used - 1) ≡ Some last
+      → smallest (steps_to count last) count used ≡ count - last - 1 + first
+  wrapped_free first last a b =
+      let small = fits last (length used - 1, to_get_elem used (length used - 1) b) in
+      let starts = monotone used order 0 (length used - 1) first last omega a b in
+      let lower : Each (λ n. count - last - 1 + first ≤ steps_to count last n) used =
+        λ n (j, found).
+          let at = to_slice_get used j found in
+          let below = is_below used j {a = n} at in
+          let after = monotone used order 0 j first n omega a at in
+          let before = monotone used order j (length used - 1) n last omega at b in
+          omega only (after, small, steps_back count last n before small) in
+      omega only (smallest_at (steps_to count last) count used first (0, to_get_elem used 0 a),
+        steps_back count last first starts small, small,
+        smallest_is_greatest (steps_to count last) (count - last - 1 + first) count used omega lower)
+
+-- The gap width dominates the cyclic distance used for tie-breaking.
+wider : (count greatest x y a b : ℕ)
+    → 0 < count → a < b
+    → gap_score count greatest (x, a) < gap_score count greatest (y, b)
+wider count greatest x y a b positive larger =
+    omega only (mod-lt (greatest + count - x - 1) {m = count} positive,
+      mul-le-mul_right {m = suc a} {n = b} count larger, suc-mul a count)
+
+mod _ (count greatest : ℕ) (small : greatest < count) where
+  abbrev score_gap : ℕ × ℕ → ℕ
+  score_gap = gap_score count greatest
+
+  choose_wider : (x y a b : ℕ) → a < b
+      → later_best score_gap (x, a) (y, b) ≡ (y, b)
+  choose_wider x y a b larger =
+      let less = wider count greatest x y a b omega larger in
+      let select : ltb (score_gap (y, b)) (score_gap (x, a)) ≡ false =
+        grind_qf only less in
+      rw select
+
+  keep_earlier : (x y a b : ℕ) → x ≤ y → y < greatest → b ≤ a
+      → later_best score_gap (x, a) (y, b) ≡ (x, a)
+  keep_earlier x y a b earlier inside fits = elim (ℕ_discrete b a) [
+    | no narrower ↦
+        let less = wider count greatest y x b a omega omega in
+        let select : ltb (score_gap (y, b)) (score_gap (x, a)) ≡ true =
+          grind_qf only less in
+        rw select
+    | yes same ↦ elim (ℕ_discrete x y) [
+        | yes identical ↦ grind_qf
+        | no apart ↦
+            let select : ltb (score_gap (y, b)) (score_gap (x, a)) ≡ true =
+              grind_qf only (earlier, apart, inside, ap (λ n. n * count) same,
+                steps_forward count x greatest omega small,
+                steps_forward count y greatest inside small) in
+            rw select
+    ]
+  ]
+
+-- The unexamined suffix starts at previous. A zero-width candidate at
+-- the first tag cannot displace that tag's actual gap.
+mod _ (count : ℕ) (used : List ℕ) where
+  abbrev greatest_tag : ℕ
+  greatest_tag = largest (λ n. n) used
+
+  abbrev rank : ℕ × ℕ → ℕ
+  rank = gap_score count greatest_tag
+
+  abbrev gaps_in : List ℕ → List (ℕ × ℕ)
+  gaps_in = map (gap_after count used)
+
+  abbrev pub Scanned : (end start width : ℕ) → Type 0
+  Scanned end start width = Increasing used (length used)
+      → last_best rank (gaps_in used)
+        ≡ last_best rank ((start, width) ∷ gaps_in (drop (end - 1) used))
+
+  pub begin_scan : (first : ℕ) → slice_get used 0 ≡ Some first → Scanned 1 first 0
+  begin_scan first found order =
+      let rest = (item_found used 0 found).rest in
+      let gap = gap_after count used first in
+      let initial : ℕ × ℕ = (first, 0) in
+      let behind : ltb (rank gap) (rank initial) ≡ false = grind_qf in
+      let choose : later_best rank initial gap ≡ gap = rw behind in
+      let suffix = gaps_in (drop 1 used) in
+      let split = ap gaps_in rest in
+      ap (last_best rank) split
+      ∙ sym (ap (λ xs. last_best rank (initial ∷ xs)) split
+        ∙ last_best_pair rank initial gap suffix
+        ∙ ap (λ x. last_best rank (x ∷ suffix)) choose)
+
+  pub extend_scan : (end previous next start width chosen free : ℕ)
+      → Each (λ n. n < count) used → 0 < end
+      → slice_get used (end - 1) ≡ Some previous → slice_get used end ≡ Some next
+      → start ≤ previous → previous < next → Scanned end start width
+      → later_best rank (start, width) (previous, next - previous - 1) ≡ (chosen, free)
+      → Scanned (end + 1) chosen free
+  extend_scan end previous next start width chosen free fits positive a b before rises scanned pick order =
+      let index = end - 1 in
+      let same : index + 1 ≡ end = omega in
+      let after : slice_get used (index + 1) ≡ Some next = rw same b in
+      let gap = gap_after count used previous in
+      let first : ℕ × ℕ = (start, width) in
+      let real = adjacent_free count used order fits index previous next a after in
+      let chosen_gap = ap (λ n. later_best rank first (previous, n)) real ∙ pick in
+      let split = (item_found used index a).rest ∙ ap (λ n. previous ∷ drop n used) same in
+      let suffix = gaps_in (drop end used) in
+      scanned order
+      ∙ ap (λ xs. last_best rank (first ∷ gaps_in xs)) split
+      ∙ last_best_pair rank first gap suffix
+      ∙ ap (λ x. last_best rank (x ∷ suffix)) chosen_gap
+      ∙ ap (λ i. last_best rank ((chosen, free) ∷ gaps_in (drop i used)))
+          omega
+
+  pub scan_choice : (end previous next start width chosen free : ℕ)
+      → Each (λ n. n < count) used → 0 < end
+      → slice_get used (end - 1) ≡ Some previous → slice_get used end ≡ Some next
+      → start ≤ previous → previous < next → Scanned end start width
+      → (width < next - previous - 1 → (chosen ≡ previous) × (free ≡ next - previous - 1))
+      → (next - previous - 1 ≤ width → (chosen ≡ start) × (free ≡ width))
+      → Scanned (end + 1) chosen free
+  scan_choice end previous next start width chosen free fits positive a b before rises scanned win keep =
+      let below : greatest_tag < count =
+        omega only (fits next (end, to_get_elem used end b),
+          largest_is_least (λ n. n) (count - 1) used λ n item. omega only (fits n item)) in
+      let inside : previous < greatest_tag =
+        omega only (rises, largest_at (λ n. n) used next (end, to_get_elem used end b)) in
+      let distance = next - previous - 1 in
+      extend_scan end previous next start width chosen free fits positive a b before rises scanned
+        (elim (split_bool (ltb width distance)) [
+          | inl bigger ↦
+              let takes = win grind_qf in
+              choose_wider count greatest_tag below start previous width distance grind_qf
+              ∙ (grind_qf only takes)
+          | inr smaller ↦
+              let kept = keep grind_qf in
+              keep_earlier count greatest_tag below start previous width distance before inside grind_qf
+              ∙ (grind_qf only kept)
+        ])
+
+  pub end_scan : (first last start width : ℕ)
+      → Each (λ n. n < count) used → Increasing used (length used)
+      → slice_get used 0 ≡ Some first → slice_get used (length used - 1) ≡ Some last
+      → Scanned (length used) start width
+      → last_best rank (gaps_in used)
+        ≡ some (later_best rank (start, width) (last, count - last - 1 + first))
+  end_scan first last start width fits order a b scanned =
+      let index = length used - 1 in
+      let long = is_below used 0 {a = first} a in
+      let split = (item_found used index b).rest
+            ∙ ap (λ xs. last ∷ xs) (none_left used (index + 1) omega) in
+      let actual = wrapped_free count used order fits first last a b in
+      let initial : ℕ × ℕ = (start, width) in
+      scanned order
+      ∙ ap (λ xs. last_best rank (initial ∷ gaps_in xs)) split
+      ∙ last_best_pair rank initial (gap_after count used last) []
+      ∙ ap (λ n. some (later_best rank initial (last, n))) actual
+
+  pub final_choice : (first last start width chosen free : ℕ)
+      → Each (λ n. n < count) used → Increasing used (length used)
+      → slice_get used 0 ≡ Some first → slice_get used (length used - 1) ≡ Some last
+      → Scanned (length used) start width
+      → (width ≤ count - last - 1 + first → (chosen ≡ last) × (free ≡ count - last - 1 + first))
+      → (count - last - 1 + first < width → (chosen ≡ start) × (free ≡ width))
+      → last_best rank (gaps_in used) ≡ some (chosen, free)
+  final_choice first last start width chosen free fits order a b scanned win keep =
+      let index = length used - 1 in
+      let member : In last used = (index, to_get_elem used index b) in
+      let small = fits last member in
+      let high : Each (λ n. n ≤ last) used = λ n (i, found).
+            let at = to_slice_get used i found in
+            let inside = is_below used i {a = n} at in
+            monotone used order i index n last omega at b in
+      let greatest : greatest_tag ≡ last = omega only (largest_at (λ n. n) used last member,
+            largest_is_least (λ n. n) last used high) in
+      let wrap = count - last - 1 + first in
+      let best : ℕ × ℕ = (start, width) in
+      let final : ℕ × ℕ = (last, wrap) in
+      end_scan first last start width fits order a b scanned ∙ ap some (
+        elim (split_bool (ltb wrap width)) [
+          | inl shorter ↦
+              let kept = keep grind_qf in
+              let less = wider count greatest_tag last start wrap width omega grind_qf in
+              let take : ltb (rank final) (rank best) ≡ true = grind_qf only less in
+              rw take (grind_qf only kept)
+          | inr longer ↦
+              let picked = win grind_qf in
+              let widths = mul-le-mul_right {m = width} {n = wrap} count grind_qf in
+              let near = mod-lt (greatest_tag + count - start - 1) {m = count} omega in
+              let far = steps_back count last greatest_tag omega small in
+              let take : ltb (rank final) (rank best) ≡ false =
+                grind_qf only (widths, near, far, greatest) in
+              rw take (grind_qf only picked)
+        ])

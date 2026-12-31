@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Tests {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -12,3 +14,13 @@ pub tests-has_first_field-field-requires : goal.tests-has_first_field-field-requ
 tests-has_first_field-field-requires known =
     shape_is_current known.args.layouts.now _ _
       (sym known.shape.ensures.value ∙ known.expect-outer.ensures.value)
+
+pub tests-check_large_tag_layout-find_shape-requires : goal.tests-check_large_tag_layout-find_shape-requires-goal
+tests-check_large_tag_layout-find_shape-requires known =
+    shape_is_current known.layouts-layouts.result _ _
+      (sym known.shape-shape_id.ensures.value ∙ known.expect-shape_id.ensures.value)
+
+pub tests-check_large_tag_layout-field-requires : goal.tests-check_large_tag_layout-field-requires-goal
+tests-check_large_tag_layout-field-requires known =
+    shape_is_current known.layouts-layouts.result _ _
+      (sym known.shape-shape_id.ensures.value ∙ known.expect-shape_id.ensures.value)
