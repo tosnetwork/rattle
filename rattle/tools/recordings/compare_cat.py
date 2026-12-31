@@ -9,7 +9,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
-from contextlib import nullcontext, suppress
+from contextlib import ExitStack, nullcontext, suppress
 from pathlib import Path
 
 from recordings import parse_keep, parse_run
@@ -24,22 +24,43 @@ def describe(binary):
 
 
 def capture(binary, case, data, trace, *, timeout=30):
+    # A signal during Popen must wait until we know which group to stop.
+    pending = None
+    running = False
+
+    def interrupt(signum, _frame):
+        nonlocal pending
+        if pending is None:
+            pending = signum
+            if running:
+                raise SystemExit(128 + signum)
+
     with (
         open("/dev/full", "wb")
         if case == "full"
         else nullcontext(subprocess.PIPE) as output,
-        subprocess.Popen(
-            ["strace", "-xx", "-s", "200000", "-o", trace, "--", binary],
-            stdin=subprocess.PIPE,
-            stdout=output,
-            stderr=subprocess.PIPE,
-            env={"LC_ALL": "C", "PATH": os.defpath},
-            start_new_session=True,
-        ) as process,
+        ExitStack() as stack,
     ):
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            previous = signal.signal(sig, interrupt)
+            stack.callback(signal.signal, sig, previous)
+        process = stack.enter_context(
+            subprocess.Popen(
+                ["strace", "-xx", "-s", "200000", "-o", trace, "--", binary],
+                stdin=subprocess.PIPE,
+                stdout=output,
+                stderr=subprocess.PIPE,
+                env={"LC_ALL": "C", "PATH": os.defpath},
+                start_new_session=True,
+            )
+        )
         try:
+            running = True
+            if pending is not None:
+                raise SystemExit(128 + pending)
             stdout, stderr = process.communicate(data, timeout=timeout)
         except BaseException:
+            running = False
             # The tracer and its tracee may both hold the output pipes open.
             with suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
