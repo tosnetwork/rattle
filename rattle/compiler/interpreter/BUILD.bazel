@@ -1,7 +1,9 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
-load("//bazel:rules.bzl", "rattle_library")
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 load("//tests:defs.bzl", "theorem_test")
 
 rattle_library(
@@ -28,4 +30,12 @@ theorem_test(
     tags = ["manual"],
     size = "small",
     crate = ":interpreter",
+)
+
+rattle_test(
+    name = "memory_tests_run",
+    const_eval = True,
+    crate = ":interpreter",
+    proved = False,
+    cc_deps = [],
 )
