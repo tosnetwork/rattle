@@ -155,6 +155,34 @@ The host trusts the seed, the compiler, Rust shims, DLL, enabled AnTT
 extensions and logic generation scripts. This experiment follows the
 separate proof command approach in proposal 1659.
 
+### Return-value experiment
+
+After the Linux theorem succeeds and before changing the fixture, the x64
+host copies the checked source, adds a dual-target header and a Windows
+entry calling the function. Stage three builds three PE files with
+`--unproved`. Each must exit silently with status 3. Baseline calls a
+separate function and receives only the execution and PE format checks.
+
+For Dev and O3, replay from the exported rattle directory with
+
+```powershell
+$dir = "build/proof-host/return-sample"
+python -B ../tools/windows/check_mapping.py --antt ../antt/target/debug/antt.exe --heap compiler/backend/runtime_windows/src/blobs.rt --return-sample "$dir/dev.exe" "$dir/O3.exe"
+$env:RETURN_IMAGE = "$dir/dev.exe"
+$env:RETURN_BLOBS = "compiler/backend/runtime_windows/src/blobs.rt"
+$env:RETURN_ANTT = "../antt/target/debug/antt.exe"
+python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
+```
+
+AnTT checks the six constant-return bytes, relative target arithmetic
+and text preservation under the mapping model. Python checks the launch
+sequence, dispatch selector, handler and TerminateProcess import. Negative
+tests change five fields without executing any changed image. This follows
+the linked-code comparison in community proposal 1704 at `5cb489f86`.
+The check trusts the extraction, runtime bytes and x64 interpretation.
+It does not prove the intervening execution, Windows process semantics
+or preservation of the Linux contract by Windows code generation.
+
 ## Local compiler preview archive
 
 Run `python -B tools/windows/package.py COMMIT` after the bootstrap,
