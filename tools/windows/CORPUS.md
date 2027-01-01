@@ -40,6 +40,13 @@ a dual target declaration only in temporary copies without one. It keeps
 explicit target restrictions. Prebuilt library interfaces, baseline
 objects and O3 bodies are shared across cases on one host.
 
+For the options, sockets and threads programs under tests/library/net,
+the runner also records the first numeric OS error in the standard
+debug format on stderr, if present. Only the options program records
+its short stdout transcript, restricted to numbers, brackets, spaces,
+line endings and booleans. These fields help diagnose differences and
+do not change the comparison rules.
+
 The comparator requires one record per discovered source and optimization
 level on each target. It rejects mixed library versions, source changes
 between optimization levels and compiler failures without a source
