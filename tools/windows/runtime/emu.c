@@ -1638,8 +1638,20 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
   case 49: /* bind */
     if ((r = address_in((const u8 *)a[1], a[2], address)) < 0)
       return r;
-    if (!NET(fn_with_address, bind)(s, address, (i32)a[2]))
+    if (!NET(fn_with_address, bind)(s, address, (i32)a[2])) {
+      /* Winsock can route multicast via a non-loopback adapter even when
+       * bound to 127.0.0.1. Respect a previously selected IP_MULTICAST_IF.
+       * A successful bind stays successful if multicast is unavailable. */
+      if (f->datagrams && (i32)a[2] >= 16 && address[0] == 2 && !address[1] &&
+          rd32(address + 4) == 0x0100007f) {
+        u32 selected = 0;
+        i32 bytes = sizeof selected;
+        if (!NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes) &&
+            bytes == sizeof selected && !selected)
+          NET(fn_setsockopt, setsockopt)(s, 0, 9, address + 4, 4);
+      }
       return 0;
+    }
     r = net_failed(st);
     return r == -EACCES ? -98
                         : r; /* taken by a program that shares it with no one */

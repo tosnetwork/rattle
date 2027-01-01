@@ -3,6 +3,7 @@
 
 import os
 import re
+import socket
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,15 +61,25 @@ def exercise(program, fixture):
 
 
 def check_pairs(compiler, work, libs, sources):
-    for name in ("threads", "sockets", "stream_pair"):
+    for name in ("threads", "sockets", "stream_pair", "options"):
         if name == "stream_pair":
             source = Path("../tools/windows/stream_pair.rt")
             expected = ["stream pairs passed"]
         else:
             source = copy_case(Path(f"tests/library/net/{name}.rt"), sources / name)
+            suffix = ".stdout" if name == "options" else ".output"
             expected = (
-                source.with_suffix(".output").read_text(encoding="utf-8").splitlines()
+                source.with_suffix(suffix).read_text(encoding="utf-8").splitlines()
             )
+            if name == "options":
+                # The initial unicast TTL is a host setting. Check it against
+                # Winsock and keep every other line of the original oracle.
+                if expected[0] != "64 1":
+                    raise ValueError("unexpected initial TTL fixture")
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                    udp.bind(("127.0.0.1", 0))
+                    ttl = udp.getsockopt(socket.IPPROTO_IP, socket.IP_TTL)
+                expected[0] = f"{ttl} 1"
         for level in LEVELS:
             output = work / f"net-{name}-{level}.exe"
             inputs = [*libs, f"{name}={source.as_posix()},core,std"]
@@ -90,39 +101,6 @@ def check_pairs(compiler, work, libs, sources):
             print(output, "stream checks passed", flush=True)
 
 
-def trace_options(compiler, work, libs, sources):
-    source = copy_case(Path("tests/library/net/options.rt"), sources / "options")
-    original = source.read_text(encoding="utf-8")
-    for trace in (False, True):
-        if trace:
-            marked = []
-            for number, line in enumerate(original.splitlines(), 1):
-                if "?" in line and not line.strip().startswith("//"):
-                    marked.append(f'    println!("attempt line {number}");')
-                marked.append(line)
-            source.write_text(
-                "\n".join(marked).replace(
-                    'println!("{}", group_v4().is_ok());',
-                    'println!("{:?}", group_v4());',
-                )
-                + "\n",
-                encoding="utf-8",
-            )
-        inputs = [*libs, f"options={source.as_posix()},core,std"]
-        for level in LEVELS:
-            output = work / f"options-{level}-{trace}.exe"
-            compile_program(compiler, output, inputs, "options", level, 4)
-            with TemporaryDirectory() as directory:
-                result = subprocess.run(
-                    [output.resolve()],
-                    cwd=directory,
-                    timeout=30,
-                    capture_output=True,
-                    check=True,
-                )
-            print(output, result.stdout, result.stderr, flush=True)
-
-
 def run():
     if os.name != "nt":
         raise SystemExit("Windows required")
@@ -135,7 +113,6 @@ def run():
         if key in LIBRARIES.split(",")
     ]
     with TemporaryDirectory(dir=work) as sources:
-        trace_options(compiler, work, libs, Path(sources))
         check_pairs(compiler, work, libs, Path(sources))
     for fixture in ("everyday", "soak"):
         inputs = [*libs, f"{fixture}=tests/windows/{fixture}/src/main.rt,core,std"]

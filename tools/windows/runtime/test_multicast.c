@@ -37,13 +37,18 @@ static int probe(int explicit_interface) {
       goto done;                                                               \
   } while (0)
   EXPECT("bind receiver", 0, 49, rx, (i64)any, 16);
+  if (explicit_interface)
+    EXPECT("select interface", 0, 54, tx, 0, 32, (i64)(loopback + 4), 4);
   EXPECT("bind sender", 0, 49, tx, (i64)loopback, 16);
   EXPECT("read port", 0, 51, rx, (i64)any, (i64)&room);
   group[2] = any[2];
   group[3] = any[3];
   EXPECT("receive timeout", 0, 54, rx, 1, 20, (i64)timeout, 16);
-  if (explicit_interface)
-    EXPECT("select interface", 0, 54, tx, 0, 32, (i64)(loopback + 4), 4);
+  u32 selected = 0;
+  i32 bytes = 4;
+  EXPECT("multicast interface", 0, 55, tx, 0, 32, (i64)&selected, (i64)&bytes);
+  if (bytes != 4 || selected != rd32(loopback + 4))
+    goto done;
   EXPECT("first send", 1, 44, tx, (i64) "1", 1, 0x4000, (i64)group, 16);
   EXPECT("join", 0, 54, rx, 0, 35, (i64)membership, 8);
   EXPECT("second send", 1, 44, tx, (i64) "2", 1, 0x4000, (i64)group, 16);
@@ -77,6 +82,5 @@ int main(void) {
   IMPORT(ReleaseSRWLockShared);
   IMPORT(AcquireSRWLockExclusive);
   IMPORT(ReleaseSRWLockExclusive);
-  probe(0);
-  return !probe(1);
+  return !probe(0) || !probe(1);
 }
