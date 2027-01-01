@@ -1,9 +1,11 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What a function's contract and its callees' give the checker.
 mod Contracts {𝓁} where
-from Prim.Native.Nat use suc, ℕ, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌≤◌
 from RattleAssertions.Assertion {𝓁} use Resources, emp
 from RattleChecker.Generics.Meets {𝓁} use stated_bounds
 from RattleChecker.Goals {𝓁} use CallClauses, Claims
@@ -32,15 +34,16 @@ from RattleLanguage.Options use traverse
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Syntax use heap_overflow, user_abort
 from RattleLanguage.Target use address_space, bits64
-from RattleLanguage.Types use Concrete
-from RattleLanguage.Value use Pointer, Value
+from RattleLanguage.Types use Concrete, scalar
+from RattleLanguage.Value use Pointer, Value, ptr
 from RattleOwnership.Atom {𝓁} use has_room
 from RattleOwnership.Builtin {𝓁} use HasBuiltins, concretes, field_names
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Formula {𝓁} use Formula, fatom
 from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
 from RattleOwnership.Model use Model, listed, nil
-from RattleOwnership.Name {𝓁} use Name, Subtype, arg_0, concrete_of
+from RattleOwnership.Name {𝓁} use Name, Subtype, arg_0, concrete_of, item as named_item
+from RattleOwnership.References use pointer_model
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
 from RattleOwnership.Values use first_value, non_null_type, pointer_of
@@ -94,6 +97,13 @@ method_in _ = (non_null_type, 0, 0,
       stated = λ never. absurd never.lower;
       starred = none;
     })
+
+-- For a raw scalar result we know both the MIR value and the model of that very pointer.
+-- Keep the actual provenance on the contract side, even when the model forgets it.
+abbrev pub starred_result : Name → Concrete → Model → Value → Model × Value
+starred_result (named_item _ zero _) (scalar Mir.Ty.raw_pointer) _ v =
+    (pointer_model (pointer_of v), ptr (pointer_of v))
+starred_result _ _ m v = (m, v)
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
   -- The typing rule of the statements that make a function pointer or a table, or call through one.
@@ -460,15 +470,17 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
       starring = none;
     }
 
-    -- This is `refl`. A starred postcondition may mention the result's model, but not its bytes.
+    -- This is `refl`. Check both sides at the same result, as justified by the return rule.
     abbrev pub FitsStarred : Tables → List TypeMeaning → Option Starring → Type (𝓁 + 1)
     FitsStarred _ _ none = none ≡ (own_instance e).callable.starred
     FitsStarred tables types (some it) =
         let starred = (own_instance e).callable.starred in
         let resource = λ (type : ℕ). (meaning_of types type).resource λ _. [] in
+        let result = starred_result (own_clauses e).result (own_instance e).callable.result in
         ◌≡◌ {A = Bool × Formula × (Model → Value → Formula)} ((info tables it.on_entry).has_mir,
-            resource it.on_entry nil, λ m _. resource it.on_return m)
-          (false, frequires* e.arguments starred, fensures* e.arguments starred)
+            resource it.on_entry nil, λ m v. resource it.on_return (result m v).0)
+          (false, frequires* e.arguments starred,
+            λ m v. fensures* e.arguments starred (result m v).0 (result m v).1)
 
     abbrev pub receiver_address : Pointer
     receiver_address = pointer_of (first_value e.arguments.values)

@@ -48,6 +48,7 @@ _CORE = ["//library/core:core_files"]
         ("recorded", "medium", []),
         ("refusals", "large", ["//bazel:hash_library.sh"]),
         ("slices", "medium", []),
+        ("starred", "medium", []),
         ("swapped", "medium", []),
         ("typing_dependencies", "medium", []),
         ("unstated", "medium", []),
