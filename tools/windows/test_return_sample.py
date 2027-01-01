@@ -41,6 +41,36 @@ class TestReturn(unittest.TestCase):
         )
         self.replay(image, "--return-sample", cases)
 
+    def test_wrong_specification(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+
+        original = Path(__file__).with_name("return_spec.antt").read_bytes()
+        self.assertEqual(original.count(b"expected = 3"), 1)
+        changed = original.replace(b"expected = 3", b"expected = 7")
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        dev = Path(os.environ["RETURN_IMAGE"])
+        for image, baseline in ((dev, False), (dev.with_name("baseline.exe"), True)):
+            with (
+                self.subTest(image=image),
+                patch("check_mapping.subprocess.run", capture),
+                self.assertRaises(subprocess.CalledProcessError) as raised,
+            ):
+                check(
+                    Path(os.environ["RETURN_ANTT"]).resolve(),
+                    [image],
+                    heap=Path(os.environ["RETURN_BLOBS"]),
+                    return_sample=not baseline,
+                    baseline_return=baseline,
+                    contract_spec=changed,
+                )
+            log = raised.exception.stdout + raised.exception.stderr
+            self.assertEqual(raised.exception.returncode, 1, log)
+            self.assertIn(b"TypeMismatch: in `exitRequest0`", log)
+            self.assertIn(b"1 rejected, 0 with holes", log)
+
     def test_reversed_displacement(self):
         from functools import partial
         from unittest.mock import patch
@@ -325,3 +355,28 @@ class ExitReplay(unittest.TestCase):
         self.assertEqual(raised.exception.returncode, 1, log)
         self.assertIn(b"TypeMismatch: in `exitRequest0`", log)
         self.assertIn(b"1 rejected, 0 with holes", log)
+
+
+class ContractInputs(unittest.TestCase):
+    def test_change_before_handoff(self):
+        from unittest.mock import Mock, patch
+
+        from prover import test_contracts
+
+        for name in ("sample.rt", "spec.antt"):
+            with self.subTest(name=name), TemporaryDirectory() as directory:
+                work = Path(directory)
+                consume = Mock()
+
+                def change(command, *, check, target=work / name):
+                    self.assertTrue(check)
+                    Path(command[command.index("--output") + 1]).write_bytes(b"output")
+                    if command[1] == "theorem":
+                        target.write_bytes(b"changed")
+
+                with (
+                    patch("prover.subprocess.run", change),
+                    self.assertRaisesRegex(ValueError, "changed during contract"),
+                ):
+                    test_contracts(Path("compiler"), work, [], on_checked=consume)
+                consume.assert_not_called()

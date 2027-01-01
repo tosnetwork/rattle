@@ -81,7 +81,7 @@ exitRequest{index} : (b : ℕ) {parameters} (image replacement : ℕ → ℕ)
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {iat + slot} (resolve sample{index} image replacement) ≡ readWord 8 448 replacement)
     × ({handle} + 1 ≡ 18446744073709551616)
-    × (({result}) % 4294967296 ≡ 3){ending}
+    × (({result}) % 4294967296 ≡ contractExpected){ending}
 exitRequest{index} b {"m s bp" if baseline else "s"} image replacement ran fits =
   let code : {result} ≡ 3 = {proof} in
   (exitChoice{index}, omega, omega, exitWord{index} image replacement, omega, rw code refl{evidence})
