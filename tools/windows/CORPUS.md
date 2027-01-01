@@ -21,9 +21,14 @@ python -B ../tools/windows/corpus.py build/windows-native/stage3.exe build/windo
 
 The Windows workflow runs the measurement on the corpus branch or with
 the corpus input on manual dispatch. The CI step records measurements
-only. It logs summaries with the prefix `RATTLE_CORPUS` without publishing
-executables or program output. The comparison accepts that step's log
-or the JSON lines report as input.
+only. It logs summaries with the prefix `RATTLE_CORPUS`. The network
+diagnostics below include a bounded transcript for `net/options`.
+Executables stay on the runner. The comparison accepts that step's
+log or the JSON lines report as input.
+
+The workflow also runs the harness tests in the exported tree.
+Run `python -B -m unittest test_corpus test_projects` from
+`tools/windows` to exercise the same checks locally.
 
 ```sh
 python3 -B ../tools/windows/corpus.py build/cross-fixed build/linux.jsonl
