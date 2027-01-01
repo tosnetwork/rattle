@@ -100,7 +100,12 @@ After bootstrap, from the exported tree, run
 `python -B -u tools/windows/prover.py` once in a fresh build. This uses
 the third-stage compiler to generate the Rust wrappers for the compiler's
 AnTT interface. Cargo builds those wrappers with the locked facade
-dependencies as a Windows DLL. The driver imports this DLL from its own
+dependencies as a Windows DLL. The disposable facade copy uses
+`ArenaCapacity::LARGE` for the proof session, following the Windows
+experiment at `8d3ca7598`. The default Windows capacity ran out of
+binder and field names in `RattleGenerated.Source.Data`. The larger
+tables reserve virtual address space and commit pages on demand.
+The kernel checks and step limits are unchanged. The driver imports this DLL from its own
 directory. Use an isolated, trusted build directory throughout. Do not
 reuse artifacts across DLL or checker changes.
 

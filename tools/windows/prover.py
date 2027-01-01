@@ -111,13 +111,36 @@ def proof_inputs(work, bootstrap):
     return source_inputs(work, graph(work, proofs=True))
 
 
+def proof_facade(work):
+    # Keep the facade at the same directory depth for Cargo path dependencies.
+    # Follow proposal 1659 (8d3ca7598, native/prove/Prover.ps1) for the
+    # Windows proof process only. Reserve address space, commit on demand.
+    src = Path("compiler/antt-facade")
+    dest = work.with_name("windows-proof-facade")
+    shutil.copytree(src / "src", dest / "src")
+    for name in ("Cargo.toml", "Cargo.lock"):
+        shutil.copyfile(src / name, dest / name)
+    path = dest / "src/check.rs"
+    text = path.read_text(encoding="utf-8")
+    marker = "        ..CheckOptions::on(stack)"
+    if text.count(marker) != 1:
+        raise ValueError("unexpected proof facade options")
+    limits = """        limits: antt_terms::store::Limits::on(stack)
+            .with_arena(antt_terms::syntax::ArenaCapacity::LARGE),
+"""
+    path.write_text(
+        text.replace(marker, limits + marker), encoding="utf-8", newline="\n"
+    )
+    return dest
+
+
 def build_host():
     os.chdir(ROOT)
     bootstrap = Path("build/windows-native")
     compiler = (bootstrap / "stage3.exe").resolve(strict=True)
     work = Path("build/proof-host")
     write_shims(compiler, work)
-    host_project(work, Path("compiler/antt-facade"))
+    host_project(work, proof_facade(work))
     manifest = (work / "Cargo.toml").resolve()
     subprocess.run(
         [
