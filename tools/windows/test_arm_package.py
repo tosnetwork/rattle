@@ -1,15 +1,18 @@
 # Copyright 2026 TOS Network
 """Exercise the archive boundary with an inert PE header."""
 
+import hashlib
 import shutil
 import subprocess
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from struct import pack_into
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from arm_package import CRATES, NAME, contents
+from arm_package import CRATES, NAME, build, contents
 from package import archive, digest
 
 
@@ -38,6 +41,7 @@ class ArmPackageTests(unittest.TestCase):
         self.image[:2] = b"MZ"
         pack_into("<I", self.image, 60, 64)
         self.image[64:70] = b"PE\0\0\x64\xaa"
+        pack_into("<H", self.image, 84, 240)
         pack_into("<H", self.image, 88, 0x20B)
         pack_into("<I", self.image, 104, 4096)
         self.write_images()
@@ -50,6 +54,67 @@ class ArmPackageTests(unittest.TestCase):
             "Rattle ARM64/rattle.exe",
         ):
             (self.command / name).write_bytes(self.image)
+
+    def test_source_identity(self):
+        # Synthetic post-retarget source tree, with the first record ordered last.
+        for path in ("compiler/z.rt", "windows-arm64/native/a.ps1"):
+            file = self.root / "rattle" / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"input\r\n")
+        value = hashlib.sha256(b"input\n").hexdigest().upper()
+        self.image.extend(bytes(1024))
+        pack_into("<H", self.image, 70, 1)
+        pack_into("<8sIIII", self.image, 328, b".rdata", 128, 4096, 512, 1024)
+        pack_into("<I", self.image, 364, 0x40000040)
+        proof = self.command.parent / "proof-host"
+        for program, folder in (("rattle-prove", proof), ("rattle", self.command)):
+            text = f"{program}\n/a.ps1 {value}\n/z.rt {value}"
+            token = hashlib.sha256(text.encode()).hexdigest()[:16]
+            module = folder / "source/hash/lib.rt"
+            module.parent.mkdir(parents=True)
+            module.write_bytes(f'pub const HASH: &[u8] = b"{token}";\n'.encode())
+            self.image[1024:1040] = token.encode()
+            if program == "rattle-prove":
+                (proof / "rattle-prove.exe").write_bytes(self.image)
+        self.write_images()
+        for mode in ("baseline", "O3"):
+            for suffix in ("", "-repeat"):
+                (self.command / f"{mode}{suffix}.exe").write_bytes(self.image)
+
+        def package(name):
+            with redirect_stdout(StringIO()):
+                build(self.root, "a" * 40, self.root / name)
+
+        package("good.zip")
+        for name, file, offset in (
+            ("compiler", self.command / "baseline.exe", 1024),
+            ("repeat", self.command / "O3-repeat.exe", 1024),
+            ("proof", proof / "rattle-prove.exe", 1024),
+            ("module", proof / "source/hash/lib.rt", 26),
+            ("source", self.root / "rattle/compiler/z.rt", 1),
+            ("writable", self.command / "O3.exe", 367),
+        ):
+            with self.subTest(name=name):
+                original = file.read_bytes()
+                data = bytearray(original)
+                data[offset] ^= 1 if name == "source" else 128
+                file.write_bytes(data)
+                expected = {
+                    "source": "unexpected source module: rattle$",
+                    "module": "unexpected source module: rattle-prove$",
+                }.get(name, "unexpected ARM64 image or source identifier:")
+                try:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        package(name + ".zip")
+                    self.assertFalse((self.root / (name + ".zip")).exists())
+                finally:
+                    file.write_bytes(original)
+        # All command copies agree, but only raw padding contains the ID.
+        self.image[1180:1196] = self.image[1024:1040]
+        self.image[1024:1040] = bytes(16)
+        self.write_images()
+        with self.assertRaisesRegex(ValueError, "source identifier: rattle[.]exe$"):
+            package("padding.zip")
 
     def test_rejections(self):
         (self.command / "command-2.exe").write_bytes(b"changed")
