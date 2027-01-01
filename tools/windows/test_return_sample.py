@@ -169,19 +169,34 @@ class TestReturn(unittest.TestCase):
                 self.assertIn(b"2 rejected, 0 with holes", log)
 
     def test_wrong_frame_restore(self):
+        # Change the execution rule only, leaving the decoder intact.
+        self.reject_frame_change(
+            "restoreSp = Lea Rsp (addr Rbp (pos 8))",
+            "restoreSp = Lea Rsp (addr Rbp (pos 0))",
+            b"finish_ok",
+            b"frame_run",
+        )
+
+    def test_wrong_frame_decoder(self):
+        # Keep both the PE and the execution rule intact. Decode the
+        # restore as a different instruction of the same length.
+        self.reject_frame_change(
+            "(4, operation (Lea Rsp (addr Rbp (pos 8))))",
+            "(4, operation (Lea Rsp (addr Rbp (pos 0))))",
+            b"frameFetch0",
+            b"exitRequest0",
+        )
+
+    def reject_frame_change(self, old, new, failure, dependent):
         from functools import partial
         from unittest.mock import patch
 
         from check_mapping import check
         from leaf_step import leaf_source
 
-        # Change only the projected LEA that restores RSP, keeping the
-        # instruction bytes and the expected return address unchanged.
         source = leaf_source(frames=True)
-        self.assertEqual(source.count("Lea Rsp (addr Rbp (pos 8))"), 1)
-        wrong = source.replace(
-            "Lea Rsp (addr Rbp (pos 8))", "Lea Rsp (addr Rbp (pos 0))"
-        )
+        self.assertEqual(source.count(old), 1)
+        wrong = source.replace(old, new)
         capture = partial(subprocess.run, capture_output=True, timeout=300)
         with (
             patch("leaf_step.leaf_source", return_value=wrong),
@@ -196,8 +211,8 @@ class TestReturn(unittest.TestCase):
             )
         log = raised.exception.stdout + raised.exception.stderr
         self.assertEqual(raised.exception.returncode, 1, log)
-        self.assertIn(b"in `finish_ok`", log)
-        self.assertIn(b"was not checked: frame_run", log)
+        self.assertIn(b"in `" + failure + b"`", log)
+        self.assertIn(b"was not checked: " + dependent, log)
 
     def test_baseline_file_operand(self):
         from functools import partial
