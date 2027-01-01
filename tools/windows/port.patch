@@ -1,0 +1,1224 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# Copyright 2026 Qubitpage
+# SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
+diff --git a/NOTICE b/NOTICE
+index 593894f15365a17bc3396095c81b4ac4e59a80a8..bd59516ab035aeaec2a2be1f8731ab4030b92222 100644
+--- a/NOTICE
++++ b/NOTICE
+@@ -2,0 +3 @@ Copyright 2026 Anthropic PBC
++Copyright 2026 TOS Network
+@@ -9,0 +11,5 @@ other projects lies in the folders named third_party, with its licenses.
++
++The targets x86_64-windows and aarch64-linux (rattle/compiler/backend/arm64, rattle/compiler/backend/runtime_windows,
++rattle/compiler/backend/codegen/targets, rattle/compiler/backend/abi/ffi/targets, rattle/compiler/cli/targets,
++rattle/compiler/cli/windows, rattle/library/windows, rattle/tests/windows, rattle/tests/arm64, and the changes that they need
++elsewhere in rattle) are Copyright 2026 Qubitpage, under the Apache License 2.0.
+diff --git a/rattle/compiler/backend/abi/ffi/adapters/src/classes.rt b/rattle/compiler/backend/abi/ffi/adapters/src/classes.rt
+index ff4e7737ea6fbbc069656dd6375c17f0a09e34d9..5fabebc9fbf64185c3d7ca45b57460a26505f6bb 100644
+--- a/rattle/compiler/backend/abi/ffi/adapters/src/classes.rt
++++ b/rattle/compiler/backend/abi/ffi/adapters/src/classes.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -25,2 +26,2 @@ pub struct Value {
+-    pub(crate) size: u64,
+-    pub(crate) align: u64,
++    pub size: u64,
++    pub align: u64,
+@@ -28 +29 @@ pub struct Value {
+-    pub(crate) classes: (Class, Class),
++    pub classes: (Class, Class),
+@@ -30,3 +31,3 @@ pub struct Value {
+-    pub(crate) is_float: bool,
+-    pub(crate) is_signed: bool,
+-    pub(crate) is_bool: bool,
++    pub is_float: bool,
++    pub is_signed: bool,
++    pub is_bool: bool,
+@@ -34 +35 @@ pub struct Value {
+-    pub(crate) starts_slice: bool,
++    pub starts_slice: bool,
+@@ -120 +121 @@ impl Value {
+-fn layout_of(types: &mut Types<'_>, ty: Concrete) -> Option<Layout> {
++pub fn layout_of(types: &mut Types<'_>, ty: Concrete) -> Option<Layout> {
+@@ -134 +135 @@ fn merge(old: Class, new: Class) -> Class {
+-fn add_fields(shape: &Shape, start: u64, out: &mut Vec<(u64, Concrete)>) -> Option<()> {
++pub fn add_fields(shape: &Shape, start: u64, out: &mut Vec<(u64, Concrete)>) -> Option<()> {
+@@ -144 +145 @@ fn add_fields(shape: &Shape, start: u64, out: &mut Vec<(u64, Concrete)>) -> Opti
+-fn is_float(view: View) -> bool {
++pub fn is_float(view: View) -> bool {
+diff --git a/rattle/compiler/backend/abi/ffi/adapters/src/lib.rt b/rattle/compiler/backend/abi/ffi/adapters/src/lib.rt
+index d169e15261a6d252838243b8cc884989414e9028..b2a0f9a8d83a0a83005ccef49dacd7865d5eaf41 100644
+--- a/rattle/compiler/backend/abi/ffi/adapters/src/lib.rt
++++ b/rattle/compiler/backend/abi/ffi/adapters/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -13 +14 @@
+-mod classes;
++pub mod classes;
+@@ -15,2 +16,2 @@ mod code;
+-mod plan;
+-mod pointers;
++pub mod plan;
++pub mod pointers;
+@@ -107 +108 @@ pub fn add(objects: Vec<Object>, limits: CompilationConfig) -> Result<Vec<Object
+-fn declare_functions(objects: &[Object], crossings: &[Crossing]) -> Vec<Declaration> {
++pub fn declare_functions(objects: &[Object], crossings: &[Crossing]) -> Vec<Declaration> {
+@@ -146 +147 @@ fn adapter_id(crossing: &Crossing) -> ItemId {
+-fn imported_name(crossing: &Crossing) -> Option<&Name> {
++pub fn imported_name(crossing: &Crossing) -> Option<&Name> {
+@@ -153 +154 @@ fn imported_name(crossing: &Crossing) -> Option<&Name> {
+-fn crossings(objects: &[Object]) -> Vec<Crossing> {
++pub fn crossings(objects: &[Object]) -> Vec<Crossing> {
+@@ -169 +170 @@ fn crossings(objects: &[Object]) -> Vec<Crossing> {
+-fn declared_items(objects: &[Object], limits: CompilationConfig) -> ItemMap {
++pub fn declared_items(objects: &[Object], limits: CompilationConfig) -> ItemMap {
+diff --git a/rattle/compiler/backend/abi/ffi/adapters/src/plan.rt b/rattle/compiler/backend/abi/ffi/adapters/src/plan.rt
+index a0638449b564c57146f1424d1c8ef6098ea7c565..3b7d2d09f4482272516c0fcd332f598ccaff83da 100644
+--- a/rattle/compiler/backend/abi/ffi/adapters/src/plan.rt
++++ b/rattle/compiler/backend/abi/ffi/adapters/src/plan.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -81 +82 @@ impl Plan {
+-fn values(types: &mut Types<'_>, crossing: &Crossing) -> Option<(Vec<Value>, Value)> {
++pub fn values(types: &mut Types<'_>, crossing: &Crossing) -> Option<(Vec<Value>, Value)> {
+@@ -105 +106 @@ fn values(types: &mut Types<'_>, crossing: &Crossing) -> Option<(Vec<Value>, Val
+-fn instantiate(
++pub fn instantiate(
+diff --git a/rattle/compiler/backend/abi/ffi/hosted/src/boundary.rt b/rattle/compiler/backend/abi/ffi/hosted/src/boundary.rt
+index 0329d5b5c92cdc95f5f442c432d78331c20801d8..f794a3ba798739bf9ab6090fa6e305fe571f6c35 100644
+--- a/rattle/compiler/backend/abi/ffi/hosted/src/boundary.rt
++++ b/rattle/compiler/backend/abi/ffi/hosted/src/boundary.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -71,0 +73,5 @@ impl Boundary {
++    /// The C function that drops a thread's locals, if the objects have it.
++    pub fn thread_end(&self, objects: &[Object]) -> Option<Declaration> {
++        find_functions(objects, &[self.destroy_all?]).pop()
++    }
++
+diff --git a/rattle/compiler/backend/abi/ffi/hosted/src/elf.rt b/rattle/compiler/backend/abi/ffi/hosted/src/elf.rt
+index c38c76c6d2a62f3910064db5daedb6883aa52cf9..736e210b7499bd43ad29e36b1f3d277be5879e56 100644
+--- a/rattle/compiler/backend/abi/ffi/hosted/src/elf.rt
++++ b/rattle/compiler/backend/abi/ffi/hosted/src/elf.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -11,0 +13,3 @@ pub const PAGE_BYTES: u64 = 4096;
++/// Some phones and servers have pages of this size.
++pub const ARM64_PAGE_BYTES: u64 = 16384;
++
+@@ -19,0 +24,2 @@ const EM_X86_64: u64 = 62;
++const EM_AARCH64: u64 = 183;
++
+@@ -63,0 +70 @@ pub struct Header {
++    pub(crate) is_arm64: bool,
+@@ -76 +83 @@ impl Header {
+-        if !file.starts_with(&MAGIC) || read(file, 18, 2)? != EM_X86_64 {
++        if !file.starts_with(&MAGIC) {
+@@ -78,0 +86,5 @@ impl Header {
++        let is_arm64 = match read(file, 18, 2)? {
++            EM_X86_64 => false,
++            EM_AARCH64 => true,
++            _ => return None,
++        };
+@@ -79,0 +92 @@ impl Header {
++            is_arm64,
+@@ -96 +109 @@ impl Header {
+-        push(&mut out, 2, &[self.kind, EM_X86_64]);
++        push(&mut out, 2, &[self.kind, if self.is_arm64 { EM_AARCH64 } else { EM_X86_64 }]);
+diff --git a/rattle/compiler/backend/abi/ffi/hosted/src/enter.rt b/rattle/compiler/backend/abi/ffi/hosted/src/enter.rt
+index 1a3d4ab70b70b5b51cf4777f0bc1452a83879417..00d64a0be35a152a393573cbaa116c89816ea427 100644
+--- a/rattle/compiler/backend/abi/ffi/hosted/src/enter.rt
++++ b/rattle/compiler/backend/abi/ffi/hosted/src/enter.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -84,0 +86,12 @@ pub fn define_drop_locals(destroy_all: Option<ItemId>) -> Definition {
++/// The same where the function is Rattle's own, which takes a call like any other.
++pub fn define_drop_locals_in_place(destroy_all: Option<Symbol>) -> Definition {
++    let mut asm = Assembler::new();
++    if let Some(symbol) = destroy_all {
++        asm.refer(LoadAddress(R11), symbol);
++        asm.refer(Jump, adapters::enter().symbol());
++    } else {
++        asm.emit(Ret);
++    }
++    define(drop_locals(), asm.finish_short())
++}
++
+diff --git a/rattle/compiler/backend/abi/ffi/hosted/src/image.rt b/rattle/compiler/backend/abi/ffi/hosted/src/image.rt
+index 89a6cc78273342a992eb55559a72111108c85761..19ca851a577585ebf9f4237aa60aa3651975e2af 100644
+--- a/rattle/compiler/backend/abi/ffi/hosted/src/image.rt
++++ b/rattle/compiler/backend/abi/ffi/hosted/src/image.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -11 +12 @@ use crate::table::{self, Entry};
+-use crate::{Boundary, Error, enter, routines, symbols};
++use crate::{Boundary, Error, arm64, enter, routines, symbols};
+@@ -33,0 +35,2 @@ pub struct Image {
++    /// The size of a page, or a multiple of it.
++    page: u64,
+@@ -45 +48,2 @@ impl Image {
+-        let (base, size) = extent(&file, &segments).ok_or(Error::Malformed)?;
++        let page = if header.is_arm64 { elf::ARM64_PAGE_BYTES } else { PAGE_BYTES };
++        let (base, size) = extent(&file, &segments, page).ok_or(Error::Malformed)?;
+@@ -49,2 +53,2 @@ impl Image {
+-        let is_library = contents.starts_with(&table::first_code(true));
+-        if !contents.starts_with(&table::first_code(is_library)) {
++        let is_library = contents.starts_with(&table::first_code(true, header.is_arm64));
++        if !contents.starts_with(&table::first_code(is_library, header.is_arm64)) {
+@@ -53 +57 @@ impl Image {
+-        let entries = table::read_entries(contents, is_library).ok_or(Error::Malformed)?;
++        let entries = table::read_entries(contents, is_library, header.is_arm64).ok_or(Error::Malformed)?;
+@@ -70 +74,2 @@ impl Image {
+-            align: PAGE_BYTES,
++            align: page,
++            page,
+@@ -73,0 +79,4 @@ impl Image {
++    pub fn is_arm64(&self) -> bool {
++        self.header.is_arm64
++    }
++
+@@ -80 +89 @@ impl Image {
+-        self.align = largest_alignment(objects);
++        self.align = largest_alignment(objects, self.page);
+@@ -84 +93,6 @@ impl Image {
+-            definitions.push(routines::export(name.as_str(), *entry));
++            definitions.push(routines::export(name.as_str(), *entry, self.header.is_arm64));
++        }
++        if self.header.is_arm64 {
++            definitions.append(&mut arm64::definitions());
++        } else {
++            definitions.push(enter::define_drop_locals(boundary.destroy_all));
+@@ -86 +99,0 @@ impl Image {
+-        definitions.push(enter::define_drop_locals(boundary.destroy_all));
+@@ -135 +148,5 @@ impl Image {
+-            stubs.push(routines::stub(entry.name.as_str(), distance));
++            stubs.push(if self.header.is_arm64 {
++                arm64::stub(entry.name.as_str(), distance)
++            } else {
++                routines::stub(entry.name.as_str(), distance)
++            });
+@@ -147 +164 @@ impl Image {
+-        let first_end = table::first_code(self.is_library).len() as u64;
++        let first_end = table::first_code(self.is_library, self.header.is_arm64).len() as u64;
+@@ -184 +201 @@ impl Image {
+-        let end = self.base.checked_add(self.size)?.checked_add(PAGE_BYTES)?;
++        let end = self.base.checked_add(self.size)?.checked_add(self.page)?;
+@@ -235 +252 @@ impl Image {
+-                    align: if is_fixed { PAGE_BYTES } else { segment.align },
++                    align: if is_fixed { self.page } else { segment.align },
+@@ -281 +298 @@ impl Image {
+-            align: PAGE_BYTES,
++            align: self.page,
+@@ -286,2 +303,2 @@ impl Image {
+-fn largest_alignment(objects: &[Object]) -> u64 {
+-    let mut largest = PAGE_BYTES;
++fn largest_alignment(objects: &[Object], page: u64) -> u64 {
++    let mut largest = page;
+@@ -304 +321 @@ fn padded(bytes: Vec<u8>, size: u64) -> Option<Run> {
+-fn extent(file: &[u8], segments: &[Segment]) -> Option<(u64, u64)> {
++fn extent(file: &[u8], segments: &[Segment], page: u64) -> Option<(u64, u64)> {
+@@ -316 +333 @@ fn extent(file: &[u8], segments: &[Segment]) -> Option<(u64, u64)> {
+-    Some((base, size.checked_next_multiple_of(PAGE_BYTES)?))
++    Some((base, size.checked_next_multiple_of(page)?))
+diff --git a/rattle/compiler/backend/abi/ffi/hosted/src/lib.rt b/rattle/compiler/backend/abi/ffi/hosted/src/lib.rt
+index 49e76b582011c88fa2e12cb917b222c9bed4fe0f..2d15fcb5f009ff3c44a2db6270adfcf6d0d3fd47 100644
+--- a/rattle/compiler/backend/abi/ffi/hosted/src/lib.rt
++++ b/rattle/compiler/backend/abi/ffi/hosted/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -20,0 +22,2 @@
++pub mod arm64;
++mod arm64_code;
+@@ -33 +36 @@ pub use image::Image;
+-pub use routines::{entry, library_runtime, runtime};
++pub use routines::{arm64_runtime, entry, library_runtime, runtime};
+@@ -38 +41 @@ pub enum Error {
+-    /// The image isn't an ELF executable for x86-64.
++    /// The image isn't an ELF executable for x86-64 or ARM64.
+diff --git a/rattle/compiler/backend/abi/ffi/hosted/src/routines.rt b/rattle/compiler/backend/abi/ffi/hosted/src/routines.rt
+index c2efc7532e36c63570c61dd3e3f0440c2c4d5605..41966ee971f9dc8aefa7a9b6395e4834e284617b 100644
+--- a/rattle/compiler/backend/abi/ffi/hosted/src/routines.rt
++++ b/rattle/compiler/backend/abi/ffi/hosted/src/routines.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -10,0 +12 @@ ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
++use crate::arm64;
+@@ -104 +106,2 @@ fn convert(
+-pub fn export(name: &str, entry: ItemId) -> Definition {
++pub fn export(name: &str, entry: ItemId, is_arm64: bool) -> Definition {
++    let target = Symbol::Function(entry);
+@@ -107 +110 @@ pub fn export(name: &str, entry: ItemId) -> Definition {
+-        jump_to(Symbol::Function(entry)),
++        if is_arm64 { arm64::jump_to(target) } else { jump_to(target) },
+@@ -126,0 +130,83 @@ pub fn stub(name: &str, distance: u64) -> Definition {
++/// [`runtime`] and [`library_runtime`] for ARM64: the x86-64 code, which the link translates, and what is ARM64 code already.
++/// `standalone` starts by `start_hosted`, and `destroy_all` is Rattle's.
++pub fn arm64_runtime(
++    standalone: &[Object],
++    main: Option<Declaration>,
++    config: RuntimeConfig,
++    reserve: i32,
++    destroy_all: Option<Declaration>,
++) -> (Vec<Object>, Object) {
++    let is_library = main.is_none();
++    let entry_code = match &main {
++        Some(main) => run_main_and_settle(main.symbol()),
++        None => start_library(config),
++    };
++    let (mut hosted, mut native) = (Vec::new(), Vec::new());
++    for definition in enter::definitions(reserve) {
++        if definition.symbol() == routine("_end_thread").symbol() {
++            // libc calls this one.
++            native.push(define(definition.declaration().clone(), arm64::libc_veneer(routine("end of a thread").symbol())));
++            hosted.push(Definition::new(routine("end of a thread"), definition.contents().clone()));
++        } else {
++            hosted.push(definition);
++        }
++    }
++    hosted.push(enter::define_drop_locals_in_place(destroy_all.as_ref().map(|it| it.symbol())));
++    hosted.push(define(entry(), entry_code));
++    hosted.push(define(routine("start of a thread"), run_child_alone(reserve)));
++    native.push(define(routine("_run_child"), arm64::libc_veneer(routine("start of a thread").symbol())));
++
++    let mut objects = Vec::new();
++    for object in standalone {
++        let mut kept = Vec::new();
++        for batch in object.batches() {
++            for definition in batch.definitions() {
++                let symbol = definition.symbol();
++                if symbol == Symbol::Runtime(Runtime::Spawn) {
++                    hosted.push(define(definition.declaration().clone(), spawn_apart(reserve)));
++                } else if symbol == system_call("exit_group") {
++                    hosted.push(define(definition.declaration().clone(), jump_to(Symbol::Function(foreign_id("exit")))));
++                } else if is_library && symbol == Symbol::Runtime(Runtime::Start) {
++                    native.push(define(definition.declaration().clone(), arm64::libc_veneer(entry().symbol())));
++                } else {
++                    kept.push(definition.clone());
++                }
++            }
++        }
++        objects.push(Object::new(kept, object.imports().to_vec()));
++    }
++
++    let mut imports = vec![routine("_run_child"), routine("_end_thread"), arm64::settle()];
++    imports.extend(main);
++    imports.extend(destroy_all);
++    for name in LIBC {
++        imports.push(Declaration::foreign(name));
++    }
++    objects.push(arm64::redirect(&Object::new(hosted, imports)));
++    (objects, Object::new(native, vec![
++        entry(),
++        routine("end of a thread"),
++        routine("start of a thread"),
++        routine("_from_libc"),
++    ]))
++}
++
++/// The same as `run_main`, with C's stack pointer out of our stack's way.
++fn run_main_and_settle(main: Symbol) -> Code {
++    let mut asm = Assembler::new();
++    open_frame(&mut asm);
++    enter::create_key(&mut asm);
++    enter::push_record(&mut asm);
++    asm.refer(Call, arm64::settle().symbol());
++    asm.refer(Call, main);
++    asm.emit(Mov(Rdi, Reg(Rax)));
++    call_libc(&mut asm, "exit");
++    asm.finish_short()
++}
++
++fn run_child_alone(reserve: i32) -> Code {
++    let mut asm = Assembler::new();
++    run_child(&mut asm, reserve);
++    asm.finish_short()
++}
++
+@@ -210,0 +297,36 @@ fn spawn(reserve: i32) -> Code {
++/// The same, where libc gets another function for the child.
++fn spawn_apart(reserve: i32) -> Code {
++    let mut asm = Assembler::new();
++    let failed = asm.new_label();
++    let to_failed = failed.label();
++
++    open_frame(&mut asm);
++    asm.emit(Mov(R12, Reg(Rdi)));
++    asm.emit(Mov(R14, Reg(Rsi)));
++
++    runtime::load_stack_size(&mut asm, Rsi);
++    asm.emit(Alu(Cmp, Rdx, Imm(0)));
++    asm.emit(Cmov(Condition::NotEqual, Rsi, Rdx));
++    runtime::find_region_size(&mut asm, reserve);
++    asm.emit(Mov(R13, Reg(Rsi)));
++    map_region(&mut asm, to_failed);
++
++    // The child finds its entry, its argument and the size at the start of its region.
++    asm.emit(Store(Width::Bits64, at(Rbx, 0), R12));
++    asm.emit(Store(Width::Bits64, at(Rbx, 8), R14));
++    asm.emit(Store(Width::Bits64, at(Rbx, 16), R13));
++
++    asm.emit(Mov(Rdi, Reg(Rsp)));
++    asm.emit(Mov(Rsi, Imm(0)));
++    asm.refer(LoadAddress(Rdx), routine("_run_child").symbol());
++    asm.emit(Mov(Rcx, Reg(Rbx)));
++    call_libc(&mut asm, "pthread_create");
++    unmap_if_failed(&mut asm, to_failed);
++    return_from_frame(&mut asm, 1);
++
++    asm.bind(failed);
++    return_from_frame(&mut asm, 0);
++
++    asm.finish_short()
++}
++
+diff --git a/rattle/compiler/backend/abi/ffi/hosted/src/table.rt b/rattle/compiler/backend/abi/ffi/hosted/src/table.rt
+index 5679749d5fe236a8dd1ed7a634d65a4c3e2efc71..0fd3c581a75e2780bb1a163f5ea0c27749fbc5ec 100644
+--- a/rattle/compiler/backend/abi/ffi/hosted/src/table.rt
++++ b/rattle/compiler/backend/abi/ffi/hosted/src/table.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -9,0 +11 @@
++use crate::arm64;
+@@ -42,0 +45,6 @@ const R_X86_64_GOTPCREL: u64 = 9;
++const R_AARCH64_ABS64: u64 = 257;
++
++const R_AARCH64_ADR_GOT_PAGE: u64 = 311;
++
++const R_AARCH64_LD64_GOT_LO12_NC: u64 = 312;
++
+@@ -61 +69 @@ const TABLE_SYMBOL: u64 = 1;
+-pub fn imports(boundary: &Boundary) -> Vec<u8> {
++pub fn imports(boundary: &Boundary, is_arm64: bool) -> Vec<u8> {
+@@ -75 +83 @@ pub fn imports(boundary: &Boundary) -> Vec<u8> {
+-    let mut writer = Writer::new(boundary.is_library());
++    let mut writer = Writer::new(boundary.is_library(), is_arm64);
+@@ -88 +96 @@ pub fn imports(boundary: &Boundary) -> Vec<u8> {
+-pub fn first_code(is_library: bool) -> Vec<u8> {
++pub fn first_code(is_library: bool, is_arm64: bool) -> Vec<u8> {
+@@ -90 +98,4 @@ pub fn first_code(is_library: bool) -> Vec<u8> {
+-        return jump_into_program();
++        return jump_into_program(is_arm64);
++    }
++    if is_arm64 {
++        return arm64::main_code();
+@@ -102 +113 @@ pub fn first_code(is_library: bool) -> Vec<u8> {
+-    bytes.append(&mut jump_into_program());
++    bytes.append(&mut jump_into_program(is_arm64));
+@@ -107 +118,4 @@ pub fn first_code(is_library: bool) -> Vec<u8> {
+-fn jump_into_program() -> Vec<u8> {
++fn jump_into_program(is_arm64: bool) -> Vec<u8> {
++    if is_arm64 {
++        return arm64::jump_into_program();
++    }
+@@ -137 +151 @@ pub struct Entry {
+-pub fn read_entries(table: &[u8], is_library: bool) -> Option<Vec<Entry>> {
++pub fn read_entries(table: &[u8], is_library: bool, is_arm64: bool) -> Option<Vec<Entry>> {
+@@ -139 +153 @@ pub fn read_entries(table: &[u8], is_library: bool) -> Option<Vec<Entry>> {
+-    let mut start = first_code(is_library).len() as u64;
++    let mut start = first_code(is_library, is_arm64).len() as u64;
+@@ -144 +158 @@ pub fn read_entries(table: &[u8], is_library: bool) -> Option<Vec<Entry>> {
+-        let entry = entry_at(table, start)?;
++        let entry = entry_at(table, start, is_arm64)?;
+@@ -151 +165 @@ pub fn read_entries(table: &[u8], is_library: bool) -> Option<Vec<Entry>> {
+-fn entry_at(table: &[u8], offset: u64) -> Option<Entry> {
++fn entry_at(table: &[u8], offset: u64, is_arm64: bool) -> Option<Entry> {
+@@ -157 +171,3 @@ fn entry_at(table: &[u8], offset: u64) -> Option<Entry> {
+-        jump_into_program().len()
++        jump_into_program(is_arm64).len()
++    } else if is_arm64 {
++        arm64::GOT_JUMP.len()
+@@ -161 +177,4 @@ fn entry_at(table: &[u8], offset: u64) -> Option<Entry> {
+-    let start = offset.checked_add(text.len() as u64)?.checked_add(1)?;
++    let mut start = offset.checked_add(text.len() as u64)?.checked_add(1)?;
++    if is_arm64 {
++        start = start.checked_next_multiple_of(4)?;
++    }
+@@ -172,0 +192 @@ struct Writer {
++    is_arm64: bool,
+@@ -180 +200 @@ impl Writer {
+-    fn new(is_library: bool) -> Writer {
++    fn new(is_library: bool, is_arm64: bool) -> Writer {
+@@ -183 +203,2 @@ impl Writer {
+-            table: first_code(is_library),
++            is_arm64,
++            table: first_code(is_library, is_arm64),
+@@ -197 +218,2 @@ impl Writer {
+-        let distance = self.table.len() as u64 + 2;
++        let start = self.table.len() as u64;
++        let distance = start + 2;
+@@ -199,0 +222,9 @@ impl Writer {
++        if self.is_arm64 {
++            self.table.extend_from_slice(&arm64::GOT_JUMP);
++            for (at, kind) in [(start, R_AARCH64_ADR_GOT_PAGE), (start + 4, R_AARCH64_LD64_GOT_LO12_NC)] {
++                elf::push(&mut self.relocations, 8, &[at]);
++                elf::push(&mut self.relocations, 4, &[kind, symbol]);
++                elf::push(&mut self.relocations, 8, &[0]);
++            }
++            return;
++        }
+@@ -211 +242 @@ impl Writer {
+-        self.table.append(&mut jump_into_program());
++        self.table.append(&mut jump_into_program(self.is_arm64));
+@@ -216,0 +248,8 @@ impl Writer {
++        // ARM64 instructions are at multiples of 4.
++        if self.is_arm64 {
++            for _ in 0..3 {
++                if self.table.len() % 4 != 0 {
++                    self.table.push(0);
++                }
++            }
++        }
+@@ -252 +291 @@ impl Writer {
+-        elf::push(&mut relocation, 4, &[R_X86_64_64, TABLE_SYMBOL]);
++        elf::push(&mut relocation, 4, &[if self.is_arm64 { R_AARCH64_ABS64 } else { R_X86_64_64 }, TABLE_SYMBOL]);
+@@ -268,0 +308 @@ impl Writer {
++            align: if self.is_arm64 { 8 } else { 0 },
+@@ -297,0 +338 @@ impl Writer {
++            is_arm64: self.is_arm64,
+diff --git a/rattle/compiler/backend/codegen/optimizing/worker/src/lib.rt b/rattle/compiler/backend/codegen/optimizing/worker/src/lib.rt
+index 3b58bdcd5ac596b1654d9258dc54ea3b7df46c8f..392af90c13e3e829019a1b40eeef0301b3440851 100644
+--- a/rattle/compiler/backend/codegen/optimizing/worker/src/lib.rt
++++ b/rattle/compiler/backend/codegen/optimizing/worker/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -61,0 +63,5 @@ impl Worker {
++    /// Keeps to vectors of 128 bits, which are all that ARM64 has.
++    pub fn keep_to_128_bits(&mut self) {
++        self.options.doubles = false;
++    }
++
+diff --git a/rattle/compiler/backend/codegen/src/fills.rt b/rattle/compiler/backend/codegen/src/fills.rt
+index ca93221d2f243eaa20ee97bd089ddffbd46b6d85..1a91825e62d28ad65dce84385de3193d5cd14baa 100644
+--- a/rattle/compiler/backend/codegen/src/fills.rt
++++ b/rattle/compiler/backend/codegen/src/fills.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -52 +53 @@ pub(crate) fn of_statics(
+-pub(crate) fn unproved(objects: &[Object]) -> Result<Fills, BuildError>
++pub fn unproved(objects: &[Object]) -> Result<Fills, BuildError>
+@@ -271 +272 @@ fn add_ids(all: &[ItemId], out: &mut Vec<ItemId>)
+-pub(crate) fn holders(objects: &[Object], pool: &Pool) -> Object {
++pub fn holders(objects: &[Object], pool: &Pool) -> Object {
+diff --git a/rattle/compiler/backend/codegen/src/lib.rt b/rattle/compiler/backend/codegen/src/lib.rt
+index 54574341f8c90a5df34ac4cb3a8b57085f446a36..d03a94af7d56203cf478ea67f57af91854c51d5d 100644
+--- a/rattle/compiler/backend/codegen/src/lib.rt
++++ b/rattle/compiler/backend/codegen/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -39,0 +41 @@ mod unneeded;
++pub mod without_theorem;
+diff --git a/rattle/compiler/backend/codegen/src/program.rt b/rattle/compiler/backend/codegen/src/program.rt
+index 3e94af4848fec49c8b002e83ff1af3ac4088751a..657085f620948923968b971a56aa627c08a3c3e9 100644
+--- a/rattle/compiler/backend/codegen/src/program.rt
++++ b/rattle/compiler/backend/codegen/src/program.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -30 +31 @@ use std::sync::Arc;
+-fn hosted_reserve(foreign_stack: u64) -> Result<u32, BuildError>
++pub fn hosted_reserve(foreign_stack: u64) -> Result<u32, BuildError>
+@@ -162 +163 @@ pub(crate) fn link_with_libc(
+-fn hosted_fills(objects: &[Object], has_main: bool) -> Result<Fills, BuildError>
++pub fn hosted_fills(objects: &[Object], has_main: bool) -> Result<Fills, BuildError>
+@@ -321 +322 @@ fn unproved_runtime(
+-fn declare_main(main_crate: &str) -> Declaration {
++pub fn declare_main(main_crate: &str) -> Declaration {
+@@ -352 +353 @@ fn declare_routine(routine: Runtime, name: &str) -> Declaration {
+-pub(crate) fn byte_routines() -> Object
++pub fn byte_routines() -> Object
+diff --git a/rattle/compiler/backend/codegen/src/system_calls.rt b/rattle/compiler/backend/codegen/src/system_calls.rt
+index c6a5810dc3fb4f94fd972a681dd734678373ac7e..7671af297fff8f5e8c592666de07fc34e4f9b37c 100644
+--- a/rattle/compiler/backend/codegen/src/system_calls.rt
++++ b/rattle/compiler/backend/codegen/src/system_calls.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -91 +92 @@ fn add_name(name: &[u8], out: &mut Calls)
+-pub(crate) fn in_objects(objects: &[Object], pool: &Pool) -> Calls {
++pub fn in_objects(objects: &[Object], pool: &Pool) -> Calls {
+diff --git a/rattle/compiler/backend/codegen/src/unlinked.rt b/rattle/compiler/backend/codegen/src/unlinked.rt
+index 4795f4bc64d7f9e90777a99a2dd38988a72fb4e6..a76ba3955f3419e9f2feee8fc749e01a4e5654f4 100644
+--- a/rattle/compiler/backend/codegen/src/unlinked.rt
++++ b/rattle/compiler/backend/codegen/src/unlinked.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -13 +14 @@ use pool::Pool;
+-use runtime::RuntimeConfig;
++use runtime::{Fills, RuntimeConfig};
+@@ -34,0 +36,10 @@ impl Unlinked {
++    /// For the linker of another target: the code, what the runtime calls, and what it fills first. No theorem covers what that
++    /// linker does.
++    #[never_panics]
++    pub fn into_parts(self) -> Result<(Vec<Object>, Declaration, Fills), BuildError> {
++        let objects = vec![Object::from_batches(self.batches, Vec::new())];
++        let (fills, _) = fills::of_statics(&objects, self.copies)?;
++        fills::check_short(&fills)?;
++        Ok((objects, self.entry, fills))
++    }
++
+diff --git a/rattle/compiler/backend/link/src/lib.rt b/rattle/compiler/backend/link/src/lib.rt
+index cfad397baa13b65d346389134afe7b3b3fa2b5af..cd664702c3ad8d95f545172668712adbaabd3636 100644
+--- a/rattle/compiler/backend/link/src/lib.rt
++++ b/rattle/compiler/backend/link/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -23,3 +24,3 @@ mod align;
+-mod contents;
+-mod elf;
+-mod layout;
++pub mod contents;
++pub mod elf;
++pub mod layout;
+@@ -27,2 +28,2 @@ mod locals;
+-mod parts;
+-mod reach;
++pub mod parts;
++pub mod reach;
+@@ -32 +33 @@ mod relink;
+-mod section;
++pub mod section;
+diff --git a/rattle/compiler/backend/link/src/parts.rt b/rattle/compiler/backend/link/src/parts.rt
+index 9a6d0d319b1b16b90fbcbf155dfcc29e7a24548c..7d0722771a58628d4fb8e2cbc007f8d3bd3610c1 100644
+--- a/rattle/compiler/backend/link/src/parts.rt
++++ b/rattle/compiler/backend/link/src/parts.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -28,4 +29,4 @@ pub struct Parts {
+-    pub(crate) pointers: Vec<Run>,
+-    pub(crate) rodata: Vec<Run>,
+-    pub(crate) text: Vec<Run>,
+-    pub(crate) variables: Vec<Run>,
++    pub pointers: Vec<Run>,
++    pub rodata: Vec<Run>,
++    pub text: Vec<Run>,
++    pub variables: Vec<Run>,
+diff --git a/rattle/compiler/backend/link/src/section.rt b/rattle/compiler/backend/link/src/section.rt
+index b3f3b20535d9d1477709adbb9b026d09e2e1362e..901bee3711e5afad6765eb941825df1725e9ea64 100644
+--- a/rattle/compiler/backend/link/src/section.rt
++++ b/rattle/compiler/backend/link/src/section.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -138 +139 @@ pub struct Site {
+-    pub(crate) address: u64,
++    pub address: u64,
+diff --git a/rattle/compiler/backend/object/src/lib.rt b/rattle/compiler/backend/object/src/lib.rt
+index 84c09170faca5c186d40b86131ccd7b9d5d65c07..deca10399021af9cae370b174ae643c37737cdfb 100644
+--- a/rattle/compiler/backend/object/src/lib.rt
++++ b/rattle/compiler/backend/object/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -22,0 +24 @@ mod symbol;
++pub mod windows;
+diff --git a/rattle/compiler/backend/runtime/src/fills.rt b/rattle/compiler/backend/runtime/src/fills.rt
+index 4ec5b6cc3bf1fa6f54b44fd6f2dccaa89f7105b7..eae72e2cf7158dad2a7be12852ee94469f3a1381 100644
+--- a/rattle/compiler/backend/runtime/src/fills.rt
++++ b/rattle/compiler/backend/runtime/src/fills.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -124 +125 @@ impl Fills {
+-    pub(crate) fn make_tables(&self, asm: &mut Assembler)
++    pub fn make_tables(&self, asm: &mut Assembler)
+diff --git a/rattle/compiler/backend/runtime/src/lib.rt b/rattle/compiler/backend/runtime/src/lib.rt
+index 57eff279d17a37f4cf40fb827116339bdea932b7..d920ec37be62caa9be98ce4379a726f68f83da74 100644
+--- a/rattle/compiler/backend/runtime/src/lib.rt
++++ b/rattle/compiler/backend/runtime/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -28 +29 @@ ghost { from std.List use map };
+-mod calls;
++pub mod calls;
+diff --git a/rattle/compiler/backend/runtime/src/wanted.rt b/rattle/compiler/backend/runtime/src/wanted.rt
+index 7102fc6ba1033d5a8c4d04ff731949218734a71f..ed3805f2be452c37572ab3053f2d4b0c3204c726 100644
+--- a/rattle/compiler/backend/runtime/src/wanted.rt
++++ b/rattle/compiler/backend/runtime/src/wanted.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -58 +59 @@ impl Calls {
+-    pub(crate) fn has_clock(&self) -> bool
++    pub fn has_clock(&self) -> bool
+@@ -64 +65 @@ impl Calls {
+-    pub(crate) fn has(&self, id: ItemId) -> bool
++    pub fn has(&self, id: ItemId) -> bool
+diff --git a/rattle/compiler/cli/BUILD.bazel b/rattle/compiler/cli/BUILD.bazel
+index 5d5f420d29d0a179d0eea57c6421e53fa2703214..bf77672bb91b98151cf1bfa9c30415690ca6f60a 100644
+--- a/rattle/compiler/cli/BUILD.bazel
++++ b/rattle/compiler/cli/BUILD.bazel
+@@ -1,0 +2 @@
++# Copyright 2026 TOS Network
+@@ -57 +58 @@ genrule(
+-    srcs = [":sources"] + ["//compiler/cli/rattle:sources"],
++    srcs = [":sources"] + ["//compiler/cli/rattle:sources"] + ["//compiler/cli/targets:sources"],
+diff --git a/rattle/compiler/cli/rattle/BUILD.bazel b/rattle/compiler/cli/rattle/BUILD.bazel
+index 8054afaac8c0783942de2a1efb1c3aa002ac8feb..e62ef383964b91b475b5464ed275e5cab46d69d0 100644
+--- a/rattle/compiler/cli/rattle/BUILD.bazel
++++ b/rattle/compiler/cli/rattle/BUILD.bazel
+@@ -1,0 +2 @@
++# Copyright 2026 TOS Network
+@@ -41,0 +43 @@ rattle_binary(
++        "//compiler/cli/targets:target_steps",
+@@ -72 +74 @@ all_sources(
+-    leaving_out = ["//compiler/cli"],
++    leaving_out = ["//compiler/cli", "//compiler/cli/targets:target_steps"],
+diff --git a/rattle/compiler/cli/rattle/src/bodies.rt b/rattle/compiler/cli/rattle/src/bodies.rt
+index a5a44868c021fb83074012302e840130bd3bdfb7..0d2737ddd0785a0199b54f2e8ea10b722c0824df 100644
+--- a/rattle/compiler/cli/rattle/src/bodies.rt
++++ b/rattle/compiler/cli/rattle/src/bodies.rt
+@@ -10,0 +11 @@ use crate::{config, notes};
++use backend::Config;
+@@ -20 +21 @@ use link_versions::Versions;
+-use mir_library::{Bodies, LoadError, Visible};
++use mir_library::{Bodies, LoadError, Source, Visible};
+@@ -226,0 +228,38 @@ fn with_whole(
++/// The same with whole summaries, as `Bodies::program` and the optimizer need them.
++fn with_summaries(crate_bodies: Bodies) -> Bodies {
++    let (roots, foreign, linked) = (crate_bodies.roots().to_vec(), crate_bodies.foreign().to_vec(), crate_bodies.linked().to_vec());
++    let (mut functions, declarations) = crate_bodies.into_items();
++    for function in &mut functions {
++        if let Some(source) = &mut function.source {
++            let whole = Source::new(source.function.clone(), source.summary.hint);
++            *source = whole;
++        }
++    }
++    Bodies::with_foreign(functions, declarations, roots, foreign).with_linked(linked)
++}
++
++/// The code of a whole program. No theorem covers it.
++#[never_panics]
++#[unconfined]
++pub fn whole_object(
++    arguments: &Arguments<'_>,
++    crates: Vec<Bodies>,
++    config: Config,
++    pool: &Pool,
++) -> Result<Object, String> {
++    let mut summarized = Vec::new();
++    for it in crates {
++        summarized.push(with_summaries(it));
++    }
++    let program = merged(arguments, summarized)?;
++    let mut workers = config::workers(arguments, config, pool)?;
++    if arguments.is_arm64 {
++        for worker in workers.iter_mut() {
++            worker.keep_to_128_bits();
++        }
++    }
++    let (name, limits) = (arguments.crate_name, arguments.limits);
++    let outcome = objects::compile(name, &[program], config, limits, &mut workers, pool);
++    accepted(arguments, outcome)
++}
++
+@@ -242,0 +282,2 @@ fn as_one(
++    merged(arguments, crates)
++}
+@@ -243,0 +285,3 @@ fn as_one(
++#[never_panics]
++#[unconfined]
++fn merged(arguments: &Arguments<'_>, crates: Vec<Bodies>) -> Result<Bodies, String> {
+diff --git a/rattle/compiler/cli/rattle/src/build.rt b/rattle/compiler/cli/rattle/src/build.rt
+index 1d55bf6090c344a3012d04611ae80cc3df6eab19..18b5f69cfbe2f02839807fae1d077fed89e6f4ca 100644
+--- a/rattle/compiler/cli/rattle/src/build.rt
++++ b/rattle/compiler/cli/rattle/src/build.rt
+@@ -26 +26,2 @@ use crate::{bodies, config};
+-use backend::Generator;
++use driver::TargetOs;
++use backend::{Config, Generator, Scope};
+@@ -35,0 +37 @@ use link_versions::Versions;
++use mir::PackedDeclaration;
+@@ -95,0 +98,9 @@ fn build_listed<'a>(
++        // With foreign code, what it can reach has to be there too. What is built already has all of its code.
++        Generator::Quick(_) if is_unproved_only(arguments) && has_foreign(arguments) && build.objects.is_empty() => {
++            let crates = std::mem::replace(&mut build.bodies, Vec::new());
++            for it in &crates {
++                add_declared(arguments, it, &mut build.declared);
++            }
++            let own = bodies::whole_object(arguments, crates, config::of(arguments), pool)?;
++            link(arguments, own, build, pool)?;
++        }
+@@ -99,0 +111,12 @@ fn build_listed<'a>(
++        Generator::Optimizing if is_unproved_only(arguments) => {
++            pool.grow(most_threads, started);
++            pool.set_brief(false);
++            // Those of the crates that are already built are in this one too.
++            let crates = std::mem::replace(&mut build.bodies, Vec::new());
++            for it in &crates {
++                add_declared(arguments, it, &mut build.declared);
++            }
++            let own = bodies::whole_object(arguments, crates, Config::o3(Scope::WholeProgram), pool)?;
++            build.objects = Vec::new();
++            link(arguments, own, build, pool)?;
++        }
+@@ -143,0 +167,4 @@ fn link(
++    let mut declared = std::mem::replace(&mut build.declared, Vec::new());
++    for it in &build.bodies {
++        add_declared(arguments, it, &mut declared);
++    }
+@@ -148 +175,26 @@ fn link(
+-    steps::link_inputs(arguments, objects, pool)
++    target_steps::link_inputs(arguments, objects, &declared, pool)
++}
++
++/// Whether no theorem covers what the program is made for, so that the code is compiled as an object and then linked.
++#[never_panics]
++fn is_unproved_only(arguments: &Arguments<'_>) -> bool {
++    arguments.is_arm64
++        || arguments.target_os == TargetOs::Windows
++        || arguments.image.is_some()
++        || arguments.imports_output.is_some()
++}
++
++#[never_panics]
++fn has_foreign(arguments: &Arguments<'_>) -> bool {
++    arguments.image.is_some() || arguments.imports_output.is_some() || !arguments.dlls.is_empty()
++}
++
++/// The types that foreign functions may take, if there can be any.
++#[never_panics]
++fn add_declared(arguments: &Arguments<'_>, bodies: &Bodies, out: &mut Vec<(ItemId, PackedDeclaration)>) {
++    if !has_foreign(arguments) {
++        return;
++    }
++    for it in bodies.declarations() {
++        out.push((it.id, it.declaration.clone()));
++    }
+@@ -178,0 +231,2 @@ struct Build {
++    /// The types of crates whose bodies are gone from `bodies`.
++    declared: Vec<(ItemId, PackedDeclaration)>,
+@@ -224,0 +279 @@ impl Build {
++            declared: Vec::new(),
+diff --git a/rattle/compiler/cli/rattle/src/build/crates.rt b/rattle/compiler/cli/rattle/src/build/crates.rt
+index 0bac5a7f0997b3e0618a648c879b5d12bf271ce9..e7427dc630a660f1e66a161a2f4abce2aa9aeebd 100644
+--- a/rattle/compiler/cli/rattle/src/build/crates.rt
++++ b/rattle/compiler/cli/rattle/src/build/crates.rt
+@@ -9,0 +10 @@ use cli::disk;
++use driver::TargetOs;
+@@ -27,0 +29,2 @@ pub struct Crate<'a> {
++    pub target_os: TargetOs,
++    pub checks_targets: bool,
+@@ -233,0 +237,2 @@ fn parse_one<'a>(
++        target_os: arguments.target_os,
++        checks_targets: arguments.checks_targets,
+diff --git a/rattle/compiler/cli/rattle/src/build/jobs.rt b/rattle/compiler/cli/rattle/src/build/jobs.rt
+index bf98f0d03b6a00146bddeaf100aadce85d7c0771..0610744a2c9c209c3a2652ffff26c57862c39832 100644
+--- a/rattle/compiler/cli/rattle/src/build/jobs.rt
++++ b/rattle/compiler/cli/rattle/src/build/jobs.rt
+@@ -127,0 +128 @@ pub fn new_session(
++    session.set_target_os(listed.target_os, listed.checks_targets);
+diff --git a/rattle/compiler/cli/rattle/src/main.rt b/rattle/compiler/cli/rattle/src/main.rt
+index 79a4fdb8ea95c13b18e96f08c258239207aba48c..64b37659b9a43215133f832cddea3b0ec408a8f8 100644
+--- a/rattle/compiler/cli/rattle/src/main.rt
++++ b/rattle/compiler/cli/rattle/src/main.rt
+@@ -28,0 +29 @@ mod testing;
++mod verified;
+@@ -67 +68 @@ fn run() -> Result<(), String>
+-    let words: Vec<String> = words.skip(1).collect();
++    let words: Vec<String> = target_steps::with_files(words.skip(1).collect())?;
+@@ -121,0 +123 @@ fn run() -> Result<(), String>
++        Step::Compile => verified::compile(&arguments, &pool),
+@@ -131,3 +133,3 @@ fn run() -> Result<(), String>
+-        | Step::Object
+-        | Step::Imports
+-        | Step::Link => { cli::compile(&arguments, &pool) }
++        | Step::Object => { cli::compile(&arguments, &pool) }
++        Step::Imports => target_steps::imports(&arguments, &pool),
++        Step::Link => target_steps::link(&arguments, &pool),
+diff --git a/rattle/compiler/cli/src/arguments.rt b/rattle/compiler/cli/src/arguments.rt
+index c9685283758400fbacd0e9a59f6e168c58d5d598..1d9a9c1bcb8c5be3da803062db0b87f559cff5ee 100644
+--- a/rattle/compiler/cli/src/arguments.rt
++++ b/rattle/compiler/cli/src/arguments.rt
+@@ -9 +9 @@ use crate::disk;
+-use driver::Tests;
++use driver::{TargetOs, Tests};
+@@ -17,0 +18 @@ usage: rattle STEP --crate-name NAME --output FILE [OPTION]... INPUT...
++       @FILE stands for the lines of a file
+@@ -39,0 +41,2 @@ steps:
++  compile MIR             compile what `verdict --mir` wrote, for any target; for x86_64-linux it
++                          writes what the verdict would have written
+@@ -65,0 +69,3 @@ options:
++  --imports-output FILE     make build write what the `imports` step would, and link nothing
++  --dll FILE                with --target x86_64-windows, a DLL whose functions the program may call, or a
++                            `.def` file for one, or NAME.dll:FUNCTION,FUNCTION; for build and link
+@@ -146,0 +153,11 @@ options of link and verdict:
++option of bodies, object, build and verdict:
++  --target NAME  x86_64-linux (default), x86_64-windows or aarch64-linux. A crate builds for a target
++                 only if its `#![targets(..)]` lists it, and every crate below it does too.
++                 aarch64-linux, which is also for Android, takes crates for x86_64-linux
++  --unchecked-targets  build crates that don't list it too
++
++option of compile for aarch64-linux:
++  --x86-64-output FILE  write the x86-64 Linux executable too whose code was translated. If `verdict`
++                        wrote the MIR, its proof covers that file, and the two can be compared.
++                        FILE.whole is what was translated, with ARM64's runtime; nothing runs it
++
+@@ -176,0 +194 @@ pub enum Step {
++    Compile,
+@@ -204,0 +223,4 @@ pub struct Arguments<'a> {
++    pub imports_output: Option<&'a str>,
++    /// Where `compile` puts the proved x86-64 Linux executable whose code it translates to ARM64.
++    pub x86_64_output: Option<&'a str>,
++    pub dlls: Vec<&'a str>,
+@@ -235,0 +258,5 @@ pub struct Arguments<'a> {
++    pub target_os: TargetOs,
++    /// Whether each crate has to name the target in its `#![targets(..)]`.
++    pub checks_targets: bool,
++    /// Whether the program is for ARM64, which the linker translates its code to.
++    pub is_arm64: bool,
+@@ -263,0 +291,3 @@ impl<'a> Arguments<'a> {
++            imports_output: None,
++            x86_64_output: None,
++            dlls: Vec::new(),
+@@ -293,0 +324,3 @@ impl<'a> Arguments<'a> {
++            target_os: TargetOs::Linux,
++            checks_targets: true,
++            is_arm64: false,
+@@ -317,0 +351,2 @@ impl<'a> Arguments<'a> {
++            } else if word.as_str() == "--unchecked-targets" {
++                arguments.checks_targets = false;
+@@ -368,0 +404 @@ impl<'a> Arguments<'a> {
++        arguments.check_target()?;
+@@ -456 +492,11 @@ impl<'a> Arguments<'a> {
+-        if let Some(path) = self.codegen_output.or(self.export_output) {
++        if let Some(path) = self.x86_64_output {
++            let whole = format!("{path}.whole");
++            if self.may_read(&whole) {
++                return Err(overwrites(&whole));
++            }
++            if same_file(&whole, path) || same_file(&whole, self.output) {
++                return Err(format!("error: both outputs are {whole}"));
++            }
++        }
++        // The step checks above make these secondary outputs mutually exclusive.
++        if let Some(path) = self.codegen_output.or(self.export_output).or(self.imports_output).or(self.x86_64_output) {
+@@ -486,0 +533,17 @@ impl<'a> Arguments<'a> {
++    /// Windows has no backend yet, so its code can be checked but not compiled.
++    fn check_target(&self) -> Result<(), String> {
++        // Windows has a backend for unproved executables only: no theorem, verdict or image yet.
++        let proves = matches!(self.step, Step::CodegenInterface | Step::Theorem | Step::Verdict);
++        if self.is_arm64 && proves {
++            return Err(String::from(
++                "error: `--target aarch64-linux` makes unproved executables only, with `build`, `object` and `link`",
++            ));
++        }
++        if self.target_os == TargetOs::Windows && proves {
++            return Err(String::from(
++                "error: `--target x86_64-windows` makes unproved executables only, with `build`, `object` and `link`",
++            ));
++        }
++        Ok(())
++    }
++
+@@ -496 +559 @@ impl<'a> Arguments<'a> {
+-            && !matches!(self.step, Step::Build | Step::Object | Step::Verdict)
++            && !matches!(self.step, Step::Build | Step::Object | Step::Verdict | Step::Compile)
+@@ -499 +562 @@ impl<'a> Arguments<'a> {
+-                "error: only `build`, `object` and `verdict` take `--fuel`, `-O3` or `--baseline`",
++                "error: only `build`, `object`, `verdict` and `compile` take `--fuel`, `-O3` or `--baseline`",
+@@ -523,2 +586,15 @@ impl<'a> Arguments<'a> {
+-        if self.image.is_some() && !matches!(self.step, Step::Link | Step::Verdict) {
+-            return Err(String::from("error: only `link` and `verdict` take an `--image`"));
++        if self.image.is_some() && !matches!(self.step, Step::Build | Step::Link | Step::Verdict) {
++            return Err(String::from("error: only `build`, `link` and `verdict` take an `--image`"));
++        }
++        if self.image.is_some() && self.target_os == TargetOs::Windows {
++            return Err(String::from("error: a program for Windows takes a `--dll` in place of an `--image`"));
++        }
++        if self.imports_output.is_some() && !matches!(self.step, Step::Build) {
++            return Err(String::from("error: only `build` takes `--imports-output`"));
++        }
++        if self.x86_64_output.is_some() && !(self.is_arm64 && matches!(self.step, Step::Compile)) {
++            return Err(String::from("error: only `compile` for `--target aarch64-linux` takes `--x86-64-output`"));
++        }
++        let takes_dlls = self.target_os == TargetOs::Windows && matches!(self.step, Step::Build | Step::Link);
++        if !self.dlls.is_empty() && !takes_dlls {
++            return Err(String::from("error: only `build` and `link` for `--target x86_64-windows` take a `--dll`"));
+@@ -561,0 +638 @@ impl<'a> Arguments<'a> {
++            || has_path(&self.dlls, path)
+@@ -650,0 +728,3 @@ impl<'a> Arguments<'a> {
++            "--x86-64-output" => self.x86_64_output = Some(value),
++            "--imports-output" => self.imports_output = Some(value),
++            "--dll" => self.dlls.push(value),
+@@ -669,0 +750 @@ impl<'a> Arguments<'a> {
++            "--target" => (self.target_os, self.is_arm64) = parse_target(value)?,
+@@ -731,0 +813 @@ fn writes_unproved(step: Step) -> bool {
++        | Step::Compile
+@@ -765,0 +848 @@ fn parse_step(word: &str) -> Result<Step, String> {
++        "compile" => Ok(Step::Compile),
+@@ -953,0 +1037,10 @@ fn parse_processor(word: &str) -> Result<bool, String> {
++/// The operating system of a target's name, and whether it is for ARM64.
++fn parse_target(word: &str) -> Result<(TargetOs, bool), String> {
++    match word {
++        "x86_64-linux" => Ok((TargetOs::Linux, false)),
++        "aarch64-linux" => Ok((TargetOs::Linux, true)),
++        "x86_64-windows" => Ok((TargetOs::Windows, false)),
++        _ => Err(format!("error: unknown target `{word}`")),
++    }
++}
++
+diff --git a/rattle/compiler/cli/src/messages.rt b/rattle/compiler/cli/src/messages.rt
+index ae1ea5861e4c2b6209d94265ddd03ba2bb52e08d..e3e677a9b4fb16b75a61e3c55c39db6242d521cf 100644
+--- a/rattle/compiler/cli/src/messages.rt
++++ b/rattle/compiler/cli/src/messages.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -119,0 +121,4 @@ pub fn link_error(error: &link::Error, main: &str) -> String {
++pub fn needs_dll(function: &str) -> String {
++    format!("the program calls foreign code through `{function}`, so it needs a `--dll` that has it")
++}
++
+diff --git a/rattle/compiler/cli/src/steps.rt b/rattle/compiler/cli/src/steps.rt
+index 977736e3337acd36cfbd8173a99b8aab55e09e93..4b937b6e7690f4326bc053c1a7b26621cabaf2af 100644
+--- a/rattle/compiler/cli/src/steps.rt
++++ b/rattle/compiler/cli/src/steps.rt
+@@ -204 +204 @@ pub fn imports(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+-    disk::write(arguments.output, &hosted::imports(&boundary))
++    disk::write(arguments.output, &hosted::imports(&boundary, false))
+@@ -293 +293 @@ fn link_hosted(
+-fn boundary_of(arguments: &Arguments<'_>, objects: &[Object]) -> Result<Boundary, String> {
++pub fn boundary_of(arguments: &Arguments<'_>, objects: &[Object]) -> Result<Boundary, String> {
+@@ -299 +299 @@ fn boundary_of(arguments: &Arguments<'_>, objects: &[Object]) -> Result<Boundary
+-fn pruned(objects: Vec<Object>, roots: Vec<ItemId>, pool: &Pool) -> Vec<Object> {
++pub fn pruned(objects: Vec<Object>, roots: Vec<ItemId>, pool: &Pool) -> Vec<Object> {
+@@ -337 +337 @@ fn check_name(earlier: Option<&Name>, name: &Name) -> Result<(), String> {
+-fn read_objects(
++pub fn read_objects(
+@@ -353 +353 @@ fn read_objects(
+-fn open_objects(
++pub fn open_objects(
+@@ -462,0 +463 @@ fn load(
++    session.set_target_os(arguments.target_os, arguments.checks_targets);
+diff --git a/rattle/compiler/cli/src/stored.rt b/rattle/compiler/cli/src/stored.rt
+index 89f4beffccea3ac63f73a50e699c112340e2819c..e9a7b12a3913b7cfd59a48558723b58287cbe661 100644
+--- a/rattle/compiler/cli/src/stored.rt
++++ b/rattle/compiler/cli/src/stored.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -105 +106 @@ type Loaded = (Vec<Batch>, Vec<Declaration>);
+-pub(crate) fn load_whole(inputs: Vec<Input>, pool: &Pool) -> Result<Vec<Object>, String> {
++pub fn load_whole(inputs: Vec<Input>, pool: &Pool) -> Result<Vec<Object>, String> {
+@@ -131 +132 @@ pub fn imported_items(inputs: &[Input]) -> HashSet<ItemId> {
+-pub(crate) fn load_crossings(inputs: &[Input], pool: &Pool) -> Result<Vec<Object>, String> {
++pub fn load_crossings(inputs: &[Input], pool: &Pool) -> Result<Vec<Object>, String> {
+@@ -141 +142 @@ pub(crate) fn load_crossings(inputs: &[Input], pool: &Pool) -> Result<Vec<Object
+-pub(crate) fn load_reached(
++pub fn load_reached(
+diff --git a/rattle/compiler/driver/src/lib.rt b/rattle/compiler/driver/src/lib.rt
+index 4aeb788ef294601a60259e83a8fd8cdd9f0612ff..a28533112e685e6ccbc69ca27d2c1af71fac3343 100644
+--- a/rattle/compiler/driver/src/lib.rt
++++ b/rattle/compiler/driver/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -44,0 +46 @@ pub use error::{Diagnostic, Error, LackingField, Rule, Stop};
++pub use expansion::TargetOs;
+diff --git a/rattle/compiler/driver/src/modules.rt b/rattle/compiler/driver/src/modules.rt
+index 86df58ec04a5b0d1a03d7a3e23f627a6146631de..9bfeb2755bbdf1826d1b1019a436021162545169 100644
+--- a/rattle/compiler/driver/src/modules.rt
++++ b/rattle/compiler/driver/src/modules.rt
+@@ -24 +24 @@ use base::{ItemId, SourceFile, Span};
+-use expansion::{Conditions, Configuration, ErasedFile};
++use expansion::{Conditions, Configuration, ErasedFile, TargetOs};
+@@ -332,0 +333,6 @@ impl Session {
++    /// And here. Linux is the default.
++    pub fn set_target_os(&mut self, os: TargetOs, checks_targets: bool) {
++        self.configuration.target_os = os;
++        self.configuration.checks_targets = checks_targets;
++    }
++
+diff --git a/rattle/compiler/driver/src/outputs.rt b/rattle/compiler/driver/src/outputs.rt
+index 93b39aa69d50f00beaa1b0eb1bc667e386d34609..797f47c004b6352021c34d2cf96f126b2440a2a5 100644
+--- a/rattle/compiler/driver/src/outputs.rt
++++ b/rattle/compiler/driver/src/outputs.rt
+@@ -36,0 +37 @@ use codegen::Unit;
++use expansion::TargetOs;
+@@ -45,2 +46,7 @@ pub type Errors = Vec<Diagnostic>;
+-/// The only one that has a backend.
+-const TARGET: BuildTarget = BuildTarget::X64Linux;
++/// The target that the session's configuration names.
++fn target_of(session: &Session) -> BuildTarget {
++    match session.configuration.target_os {
++        TargetOs::Linux => BuildTarget::X64Linux,
++        TargetOs::Windows => BuildTarget::X64Windows,
++    }
++}
+@@ -446 +452,2 @@ fn lay_out(session: &mut Session, foreign: &[ItemId], pool: &Pool) -> Result<(),
+-    if !session.passes.scope.definitions.targets().contains(&TARGET) {
++    let target = target_of(session);
++    if session.configuration.checks_targets && !session.passes.scope.definitions.targets().contains(&target) {
+@@ -451 +458 @@ fn lay_out(session: &mut Session, foreign: &[ItemId], pool: &Pool) -> Result<(),
+-            Error::UnsupportedTarget(TARGET)
++            Error::UnsupportedTarget(target)
+diff --git a/rattle/compiler/elaborate/tests/errors/deref_move.stderr b/rattle/compiler/elaborate/tests/errors/deref_move.stderr
+index 74f2df99e171664fb133da3e40f8fa7f87891889..0dbad1d889f09f93c34a6ec6ce2a69f46b1e47a9 100644
+--- a/rattle/compiler/elaborate/tests/errors/deref_move.stderr
++++ b/rattle/compiler/elaborate/tests/errors/deref_move.stderr
+@@ -1 +1 @@
+-error: only `core`, `alloc`, `os` and `std` can declare this
++error: only `core`, `alloc`, `os`, `std` and `windows` can declare this
+diff --git a/rattle/compiler/resolve/specs/Formats/CollectOptionsBuildTarget.antt b/rattle/compiler/resolve/specs/Formats/CollectOptionsBuildTarget.antt
+index a5ce043f85cb0c11cda6731568c3ff6ba9256312..a0be31a0d5175e4b2047fe6e8694f18e635b3639 100644
+--- a/rattle/compiler/resolve/specs/Formats/CollectOptionsBuildTarget.antt
++++ b/rattle/compiler/resolve/specs/Formats/CollectOptionsBuildTarget.antt
+@@ -1,0 +2 @@
++-- Copyright 2026 TOS Network
+@@ -11 +12 @@ abbrev pub format : Format Of-BuildTarget
+-format = one_of [ return BuildTarget.X64Linux ]
++format = one_of [ return BuildTarget.X64Linux, return BuildTarget.X64Windows ]
+diff --git a/rattle/compiler/resolve/src/collect/options.rt b/rattle/compiler/resolve/src/collect/options.rt
+index 3bca7e553146c05539694e2bfea421a5319a2029..adfc1ed32a25f8c29e6bd18c7052334296b44564 100644
+--- a/rattle/compiler/resolve/src/collect/options.rt
++++ b/rattle/compiler/resolve/src/collect/options.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -168,0 +170 @@ pub enum BuildTarget {
++    X64Windows,
+@@ -174,0 +177 @@ impl BuildTarget {
++            "x86_64-windows" => Some(BuildTarget::X64Windows),
+@@ -181,0 +185 @@ impl BuildTarget {
++            BuildTarget::X64Windows => "x86_64-windows",
+@@ -422,0 +427 @@ impl Encode for BuildTarget {
++            BuildTarget::X64Windows => 1u8.encode(out),
+@@ -429,0 +435 @@ impl Encode for BuildTarget {
++            1 => Ok(BuildTarget::X64Windows),
+diff --git a/rattle/compiler/resolve/src/definitions.rt b/rattle/compiler/resolve/src/definitions.rt
+index 9a6d383a9c858a63313c704d4d1eee6636ec1115..7820c854aaf1c79c17cdfd7774d1ee3cbc05b356 100644
+--- a/rattle/compiler/resolve/src/definitions.rt
++++ b/rattle/compiler/resolve/src/definitions.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -454 +455 @@ impl Definitions {
+-        self.is_core() || matches!(self.krate(), "alloc" | "os" | "std")
++        self.is_core() || matches!(self.krate(), "alloc" | "os" | "std" | "windows")
+diff --git a/rattle/compiler/resolve/src/error.rt b/rattle/compiler/resolve/src/error.rt
+index 7c28a16d99e287ab5f3b18070221b6698ce865fc..de1c65c70a24edbc26d166280d87f9421333b94a 100644
+--- a/rattle/compiler/resolve/src/error.rt
++++ b/rattle/compiler/resolve/src/error.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -372 +373 @@ impl Error {
+-            Error::OnlyInLibrary => "only `core`, `alloc`, `os` and `std` can declare this",
++            Error::OnlyInLibrary => "only `core`, `alloc`, `os`, `std` and `windows` can declare this",
+diff --git a/rattle/compiler/syntax/expand/src/conditions.rt b/rattle/compiler/syntax/expand/src/conditions.rt
+index 6e5debe9f89427fcb1e04f150bc038c544890d3e..f3e4b91e48d19a95853c0ca806d420e1f3608bb8 100644
+--- a/rattle/compiler/syntax/expand/src/conditions.rt
++++ b/rattle/compiler/syntax/expand/src/conditions.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -28,0 +30,7 @@ pub struct TestBelow {
++/// The operating system that code is being made for.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub enum TargetOs {
++    Linux,
++    Windows,
++}
++
+@@ -32,0 +41,4 @@ pub struct Configuration {
++    /// Decides `unix`, `windows`, `target_os`, `target_family` and `target_vendor`.
++    pub target_os: TargetOs,
++    /// Whether the crate has to name the target in its `#![targets(..)]`.
++    pub checks_targets: bool,
+@@ -48,0 +61,2 @@ impl Configuration {
++            target_os: TargetOs::Linux,
++            checks_targets: true,
+@@ -137 +151,3 @@ impl Conditions<'_> {
+-            "true" | "unix" => true,
++            "true" => true,
++            "unix" => self.configuration.target_os == TargetOs::Linux,
++            "windows" => self.configuration.target_os == TargetOs::Windows,
+@@ -150 +166,4 @@ fn has_value(configuration: &Configuration, name: &str, value: &str) -> bool {
+-        "target_family" => value == "unix",
++        "target_family" => match configuration.target_os {
++            TargetOs::Linux => value == "unix",
++            TargetOs::Windows => value == "windows",
++        },
+@@ -152 +171,4 @@ fn has_value(configuration: &Configuration, name: &str, value: &str) -> bool {
+-        "target_os" => value == "linux",
++        "target_os" => match configuration.target_os {
++            TargetOs::Linux => value == "linux",
++            TargetOs::Windows => value == "windows",
++        },
+@@ -154 +176,4 @@ fn has_value(configuration: &Configuration, name: &str, value: &str) -> bool {
+-        "target_vendor" => value == "unknown",
++        "target_vendor" => match configuration.target_os {
++            TargetOs::Linux => value == "unknown",
++            TargetOs::Windows => value == "pc",
++        },
+diff --git a/rattle/compiler/syntax/expand/src/lib.rt b/rattle/compiler/syntax/expand/src/lib.rt
+index acff4e5bf8f7fc0ff87880f1e84a65ed7ddd785a..716be8f0df0be411cf9183e8a03875c4b854e6e4 100644
+--- a/rattle/compiler/syntax/expand/src/lib.rt
++++ b/rattle/compiler/syntax/expand/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -44 +45 @@ mod writers;
+-pub use conditions::{Conditions, Configuration, TestBelow, Tests};
++pub use conditions::{Conditions, Configuration, TargetOs, TestBelow, Tests};
+diff --git a/rattle/library/access/src/lib.rt b/rattle/library/access/src/lib.rt
+index 04f065965a4ce3248ade8daa566127257c351b92..5de0e7a732c4e9461fcb1627c719a00a7ea6c1b5 100644
+--- a/rattle/library/access/src/lib.rt
++++ b/rattle/library/access/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -7,0 +9 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/alloc/src/lib.rt b/rattle/library/alloc/src/lib.rt
+index beb0bafec7fcf5944d82235652af25dd0e499120..c50ecfd43e161f84aecfb1e21d4b827f99917686 100644
+--- a/rattle/library/alloc/src/lib.rt
++++ b/rattle/library/alloc/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -5,0 +7 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/bump/src/lib.rt b/rattle/library/bump/src/lib.rt
+index 95faffa0b373da172e6d19ef60425865b984c3a4..054f3ff711545cbd47f0b0cfd5cb9b88dc11b5c6 100644
+--- a/rattle/library/bump/src/lib.rt
++++ b/rattle/library/bump/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -5,0 +7 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/core/src/lib.rt b/rattle/library/core/src/lib.rt
+index 5c38417af42def107c75a247a82009b4d73a8fc8..9b499fbf7c82cf21e9714e225f8214804c854f39 100644
+--- a/rattle/library/core/src/lib.rt
++++ b/rattle/library/core/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -5,0 +7 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/global/src/lib.rt b/rattle/library/global/src/lib.rt
+index 8e02ffe1e24aa83d95f2bf963bde3216c3df1227..9c6f9aa5d2e3f115f71302b4622d4950e6e8fe2d 100644
+--- a/rattle/library/global/src/lib.rt
++++ b/rattle/library/global/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -7,0 +9 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/heap/src/lib.rt b/rattle/library/heap/src/lib.rt
+index f9a2386f313a1d7f2a63b9fd057e25b35bdc3a47..17ce43dc91a550b881a2da6388f7d7d1835a23cd 100644
+--- a/rattle/library/heap/src/lib.rt
++++ b/rattle/library/heap/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -8,0 +10 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/os/src/lib.rt b/rattle/library/os/src/lib.rt
+index 2babe84eff89ff40ad54563786408a3bf4b095fb..a968fb358b1fad47b16285e47d86f4702fa35f35 100644
+--- a/rattle/library/os/src/lib.rt
++++ b/rattle/library/os/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -5,0 +7 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/std/src/lib.rt b/rattle/library/std/src/lib.rt
+index cdc2cb44fb9b3b652f23ee4e652fdab8aaf43502..de1e8285396394d52493b5e77b35000a9b8f8dd7 100644
+--- a/rattle/library/std/src/lib.rt
++++ b/rattle/library/std/src/lib.rt
+@@ -1,0 +2 @@
++// Copyright 2026 TOS Network
+@@ -8,0 +10 @@
++#![targets("x86_64-linux", "x86_64-windows")]
+diff --git a/rattle/library/third_party/rust/arena/src/lib.rt b/rattle/library/third_party/rust/arena/src/lib.rt
+index 9d25a4e3a4aff0cb8501e63df18b440f9d8c583e..759cd3f3a0490f5f6125fd4df2341f2ebb489768 100644
+--- a/rattle/library/third_party/rust/arena/src/lib.rt
++++ b/rattle/library/third_party/rust/arena/src/lib.rt
+@@ -0,0 +1,2 @@
++// Copyright 2026 Anthropic PBC
++// Copyright 2026 TOS Network
+@@ -4,0 +7 @@
++#![targets("x86_64-linux", "x86_64-windows")]
