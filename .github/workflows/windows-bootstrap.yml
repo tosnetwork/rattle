@@ -3,6 +3,10 @@ name: Experimental Windows x64 bootstrap
 on:
   workflow_dispatch:
     inputs:
+      reseed:
+        description: Rebuild the preview on a second x64 Windows VM using the first kit as seed
+        type: boolean
+        default: false
       winuser:
         description: Audit direct imports against the pinned Foundation WinUser model
         type: boolean
@@ -46,17 +50,7 @@ jobs:
       - name: Check preview relocation with a held Windows directory handle
         run: python -B -m unittest discover -s tools/windows -p test_relocation.py -v
       - name: Prepare isolated pinned experimental compiler sources
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $package = 'llvm-mingw-20261215-ucrt-x86_64'
-          curl.exe -fsSL --retry 3 --max-time 600 -o llvm.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$package.zip"
-          if ((Get-FileHash llvm.zip).Hash -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') { throw 'LLVM archive mismatch' }
-          tar.exe -xf llvm.zip -C D:/
-          $env:PATH = "D:/$package/bin;$env:PATH"
-          $env:STREAM_PAIR_CC = "x86_64-w64-mingw32-clang"
-          python -B -m unittest discover -s tools/windows -p test_build_runtime.py -v
-          python -B tools/windows/prototype.py D:\rt
+        run: ./tools/windows/prepare-x64.ps1
       - name: Download and check the Qubitpage 0.3.0 experimental seed
         run: |
           curl.exe -fsSL --retry 3 --max-time 600 -o seed.zip https://qubitpage.com/downloads/rattle-windows/rattle-for-windows.zip
@@ -160,7 +154,7 @@ jobs:
         run: python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
       - name: Stage the unproved preview for an independent Windows host
         id: transfer
-        if: github.ref == 'refs/heads/windows/clean-install'
+        if: inputs.reseed || github.ref == 'refs/heads/windows/clean-install'
         run: |
           $ErrorActionPreference = 'Stop'
           $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
@@ -176,7 +170,7 @@ jobs:
           "artifact=unproved-x64-preview-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
           Get-FileHash -LiteralPath $files.FullName -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.ref == 'refs/heads/windows/clean-install'
+        if: inputs.reseed || github.ref == 'refs/heads/windows/clean-install'
         with:
           name: ${{ steps.transfer.outputs.artifact }}
           path: ${{ runner.temp }}/preview-inputs/
@@ -222,3 +216,55 @@ jobs:
           $image = 'mcr.microsoft.com/windows/servercore@sha256:cc15688f7b59064f06dbeeb79b065a5901bd995842606fd12c9ddf0a029f80ee'
           docker pull $image
           docker run --rm --user ContainerUser --isolation=process --network none --mount "type=bind,source=$stage,target=C:\input,readonly" $image powershell.exe -NoProfile -NonInteractive -File C:\input\accept-preview.ps1 -Sha256 $sha
+  rebuild:
+    needs: bootstrap
+    if: inputs.reseed
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.bootstrap.outputs.artifact }}
+          path: ${{ runner.temp }}/preview-inputs
+      - name: Verify the first kit before using it as a compiler seed
+        env:
+          BUILDER_VM: ${{ needs.bootstrap.outputs.builder }}
+          EXPECTED_HASHES: ${{ needs.bootstrap.outputs.hashes }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          $builder = [guid]$env:BUILDER_VM
+          if ($vm -eq [guid]::Empty -or $builder -eq [guid]::Empty -or $vm -eq $builder) {
+            throw 'A distinct Windows VM is required'
+          }
+          $hashes = $env:EXPECTED_HASHES.Split(',')
+          if ($hashes.Count -ne 3) { throw 'Missing preview inputs' }
+          $archive = Join-Path $env:RUNNER_TEMP 'preview-inputs/rattle-x64-windows.zip'
+          ./tools/windows/install-preview.ps1 -Archive $archive -Sha256 $hashes[2] -Destination D:/seed
+          if ([IO.File]::ReadAllLines('D:/seed/VERSION')[1] -cne "source $env:GITHUB_SHA") {
+            throw 'Preview revision mismatch'
+          }
+      - name: Prepare isolated pinned experimental compiler sources
+        run: ./tools/windows/prepare-x64.ps1
+      - name: Build the native checker
+        working-directory: D:/rt/antt
+        run: cargo build --locked -j 4 -p antt --bin antt
+      - name: Repeat all three stages and compare the compiler and entire archive
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -u D:/rt/tools/windows/bootstrap.py --antt D:/rt/antt/target/debug/antt.exe --seed D:/seed/rattle.exe
+          python -B -u D:/rt/tools/windows/package.py $env:GITHUB_SHA
+          $out = 'D:/rt/rattle/build/windows-native'
+          $archive = Join-Path $env:RUNNER_TEMP 'preview-inputs/rattle-x64-windows.zip'
+          function Assert-IdenticalFile([string]$Original, [string]$Rebuilt) {
+            if (![Linq.Enumerable]::SequenceEqual[byte]([IO.File]::ReadAllBytes($Original), [IO.File]::ReadAllBytes($Rebuilt))) {
+              throw "Rebuild differs at $Rebuilt"
+            }
+          }
+          Assert-IdenticalFile D:/seed/rattle.exe "$out/stage3.exe"
+          Assert-IdenticalFile $archive "$out/rattle-x64-windows.zip"
+          Get-FileHash -LiteralPath "$out/stage3.exe","$out/rattle-x64-windows.zip" | Format-List
