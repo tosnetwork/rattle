@@ -7,13 +7,25 @@ void window_procedure_entry(void) {}
 static struct state state;
 static u32 existing, writes, reads, errors, failure;
 static void *imports[256];
-static int held;
+static int held, descriptor_lock, released;
+static char replacement;
+static u64 cell[2];
 static void API acquire(void *lock) {
+  if (lock == &state.lock) {
+    if (descriptor_lock++)
+      ++errors;
+    return;
+  }
   if (lock != &state.multicast_lock || held)
     ++errors;
   held = 1;
 }
 static void API release(void *lock) {
+  if (lock == &state.lock) {
+    if (--descriptor_lock)
+      ++errors;
+    return;
+  }
   if (lock != &state.multicast_lock || !held)
     ++errors;
   held = 0;
@@ -73,6 +85,11 @@ int main(void) {
 // Record socket operations without warming up the host's multicast route.
 static int mode, sends, opened, closed, joins, drops;
 static char sender, scratch;
+static void reuse_descriptor(void) {
+  if (descriptor_lock || emulate(3, &(struct args){{0}}, imports, cell) ||
+      new_fd(&state, released ? &sender : &replacement, K_SOCKET, 0) != 0)
+    ++errors;
+}
 static u32 API last_error(void) {
   return mode == 1 || sends == 2 ? 10054 : 10051;
 }
@@ -81,11 +98,15 @@ static i32 API send_probe(HANDLE h, const void *buf, i32 len, i32 flags,
   if (h != &sender || len != 1 || *(const u8 *)buf != 42 || size != 16 ||
       (sends && (!closed || !drops)))
     ++errors;
+  if (descriptor_lock || released)
+    ++errors;
   ++sends;
   return mode == 2 || (sends == 2 && mode != 3) ? len : -1;
 }
 static i32 API local_name(HANDLE h, void *dst, i32 *size) {
-  if (h != &sender || *size != 16)
+  if (mode >= 15)
+    reuse_descriptor();
+  if (h != &sender || *size != 16 || released)
     ++errors;
   wr32((u8 *)dst + 4, mode == 4 ? 0 : 0x0100007f);
   return mode == 5;
@@ -124,10 +145,47 @@ static i32 API membership(HANDLE h, i32 level, i32 option, const void *value,
   return mode == 11;
 }
 static i32 API close_probe(HANDLE h) {
+  if (h == &sender) {
+    ++released;
+    return 0;
+  }
   if (h != &scratch)
     ++errors;
   ++closed;
   return 0;
+}
+static i64 send_and_reuse(void) {
+  u8 group[16] = {2, 0, 0, 0, 239, 1, 2, 3};
+  u8 payload = 42;
+  struct args a = {{0, (i64)&payload, 1, 0, (i64)group, 16}};
+  return emulate(44, &a, imports, cell);
+}
+static i32 API bind_and_reuse(HANDLE h, const void *addr, i32 size) {
+  if (h == &scratch)
+    return bind_probe(h, addr, size);
+  if (mode == 16)
+    reuse_descriptor();
+  else if (send_and_reuse() != 1)
+    ++errors;
+  return 0;
+}
+static i32 API bind_route(HANDLE h, i32 level, i32 option, void *dst,
+                          i32 *size) {
+  if (held) {
+    if (released || h != &sender || descriptor_lock)
+      ++errors;
+    wr32(dst, 0);
+    return 0;
+  }
+  return route(h, level, option, dst, size);
+}
+static i32 API set_route(HANDLE h, i32 level, i32 option, const void *value,
+                         i32 size) {
+  if (h == &scratch)
+    return membership(h, level, option, value, size);
+  if (h != &sender || released || descriptor_lock)
+    ++errors;
+  return set(h, level, option, value, size);
 }
 static int retry_tests(void) {
   state.net[N_sendto] = send_probe;
@@ -157,6 +215,26 @@ static int retry_tests(void) {
         opened != (retry || (mode >= 8 && mode <= 11)) ||
         closed != (opened && mode != 8) || joins != (closed && mode != 9) ||
         drops != (joins && mode != 10))
+      return 10 + mode;
+  }
+  // Close and reuse fd 0 during the failed send, during bind and during
+  // a nested send on a binding socket. Only the last user may close it.
+  imports[SLOT_AcquireSRWLockShared] = acquire;
+  imports[SLOT_ReleaseSRWLockShared] = release;
+  state.net[N_bind] = bind_and_reuse;
+  state.net[N_getsockopt] = bind_route;
+  state.net[N_setsockopt] = set_route;
+  cell[0] = (u64)&state;
+  for (mode = 15; mode <= 17; ++mode) {
+    sends = opened = closed = joins = drops = released = writes = 0;
+    state.fds[0] =
+        (struct fd){.kind = K_SOCKET, .handle = &sender, .datagrams = 1};
+    u8 local[16] = {2, 0, 0, 0, 127, 0, 0, 1};
+    struct args a = {{0, (i64)local, 16}};
+    i64 result = mode == 15 ? send_and_reuse() : emulate(49, &a, imports, cell);
+    if (result != (mode == 15) || released != 1 || errors || held ||
+        descriptor_lock || state.fds[0].handle != &replacement ||
+        writes != (mode != 15))
       return 10 + mode;
   }
   return 0;

@@ -184,6 +184,16 @@ struct event {
   u64 window, message, wparam, lparam;
 };
 
+/* Stack records for datagram operations that can use the same handle
+ * across several Winsock calls. All list changes hold the descriptor lock.
+ * A closing descriptor is reusable immediately, its HANDLE only after the
+ * last outstanding operation. */
+struct socket_use {
+  struct socket_use *next, **link;
+  HANDLE handle;
+  int closing;
+};
+
 struct state {
   void *lock; /* SRWLOCK */
   void **iat;
@@ -201,6 +211,7 @@ struct state {
       net[NET_FUNCTIONS]; /* Winsock's functions, in the order of the N_ enum */
   void *multicast_lock;   /* serialize default interface selection with explicit
                              changes */
+  struct socket_use *active;
   u64 next_pair;
   HANDLE link_kernel;
   struct fd fds[MAX_FDS];
@@ -569,6 +580,16 @@ static void close_endpoint(struct state *st, struct fd *f) {
       st->fds[i].endpoint = 1;
 }
 
+/* Transfer responsibility for close to one active user, if any. */
+static int defer_close(struct state *st, HANDLE handle) {
+  for (struct socket_use *use = st->active; use; use = use->next)
+    if (use->handle == handle) {
+      use->closing = 1;
+      return 1;
+    }
+  return 0;
+}
+
 static i64 do_close(void **iat, struct state *st, i64 fd) {
   fd = (i32)fd;
   struct fd *f = fd_of(st, fd);
@@ -576,9 +597,10 @@ static i64 do_close(void **iat, struct state *st, i64 fd) {
     return -EBADF;
   if (f->endpoint > 1)
     close_endpoint(st, f);
-  if (f->kind == K_SOCKET)
-    close_socket(st, f->handle);
-  else if (fd > 2 && f->handle)
+  if (f->kind == K_SOCKET) {
+    if (!f->datagrams || !defer_close(st, f->handle))
+      close_socket(st, f->handle);
+  } else if (fd > 2 && f->handle)
     CALL(fn_CloseHandle, CloseHandle)(f->handle);
   if (f->dir)
     CALL(fn_VirtualFree, VirtualFree)(f->dir, 0, 0x8000);
@@ -2253,6 +2275,41 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
   int writes = nr == 1 || nr == 20 || ((nr == 296 || nr == 328) && A3 < 0);
   int sockets =
       (nr >= 42 && nr <= 55 && nr != 46 && nr != 47 && nr != 53) || nr == 288;
+  if (nr == 44 || nr == 49 || nr == 54) {
+    struct fd copy;
+    struct socket_use use;
+    CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
+    struct fd *f = fd_of(st, A0);
+    if (!f || f->kind != K_SOCKET) {
+      CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+      return f ? -88 : -EBADF;
+    }
+    copy = *f;
+    if (copy.datagrams) {
+      use.next = st->active;
+      use.link = &st->active;
+      use.handle = copy.handle;
+      use.closing = 0;
+      if (use.next)
+        use.next->link = &use.next;
+      st->active = &use;
+    }
+    CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+    if (!copy.datagrams)
+      return copy.endpoint == 1 && nr == 44
+                 ? -EPIPE
+                 : socket_call(iat, st, nr, a->a, &copy);
+    i64 result = socket_call(iat, st, nr, a->a, &copy);
+    CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
+    *use.link = use.next;
+    if (use.next)
+      use.next->link = use.link;
+    int last = use.closing && !defer_close(st, use.handle);
+    CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+    if (last)
+      close_socket(st, use.handle);
+    return result;
+  }
   if (reads || writes || sockets) {
     struct fd copy;
     CALL(fn_SRWLock, AcquireSRWLockShared)(&st->lock);

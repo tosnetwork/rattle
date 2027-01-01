@@ -219,6 +219,13 @@ once. This can initialize host routing for other processes. It never
 changes the sender's TTL or group membership. Failed setup preserves the
 original send error. A failed retry reports its own error.
 
+Datagram bind, sendto and setsockopt retain the socket across their
+Winsock calls. A concurrent close frees the descriptor slot for reuse
+but defers closing the native socket until the last such operation returns.
+The descriptor lock protects the active list and is released before I/O.
+Closing a datagram socket scans the outstanding operations. This does not
+change lifetime handling for other socket operations.
+
 The network acceptance test compares the initial unicast TTL in
 `net/options.rt` against an independent loopback socket on that host.
 Every remaining value, including the multicast TTL and the received
