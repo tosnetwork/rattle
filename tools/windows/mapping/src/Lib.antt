@@ -196,3 +196,56 @@ unfolding resolve
 tls_target s image replacement iat width slot table position inside bounded base fits i byte =
     let off : slot + i - s.imports ≡ 176 + i = omega in
     (omega, omega, rw ((ltb-eq-false_iff (slot + i) s.imports).1 omega, off) refl)
+
+-- The low DWORD of RAX carries the return value. Writing EAX replaces
+-- all upper bits with zero. The following CMP and JAE select the stores
+-- only for indices below 64.
+abbrev pub normalized : ℕ → ℕ
+normalized raw = raw % 4294967296
+
+pub tls_dword : (high low : ℕ) → high < 4294967296 → low < 4294967296
+    → normalized (4294967296 * high + low) ≡ low
+tls_dword high low hi lo = omega
+
+-- Assume the 64 slots are mapped at GS.base + 0x1480. The index lives
+-- in the second runtime word immediately before the IAT.
+pub tls_writes : (s : Layout) (iat base gs raw : ℕ)
+    → s.imports + 16 ≡ iat
+    → base + s.size ≤ 18446744073709551616
+    → iat + 8 ≤ s.size
+    → gs + 5760 ≤ 18446744073709551616
+    → normalized raw < 64
+    → let slot = gs + 5248 + 8 * normalized raw in
+      (base + iat - 8 ≡ base + s.imports + 8)
+      × (base + iat - 8 + 8 ≡ base + iat)
+      × (base + iat < 18446744073709551616)
+      × (gs + 5248 ≤ slot)
+      × (slot + 8 ≤ gs + 5760)
+      × (slot + 7 < 18446744073709551616)
+tls_writes s iat base gs raw table fits bound mapped small =
+    (omega, omega, omega, omega, omega, omega)
+
+-- MOV EAX,EAX, CMP EAX,64, JAE rel32, MOV [R15-8],RAX,
+-- MOV GS:[RAX*8+0x1480],RBX. The first two words of .idata are
+-- reserved for the runtime, so the saved index ends before the IAT.
+abbrev pub tls_return : (jump : ℕ) → jump < 2147483648 →
+    (ℕ × ℕ) × (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+    × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+tls_return jump fits =
+    ((137, 192), (131, 248, 64),
+     (15, 131, jump % 256, (jump / 256) % 256, (jump / 65536) % 256, jump / 16777216),
+     (73, 137, 71, 248), (101, 72, 137, 28, 197, 128, 20, 0, 0))
+
+-- MOV ECX,1, CALL [R15], UD2.
+abbrev pub tls_failure : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+tls_failure = (185, 1, 0, 0, 0, 65, 255, 23, 15, 11)
+
+pub tls_branch : (s : Layout) (jump failed : ℕ)
+    → s.entry + 68 + jump ≡ failed
+    → s.entry + 81 ≤ failed
+    → failed + 10 ≤ s.writable
+    → (base : ℕ) → base + s.size ≤ 18446744073709551616
+    → (base + s.entry + 68 + jump ≡ base + failed)
+      × (base + s.entry + 81 ≤ base + failed)
+      × (base + failed + 9 < 18446744073709551616)
+tls_branch s jump failed dest separate code base fits = (omega, omega, omega)

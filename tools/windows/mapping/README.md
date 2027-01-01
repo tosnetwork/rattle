@@ -127,3 +127,22 @@ and the interpretation of those instructions. Matching byte sequences
 does not show reachability or rule out other calls. The result does not
 cover the contents of slots, register assignment, actual stack availability,
 TLS lookup, callbacks, nonvolatile registers or DLL behavior.
+
+## Return from TlsAlloc
+
+Add `--tls-result` to check images linked by the local port. Stage 1 is
+linked by the external seed and receives the earlier checks only. The
+new profile checks the next 24 bytes, through both stores, and the ten
+bytes at the forward failure destination. These bytes survive modeled
+import resolution. The failure branch leads past the stores to code
+that requests exit status 1 via the first IAT slot and ends in UD2.
+Python identifies that slot as kernel32.dll!ExitProcess.
+
+Model the 32-bit self-move as reducing the return register modulo
+2^32. For any two 32-bit halves, AnTT proves that only the lower half
+remains. Given an index below 64, the saved index occupies the second
+runtime word and the thread pointer fits in the modeled array of 64
+eight-byte slots beginning at GS.base + 0x1480. Assume the GS mapping,
+the meaning of the instructions and that the imported call preserves
+the nonvolatile registers. The model does not establish those facts or
+guarantee that the OS allocated a particular index.

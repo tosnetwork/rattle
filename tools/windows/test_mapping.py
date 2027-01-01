@@ -173,6 +173,50 @@ class MappingTests(unittest.TestCase):
             self.assertIn(b"encoding0", refused.stdout)
             self.assertIn(b"TypeMismatch", refused.stdout)
 
+    @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
+    def test_tls_result(self):
+        data = fixture()
+        for table in (0x4010, 0x40E8):
+            pack_into("<Q", data, table, 0x101C0)
+        data[0x41C2:0x41CD] = b"ExitProcess"
+        entry = 0x2000
+        data[entry + 57 : entry + 81] = bytes.fromhex(
+            "89c083f8400f8364030000498947f86548891cc580140000"
+        )
+        data[entry + 936 : entry + 946] = bytes.fromhex("b90100000041ff170f0b")
+        with TemporaryDirectory() as folder:
+            sample = Path(folder) / "startup.exe"
+            cmd = [
+                sys.executable,
+                "-B",
+                Path(__file__).with_name("check_mapping.py"),
+                "--tls-result",
+                "--antt",
+                os.environ["MAPPING_ANTT"],
+                sample,
+            ]
+            sample.write_bytes(data)
+            subprocess.run(cmd, check=True)
+            for offset, name in [
+                (57, b"returnBytes0"),
+                (64, b"failureBytes0"),
+                (937, b"failureBytes0"),
+                (None, b"exitSlot0"),
+            ]:
+                with self.subTest(offset=offset):
+                    altered = data.copy()
+                    if offset is None:
+                        for table in (0x4010, 0x40E8):
+                            pack_into("<QQ", altered, table, 0x10198, 0x101C0)
+                    else:
+                        altered[entry + offset] ^= 1
+                    check_image(altered)
+                    sample.write_bytes(altered)
+                    refused = subprocess.run(cmd, check=False, capture_output=True)
+                    self.assertEqual(refused.returncode, 1)
+                    self.assertIn(name, refused.stdout)
+                    self.assertIn(b"TypeMismatch", refused.stdout)
+
     def test_tls_name(self):
         from check_mapping import instance
 
