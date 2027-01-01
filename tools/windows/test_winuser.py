@@ -101,3 +101,24 @@ class CoverageTests(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, result.stdout[-1000:])
                 if expected:
                     self.assertIn(b"TypeMismatch: in `stackReplay`", result.stdout)
+
+    @unittest.skipUnless(os.environ.get("WINUSER_ANTT"), "requires pinned WinUser")
+    def test_heap_replay(self):
+        from heap_cases import CASES
+
+        checker = Path(os.environ["WINUSER_ANTT"]).resolve(strict=True)
+        for base, expected in ((0x20000000, 0), (0x20001000, 1)):
+            with self.subTest(base=base), TemporaryDirectory(dir=HERE) as td:
+                root = Path(td)
+                probes = [(0x20000000, 1)] * len(CASES)
+                probes[1] = (base, 1)
+                project(Path.cwd(), root, (67108864, 0x3000, 4), heap=probes)
+                result = subprocess.run(
+                    [checker, "check", "-j", "3", "--no-cache", "src"],
+                    cwd=root,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout[-1400:])
+                if expected:
+                    self.assertIn(b"TypeMismatch: in `heapReplay1`", result.stdout)

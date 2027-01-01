@@ -13,6 +13,7 @@ from struct import unpack_from
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from heap_cases import CASES
 from pe import check_image, require
 
 HERE = Path(__file__).resolve().parent
@@ -96,7 +97,7 @@ def extract(data):
     return args
 
 
-def claims(args):
+def claims(args, *, extended=False):
     size, flags, protection = args
     source = """-- Copyright 2026 TOS Network
 from WinUser.Api use Api, Dll
@@ -119,7 +120,7 @@ slot{offset} = refl
 """
     for label, kind, expected in (
         ("stack", flags, "true"),
-        ("topDown", 0x103000, "false"),
+        ("topDown", 0x103000, "true" if extended else "false"),
         ("commitOnly", 0x1000, "false"),
     ):
         source += f"""
@@ -181,7 +182,36 @@ stackReplay = refl
 """
 
 
-def project(repository, root, args, observation=None):
+def heap_replay(observations):
+    """Each probe owns a fresh mapping and releases it before the next probe."""
+    source = "\n-- Copyright 2026 TOS Network\n"
+    for i, ((_, size, flags), (base, result)) in enumerate(
+        zip(CASES, observations, strict=True)
+    ):
+        require(
+            0 < base <= 2**64 - size and 0 < result < 2**32, "invalid heap observation"
+        )
+        source += f"""
+abbrev heapRequest{i} : ℕ → List Event
+heapRequest{i} address =
+    call Api.VirtualAlloc [ Arg.null, a {size}, a {flags}, a 4 ] (gives address [])
+
+heapReplay{i} :
+    verdicts [
+      [ heapRequest{i} {base}, free {base} {result} ],
+      [ heapRequest{i} {base + 4096} ],
+      [ heapRequest{i} {base}, alloc 1 {base + 65536} ],
+      [ heapRequest{i} {base}, free {base + 4096} {result} ],
+      [ heapRequest{i} {base}, free {base} {result}, free {base} {result} ]
+    ] ≡ [ allowed, impossible Impossible.notNew, impossible Impossible.notNew,
+          impossible Impossible.outcome, undefined Undefined.notOwned ]
+unfolding model
+heapReplay{i} = refl
+"""
+    return source
+
+
+def project(repository, root, args, observation=None, *, heap=None):
     raw = subprocess.check_output(
         [
             "git",
@@ -202,7 +232,21 @@ def project(repository, root, args, observation=None):
             (src / name).write_bytes(archive.read(name))
     with (src / "Lib.antt").open("ab") as library:
         library.write(b"\npub mod Linked\n")
-    (src / "Linked.antt").write_bytes(claims(args).encode())
+    if heap is not None:
+        # Only in the second disposable project. Keep the original model run
+        # independent, including its refusal of MEM_TOP_DOWN.
+        rows = src / "Rows.antt"
+        original = rows.read_bytes()
+        before = b"Param.null, quad, Param.oneOf [ 0x3000 ], Param.oneOf [ 4 ]"
+        require(original.count(before) == 1, "unexpected VirtualAlloc row")
+        after = before.replace(b"0x3000", b"0x3000, 0x103000")
+        rows.write_bytes(
+            b"-- TOS Network modified VirtualAlloc flags for heap replay.\n"
+            + original.replace(before, after)
+        )
+        with (src / "Tests.antt").open("ab") as tests:
+            tests.write(heap_replay(heap).encode())
+    (src / "Linked.antt").write_bytes(claims(args, extended=heap is not None).encode())
     if observation is not None:
         with (src / "Tests.antt").open("ab") as tests:
             tests.write(replay(args, observation).encode())
@@ -217,7 +261,7 @@ def project(repository, root, args, observation=None):
     (root / "antt-project.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def run(repository, antt, images, native_stack=False):
+def run(repository, antt, images, native_stack=False, native_heap=False):
     args = [extract(path.read_bytes()) for path in images]
     require(args and all(a == args[0] for a in args), "inconsistent stack setup")
     with TemporaryDirectory(dir=HERE) as td:
@@ -231,6 +275,15 @@ def run(repository, antt, images, native_stack=False):
         print(
             "WinUser accepted the native stack probe and classified four altered traces"
         )
+    if native_heap:
+        with TemporaryDirectory(dir=HERE) as td:
+            root = Path(td)
+            probes = [observe_stack((size, kind, 4)) for _, size, kind in CASES]
+            project(repository, root, args[0], heap=probes)
+            subprocess.run(
+                [antt, "check", "-j", "3", "--no-cache", "src"], cwd=root, check=True
+            )
+        print("TOS extended WinUser accepted", len(probes), "heap probes in Python")
     print("WinUser direct import audit only. Unmodeled:", *sorted(GAPS))
 
 
@@ -239,6 +292,7 @@ if __name__ == "__main__":
     parser.add_argument("--repository", type=Path, default=Path.cwd())
     parser.add_argument("--antt", type=Path, required=True)
     parser.add_argument("--native-stack", action="store_true")
+    parser.add_argument("--native-heap", action="store_true")
     parser.add_argument("images", type=Path, nargs="+")
     options = parser.parse_args()
     run(
@@ -246,4 +300,5 @@ if __name__ == "__main__":
         options.antt.resolve(strict=True),
         options.images,
         options.native_stack,
+        options.native_heap,
     )

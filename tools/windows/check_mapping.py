@@ -205,6 +205,10 @@ def check(antt, images, ffi=False, *, tls_result=False, cpu_start=False, heap=No
         shutil.copyfile(PROJECT / "antt-project.json", root / "antt-project.json")
         (root / "src").mkdir()
         model = (PROJECT / "src/Lib.antt").read_text(encoding="utf-8")
+        if heap is not None:
+            from heap_cases import selector_checks
+
+            model += selector_checks()
         digests = []
         for index, image in enumerate(images):
             data = image.read_bytes()
