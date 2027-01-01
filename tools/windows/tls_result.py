@@ -62,4 +62,33 @@ stores{index} : (base gs raw : ℕ)
       × (slot + 7 < 18446744073709551616)
 stores{index} base gs raw fits mapped small =
     tls_writes sample{index} {iat} base gs raw refl fits omega mapped small
+
+commit{index} : (mem : ℕ → ℕ) (base gs raw rbx : ℕ)
+    → base + {size} ≤ 18446744073709551616
+    → gs + 5760 ≤ 18446744073709551616
+    → separate_teb sample{index} base gs → normalized raw < 64
+    → (k : ℕ) → k < 8
+    → let after = tls_mem little mem (base + {iat}) gs raw rbx in
+      (tls_next (base + {entry}) {jump} raw ≡ base + {entry} + 81)
+      × (after (base + {iat} - 8 + k) ≡ little (normalized raw) k)
+      × (after (tls_slot gs raw + k) ≡ little rbx k)
+commit{index} mem base gs raw rbx fits mapped sep small k valid =
+    tls_commit little mem (base + {entry}) {jump} (base + {iat}) gs raw rbx small k valid
+      (outside_teb sample{index} base gs raw (base + {iat} - 8 + k) sep small omega omega)
+
+reject{index} : (mem : ℕ → ℕ) (base gs raw rbx : ℕ)
+    → base + {size} ≤ 18446744073709551616 → 64 ≤ normalized raw
+    → (tls_next (base + {entry}) {jump} raw ≡ base + {failed})
+      × (tls_mem little mem (base + {iat}) gs raw rbx ≡ mem)
+reject{index} mem base gs raw rbx fits large =
+    let result = tls_reject little mem (base + {entry}) {jump} (base + {iat}) gs raw rbx large in
+    (rw result.0 (failureTarget{index} base fits).0, result.1)
+
+frame{index} : (mem : ℕ → ℕ) (base gs raw rbx i : ℕ)
+    → separate_teb sample{index} base gs → normalized raw < 64
+    → i < {size} → (i < {iat - 8}) ⊎ ({iat} ≤ i)
+    → tls_mem little mem (base + {iat}) gs raw rbx (base + i) ≡ mem (base + i)
+frame{index} mem base gs raw rbx i sep small hi apart =
+    let addr : base + {iat} ≡ base + {iat - 16} + 16 = omega in
+    rw addr (tls_image_frame sample{index} mem base gs raw rbx i sep small hi apart)
 """

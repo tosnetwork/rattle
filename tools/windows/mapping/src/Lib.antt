@@ -3,9 +3,10 @@
 
 -- Four-section console layout before the loader resolves imports.
 -- Positions are byte offsets. Only the import section moves in memory.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use cond
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use refl, ◌≡◌
 
 pub record Layout : Type 0 where
@@ -249,3 +250,100 @@ pub tls_branch : (s : Layout) (jump failed : ℕ)
       × (base + s.entry + 81 ≤ base + failed)
       × (base + failed + 9 < 18446744073709551616)
 tls_branch s jump failed dest separate code base fits = (omega, omega, omega)
+
+-- A byte-addressed store at an absolute address. The encoding of a
+-- register is a parameter shared by both stores, indexed from byte zero.
+abbrev pub put8 : (ℕ → ℕ) → ℕ → (ℕ → ℕ) → ℕ → ℕ
+put8 mem addr bytes i =
+    cond (ltb i addr) (mem i)
+        (cond (ltb i (addr + 8)) (bytes (i - addr)) (mem i))
+
+pub put8_inside : (mem : ℕ → ℕ) (addr : ℕ) (bytes : ℕ → ℕ) (k : ℕ) → k < 8
+    → put8 mem addr bytes (addr + k) ≡ bytes k
+put8_inside mem addr bytes k small =
+    let off : addr + k - addr ≡ k = omega in
+    rw ((ltb-eq-false_iff (addr + k) addr).1 omega,
+        (ltb-eq-true_iff (addr + k) (addr + 8)).1 omega, off) refl
+
+abbrev pub outside8 : ℕ → ℕ → Type 0
+outside8 i addr = (i < addr) ⊎ (addr + 8 ≤ i)
+
+pub put8_outside : (mem : ℕ → ℕ) (addr : ℕ) (bytes : ℕ → ℕ) (i : ℕ)
+    → outside8 i addr → put8 mem addr bytes i ≡ mem i
+put8_outside mem addr bytes i (inl low) = rw ((ltb-eq-true_iff i addr).1 low) refl
+put8_outside mem addr bytes i (inr high) =
+    rw ((ltb-eq-false_iff i addr).1 omega,
+        (ltb-eq-false_iff i (addr + 8)).1 high) refl
+
+abbrev pub tls_slot : ℕ → ℕ → ℕ
+tls_slot gs raw = gs + 5248 + 8 * normalized raw
+
+-- State at the next instruction after JAE and the two conditional stores.
+-- On the taken branch, stop before the failure handler calls ExitProcess.
+abbrev pub tls_next : ℕ → ℕ → ℕ → ℕ
+tls_next entry jump raw = cond (ltb (normalized raw) 64) (entry + 81) (entry + 68 + jump)
+
+abbrev pub tls_mem : (ℕ → ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+tls_mem encode mem iat gs raw rbx =
+    cond (ltb (normalized raw) 64)
+        (put8 (put8 mem (iat - 8) (encode (normalized raw))) (tls_slot gs raw) (encode rbx))
+        mem
+
+pub tls_reject : (encode : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) (entry jump iat gs raw rbx : ℕ)
+    → 64 ≤ normalized raw
+    → (tls_next entry jump raw ≡ entry + 68 + jump)
+      × (tls_mem encode mem iat gs raw rbx ≡ mem)
+tls_reject encode mem entry jump iat gs raw rbx large =
+    rw ((ltb-eq-false_iff (normalized raw) 64).1 large) (refl, refl)
+
+pub tls_commit : (encode : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) (entry jump iat gs raw rbx : ℕ)
+    → normalized raw < 64
+    → (k : ℕ) → k < 8
+    → outside8 (iat - 8 + k) (tls_slot gs raw)
+    → let after = tls_mem encode mem iat gs raw rbx in
+      (tls_next entry jump raw ≡ entry + 81)
+      × (after (iat - 8 + k) ≡ encode (normalized raw) k)
+      × (after (tls_slot gs raw + k) ≡ encode rbx k)
+tls_commit encode mem entry jump iat gs raw rbx small k valid apart =
+    let first = put8 mem (iat - 8) (encode (normalized raw)) in
+    rw ((ltb-eq-true_iff (normalized raw) 64).1 small)
+       (refl,
+        rw (put8_outside first (tls_slot gs raw) (encode rbx) (iat - 8 + k) apart)
+            (put8_inside mem (iat - 8) (encode (normalized raw)) k valid),
+        put8_inside first (tls_slot gs raw) (encode rbx) k valid)
+
+pub tls_frame : (encode : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) (iat gs raw rbx i : ℕ)
+    → normalized raw < 64
+    → outside8 i (iat - 8) → outside8 i (tls_slot gs raw)
+    → tls_mem encode mem iat gs raw rbx i ≡ mem i
+tls_frame encode mem iat gs raw rbx i small a b =
+    let first = put8 mem (iat - 8) (encode (normalized raw)) in
+    rw ((ltb-eq-true_iff (normalized raw) 64).1 small,
+        put8_outside first (tls_slot gs raw) (encode rbx) i b)
+        (put8_outside mem (iat - 8) (encode (normalized raw)) i a)
+
+abbrev pub little : ℕ → ℕ → ℕ
+little word k = (word / (256 ^ k)) % 256
+
+-- The GS slot range may lie on either side of the loaded image.
+abbrev pub separate_teb : Layout → ℕ → ℕ → Type 0
+separate_teb s base gs = (gs + 5760 ≤ base) ⊎ (base + s.size ≤ gs + 5248)
+
+pub outside_teb : (s : Layout) (base gs raw i : ℕ)
+    → separate_teb s base gs → normalized raw < 64
+    → base ≤ i → i < base + s.size → outside8 i (tls_slot gs raw)
+outside_teb s base gs raw i (inl before) small lo hi = inr omega
+outside_teb s base gs raw i (inr after) small lo hi = inl omega
+
+-- Preserve every byte of the mapped image except the index word. In
+-- particular this includes all text and the entire resolved IAT.
+pub tls_image_frame : (s : Layout) (mem : ℕ → ℕ) (base gs raw rbx i : ℕ)
+    → separate_teb s base gs → normalized raw < 64
+    → i < s.size → (i < s.imports + 8) ⊎ (s.imports + 16 ≤ i)
+    → tls_mem little mem (base + s.imports + 16) gs raw rbx (base + i) ≡ mem (base + i)
+tls_image_frame s mem base gs raw rbx i sep small hi (inl before) =
+    tls_frame little mem (base + s.imports + 16) gs raw rbx (base + i) small
+      (inl omega) (outside_teb s base gs raw (base + i) sep small omega omega)
+tls_image_frame s mem base gs raw rbx i sep small hi (inr after) =
+    tls_frame little mem (base + s.imports + 16) gs raw rbx (base + i) small
+      (inr omega) (outside_teb s base gs raw (base + i) sep small omega omega)
