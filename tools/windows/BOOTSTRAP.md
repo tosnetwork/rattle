@@ -128,3 +128,16 @@ packaged libraries. It does not test a separate clean operating system.
 This archive is limited to the unproved compiler. The proof driver and
 its DLL are experimental and stay outside the archive. No release is
 published by the workflow.
+
+## Runtime smoke tests
+
+Run `python -B tools/windows/check_runtime.py` in the exported tree
+after bootstrap. The script uses the pinned everyday and soak programs
+from proposal 1704, compiled with target checks at baseline and O3.
+Each runs in a fresh temporary directory. The first checks 17 results
+including accented arguments and filenames, filesystem errors, clocks,
+mutexes and 200 MiB of allocation. The second runs six workers for five
+seconds with repeated allocations, files, channels and local TCP echo.
+It must report a positive number of completed rounds with zero failures.
+This short test does not measure memory growth or cover allocation
+failure. No external network connection is required.
