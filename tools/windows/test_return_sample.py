@@ -366,7 +366,9 @@ class TestReturn(unittest.TestCase):
                             "outerTaken0" if name == "outer guard" else "innerTaken0"
                         )
                         self.assertIn(f"in `{lemma}`".encode(), log)
-                        self.assertIn(b"2 rejected, 0 with holes", log)
+                        self.assertIn(b"in `frameFetch0`", log)
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"4 rejected, 0 with holes", log)
                     elif name == "immediate":
                         self.assertIn(b"was not checked: exitRequest0", log)
                         self.assertIn(b"2 rejected, 0 with holes", log)
