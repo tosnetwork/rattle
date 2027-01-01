@@ -82,6 +82,25 @@ unfolding resolve
 resolved_text s file blank replacement i lo hi =
     rw ((ltb-eq-true_iff i s.imports).1 omega) (text_copy s file blank i lo hi).1
 
+-- The runtime cell precedes the IAT. Model writes only within the IAT.
+unfoldable pub bind_iat : {A : Type 0} → ℕ → ℕ → (ℕ → A) → (ℕ → A) → ℕ → A
+bind_iat start width image replacement i =
+    cond (ltb i start) (image i)
+      (cond (ltb i (start + width)) (replacement (i - start)) (image i))
+
+pub runtime_cell_zero : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A)
+    (replacement : ℕ → A) (iat width : ℕ)
+    → s.imports + 16 ≡ iat
+    → iat + width ≤ s.size
+    → ((j : ℕ) → j < 16 → file (s.zeros + j) ≡ blank)
+    → (i : ℕ) → i < 16
+    → bind_iat iat width (load s file blank) replacement (s.imports + i) ≡ blank
+unfolding bind_iat
+runtime_cell_zero s file blank replacement iat width start fits initial i small =
+    let copy = import_copy s file blank (s.imports + i) omega omega in
+    let offset : s.imports + i - s.imports ≡ i = omega in
+    rw ((ltb-eq-true_iff (s.imports + i) iat).1 omega, copy.1, offset) (initial i small)
+
 pub import_slot : (s : Layout) (offset width : ℕ)
     → 0 < width
     → offset + width ≤ s.size - s.imports

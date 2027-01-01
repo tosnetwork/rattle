@@ -82,6 +82,14 @@ def startup_fixture():
 
 
 class MappingTests(unittest.TestCase):
+    def test_runtime_cell(self):
+        for byte in range(16):
+            with self.subTest(byte=byte):
+                data = fixture()
+                data[0x4000 + byte] = 1
+                with self.assertRaisesRegex(ValueError, "runtime cell"):
+                    check_image(data)
+
     def test_layout(self):
         data = fixture()
         check_image(data)
@@ -197,6 +205,8 @@ class MappingTests(unittest.TestCase):
             ("tls_next 8192 868 64", 9128),
             ("tls_next 8192 868 4294967295", 9128),
         ]
+        for addr, value in ((15, 170), (16, 0), (23, 7), (24, 170)):
+            rows.append((f"bind_iat 16 8 untouched index_byte {addr}", value))
         for raw, expected in (
             (4294967359, [170, 63, 0, 170, 52, 18, 0, 170]),
             (64, [170] * 8),
@@ -238,8 +248,12 @@ class MappingTests(unittest.TestCase):
             rows.append((f"mmap_next {ptr}", 417 if ptr else 408))
             rows.append((f"mmap_result {ptr}", ptr if ptr else 2**64 - 12))
         claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
+        claims += "abbrev index_byte : ℕ → ℕ\nindex_byte i = i\n"
         for index, (expr, value) in enumerate(rows):
-            claims += f"vector{index} : {expr} ≡ {value}\nvector{index} = refl\n"
+            claims += f"vector{index} : {expr} ≡ {value}\n"
+            if expr.startswith("bind_iat "):
+                claims += "unfolding bind_iat\n"
+            claims += f"vector{index} = refl\n"
         from check_mapping import heap_claims, instance
 
         data = startup_fixture()
@@ -281,6 +295,7 @@ class MappingTests(unittest.TestCase):
                     "cond (ltb (normalized raw) 65)",
                     "tls_",
                 ),
+                ("ltb i (start + width)", "ltb i (start + width + 1)", "vector"),
                 ("39 - 32, 65", "38 - 32, 65", "heapBytes"),
                 ("cpu_word mmap_forward", "cpu_word 375", "mmapGate"),
                 ("cpu_word mmap_errno", "cpu_word 12", "mmapFailure"),

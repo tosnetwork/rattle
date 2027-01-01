@@ -287,6 +287,8 @@ def check_mutations(program, routines):
         (opt + 112 + 5 * 8, "unexpected directory 5", 1),
         (sections + 40 + 39, "section permissions", 0x80),
         (sections + 3 * 40 + 20, "noncontiguous sections", 1),
+        (imports, "runtime cell", 1),
+        (imports + 15, "runtime cell", 0x80),
         (imports + 16, "IAT copy", 1),
     ]
     for offset, expected, mask in cases:
