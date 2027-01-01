@@ -229,6 +229,14 @@ class MappingTests(unittest.TestCase):
             for flags in (33, 34, 35, 0x20022):
                 top = flags == 34 and 2097136 <= n < 4194304
                 rows.append((f"heap_request {flags} {n}", 0x103000 if top else 0x3000))
+        for high in (0, 1, 2**32 - 1):
+            for low in (8, 9, 10):
+                rows.append(
+                    (f"mmap_entry {high * 2**32 + low}", 564 if low == 9 else 188)
+                )
+        for ptr in (0, 1, 2**32, 2**64 - 4096, 2**64 - 1):
+            rows.append((f"mmap_next {ptr}", 417 if ptr else 408))
+            rows.append((f"mmap_result {ptr}", ptr if ptr else 2**64 - 12))
         claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
         for index, (expr, value) in enumerate(rows):
             claims += f"vector{index} : {expr} ≡ {value}\nvector{index} = refl\n"
@@ -239,13 +247,17 @@ class MappingTests(unittest.TestCase):
             "31c94889f241b8003000004983fa227516488d861000e0ff483d10002000"
             "73074181c80000100041b90400000041ff5708"
         )
-        dispatch = bytes(564) + selector
+        dispatch = bytearray(627)
+        dispatch[175:188] = bytes.fromhex("4c8d791083f8090f8478010000")
+        dispatch[408:417] = bytes.fromhex("48c7c0f4ffffffeb00")
+        dispatch[564:613] = selector
+        dispatch[613:] = bytes.fromhex("4885c00f842affffffe92effffff")
         data[0x2800 : 0x2800 + len(dispatch)] = dispatch
         routines = (bytes(data[0x2007:0x2051]), dispatch)
         claims += instance(data, 0) + heap_claims(data, routines, 0)
-        for i in range(len(selector)):
+        for i in (*range(175, 188), *range(408, 417), *range(564, 627)):
             changed = data.copy()
-            changed[0x2800 + 564 + i] ^= 1
+            changed[0x2800 + i] ^= 1
             with self.assertRaisesRegex(ValueError, "linked dispatch"):
                 heap_claims(changed, routines, 0)
         with TemporaryDirectory(dir=HERE) as folder:
@@ -270,6 +282,9 @@ class MappingTests(unittest.TestCase):
                     "tls_",
                 ),
                 ("39 - 32, 65", "38 - 32, 65", "heapBytes"),
+                ("cpu_word mmap_forward", "cpu_word 375", "mmapGate"),
+                ("cpu_word mmap_errno", "cpu_word 12", "mmapFailure"),
+                ("cpu_word mmap_to_error", "cpu_word mmap_to_done", "mmapBranches"),
                 ("cpu_word heap_top", "cpu_word heap_base", "heapBytes"),
                 ("word / (256 ^ k)", "word / (256 ^ (7 - k))", "vector"),
             ]:

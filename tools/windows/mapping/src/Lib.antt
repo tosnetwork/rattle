@@ -568,3 +568,64 @@ heap_large n high =
 pub heap_other : (flags n : ℕ) → (flags < 34 ⊎ 34 < flags) → heap_request flags n ≡ 12288
 heap_other flags n (inl lo) = rw ((eqb-eq-false_iff flags 34).1 (λ h. omega)) refl
 heap_other flags n (inr hi) = rw ((eqb-eq-false_iff flags 34).1 (λ h. omega)) refl
+
+-- Dispatch-relative x64 control flow. Offsets are from the start of
+-- system_call. Assume RCX names the runtime cell, EAX carries the syscall
+-- number, and VirtualAlloc returns in RAX to the instruction at 613.
+abbrev pub mmap_forward : ℕ
+mmap_forward = 564 - 188
+
+abbrev pub mmap_to_error : ℕ
+mmap_to_error = 4294967296 + 408 - 622
+
+abbrev pub mmap_to_done : ℕ
+mmap_to_done = 4294967296 + 417 - 627
+
+abbrev pub mmap_errno : ℕ
+mmap_errno = 4294967296 - 12
+
+abbrev pub mmap_entry : ℕ → ℕ
+mmap_entry raw = cond (eqb (normalized raw) 9) (188 + mmap_forward) 188
+
+pub mmap_select : (high : ℕ) → high < 4294967296
+    → mmap_entry (4294967296 * high + 9) ≡ 564
+mmap_select high fits = rw (tls_dword high 9 fits omega) refl
+
+abbrev pub mmap_next : ℕ → ℕ
+mmap_next ptr = cond (eqb ptr 0) (622 + mmap_to_error - 4294967296)
+    (627 + mmap_to_done - 4294967296)
+
+-- mov rax, imm32 sign-extends the negative immediate.
+abbrev pub mmap_extend : ℕ → ℕ
+mmap_extend imm = cond (ltb imm 2147483648) imm (18446744073709551616 - 4294967296 + imm)
+
+abbrev pub mmap_result : ℕ → ℕ
+mmap_result ptr = cond (eqb (mmap_next ptr) 408) (mmap_extend mmap_errno) ptr
+
+pub mmap_null : (mmap_next 0 ≡ 408) × (mmap_result 0 ≡ 18446744073709551616 - 12)
+mmap_null = (refl, refl)
+
+pub mmap_success : (ptr : ℕ) → 0 < ptr → ptr < 18446744073709551616
+    → (mmap_next ptr ≡ 417) × (mmap_result ptr ≡ ptr)
+mmap_success ptr lo hi =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega)) (refl, refl)
+
+abbrev pub mmap_gate :
+    (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+mmap_gate = ((76, 141, 121, 16), (131, 248, 9, 15, 132), cpu_word mmap_forward)
+
+abbrev pub mmap_branches :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × ℕ × (ℕ × ℕ × ℕ × ℕ)
+mmap_branches =
+    ((72, 133, 192, 15, 132), cpu_word mmap_to_error,
+     233, cpu_word mmap_to_done)
+
+abbrev pub mmap_failure : (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ)
+mmap_failure = ((72, 199, 192), cpu_word mmap_errno, (235, 0))
+
+-- Given room for at least one page, no successful base can be mistaken
+-- for a Linux-style error in the final 4095 values of the result word.
+pub mmap_not_error : (ptr : ℕ) → 0 < ptr → ptr + 4096 ≤ 18446744073709551616
+    → mmap_result ptr < 18446744073709551616 - 4095
+mmap_not_error ptr positive fits =
+    rw ((mmap_success ptr positive omega).1) omega

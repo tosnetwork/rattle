@@ -150,19 +150,39 @@ def heap_claims(data, routines, index):
     _, dispatch = check_linked_runtime(data, routines)
     start = dispatch + 564
     offsets = (0, 7, 11, 17, 20, 24, 26, 30, 35, 39, 45, 49)
-    if offsets[-1] + 564 > len(routines[1]):
+    if len(routines[1]) < 627:
         raise ValueError("heap selector outside dispatch")
     parts = tuple(tuple(data[start + a : start + b]) for a, b in pairwise(offsets))
+    gate = tuple(data[dispatch + 175 : dispatch + 188])
+    error = tuple(data[dispatch + 408 : dispatch + 417])
+    branches = tuple(data[dispatch + 613 : dispatch + 627])
     return f"""
+mmapTargets{index} : (b : ℕ) → b + sample{index}.size ≤ 18446744073709551616
+    → let pc = b + {dispatch} in
+       (pc + 627 < 18446744073709551616)
+       × (pc + 188 + mmap_forward ≡ pc + 564)
+       × (pc + 622 + mmap_to_error - 4294967296 ≡ pc + 408)
+       × (pc + 627 + mmap_to_done - 4294967296 ≡ pc + 417)
+mmapTargets{index} b fits = (omega, omega, omega, omega)
+
+mmapGate{index} : mmap_gate ≡ ({gate[:4]}, {gate[4:9]}, {gate[9:]})
+mmapGate{index} = refl
+
+mmapBranches{index} : mmap_branches ≡ ({branches[:5]}, {branches[5:9]}, {branches[9]}, {branches[10:]})
+mmapBranches{index} = refl
+
+mmapFailure{index} : mmap_failure ≡ ({error[:3]}, {error[3:7]}, {error[7:]})
+mmapFailure{index} = refl
+
 heapBytes{index} : heap_encoding ≡ {parts}
 heapBytes{index} = refl
 
 heapText{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
-    → (i : ℕ) → i < 49
-    → resolve sample{index} (load sample{index} file blank) replacement ({start} + i)
-      ≡ file ({start} + i)
+    → (i : ℕ) → i < 627
+    → resolve sample{index} (load sample{index} file blank) replacement ({dispatch} + i)
+      ≡ file ({dispatch} + i)
 heapText{index} file blank replacement i bound =
-    resolved_text sample{index} file blank replacement ({start} + i) omega omega
+    resolved_text sample{index} file blank replacement ({dispatch} + i) omega omega
 """
 
 

@@ -223,13 +223,26 @@ Pass `--heap rattle/compiler/backend/runtime_windows/src/blobs.rt` on the
 exported tree. This includes the CPU profile and its VirtualAlloc slot
 check. The checker locates the unique digest-pinned dispatch routine in
 text. AnTT compares all 49 bytes at dispatch offset 564 with the expected
-selector and proves that loading and replacing imports preserve those bytes.
+selector. It checks the preceding IAT setup and syscall comparison at
+dispatch offset 175, the allocation result test at 613 and the error block
+at 408. Loading and replacing imports preserve the first 627 bytes of
+dispatch, including these blocks. For every base where the image fits,
+the signed relative branches land at the expected addresses without
+wrapping the instruction pointer.
 
 Given entry to sys_mmap with a 64-bit length in RSI and flags in R10,
 the model uses wrapping subtraction and an unsigned comparison. Exactly
 flags 0x22 and lengths from 2,097,136 through 4,194,303 select 0x103000.
-All other inputs select 0x3000. The model assumes the instruction meanings,
-the IAT base in R15 and the import binding. It does not prove reachability,
+All other inputs select 0x3000.
+
+The conditional control-flow model compares the low DWORD of the syscall
+number with 9. At the allocation return it tests the full 64-bit pointer.
+A null result branches to the sign-extended -ENOMEM immediate. A nonzero
+result reaches the common restore block at 417 unchanged. If a page fits
+at that address, it lies below the reserved error range. The proof stops
+at the restore block. It assumes the frame setup, return from VirtualAlloc
+to offset 613, the instruction meanings, the IAT base in R15 and the
+import binding. It does not prove reachability,
 allocation success, placement or WinUser support for MEM_TOP_DOWN.
 
 ## Direct import and stack argument audit
