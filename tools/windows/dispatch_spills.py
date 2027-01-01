@@ -50,6 +50,10 @@ def projection(data, index, dispatch, slot):
 abbrev spillFile{index} : (ℕ → ℕ) → Type 0
 spillFile{index} file = {sep.join(inputs)}
 
+abbrev afterSaves{index} : (ℕ → ℕ) → ℕ → (ℕ → ℕ) → ℕ → ℕ
+afterSaves{index} m0 sp regs =
+{memory}  m19
+
 abbrev spillTrace{index} : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → (ℕ → ℕ) → Type 0
 spillTrace{index} m0 file b sp regs =
 {memory}    ((p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m19 p ≡ m0 p)

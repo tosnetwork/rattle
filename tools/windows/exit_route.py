@@ -4,21 +4,20 @@
 
 from struct import unpack_from
 
+import dispatch_branches
 import dispatch_entry
 import dispatch_spills
 from leaf_fetch import fetch_inputs
 
 
-def comparisons(data, dispatch):
+def check_comparisons(data, dispatch):
     pos = dispatch + 179
     end = dispatch + 320
-    rows = []
+    count = 0
     while pos < end:
         if data[pos : pos + 2] == b"\x83\xf8":
-            number = unpack_from("<b", data, pos + 2)[0] % (1 << 32)
             pos += 3
         elif data[pos] == 0x3D:
-            number = unpack_from("<I", data, pos + 1)[0]
             pos += 5
         else:
             raise ValueError("unexpected dispatch comparison")
@@ -28,16 +27,13 @@ def comparisons(data, dispatch):
         dest = pos + unpack_from("<i", data, pos - 4)[0]
         if not dispatch <= dest < len(data):
             raise ValueError("unexpected dispatch target")
-        rows.append((number, dest))
-    if pos != end or len(rows) != 15:
+        count += 1
+    if pos != end or count != 15:
         raise ValueError("unexpected dispatch extent")
-    return rows
 
 
 def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=None):
-    branch = str(dispatch + 320)
-    for n, target in reversed(comparisons(data, dispatch)):
-        branch = f"cond (eqb eax {n}) {target} ({branch})"
+    check_comparisons(data, dispatch)
     selector = unpack_from("<I", data, call + 9)[0]
     slot = unpack_from("<i", data, dispatch + 1606)[0]
     guard_claim = guard_proof = execution = ""
@@ -176,12 +172,7 @@ exitCall{index} mem b =
     + 256 * (mem (b + {dispatch + 1608}) + 256 * mem (b + {dispatch + 1609}))) in
   (valid, (extend rcx, extend disp))
 
-abbrev exitBranch{index} : ℕ → ℕ
-exitBranch{index} eax = {branch}
-
-exitChoice{index} : exitBranch{index} {selector} ≡ {dispatch + 1594}
-exitChoice{index} = refl
-
+{dispatch_branches.projection(data, index, dispatch)}
 exitWord{index} : (image replacement : ℕ → ℕ)
   → readWord 8 {iat + slot} (resolve sample{index} image replacement) ≡ readWord 8 448 replacement
 unfolding resolve
@@ -196,9 +187,9 @@ exitWord{index} image replacement =
 
 exitRequest{index} : (b : ℕ) {parameters}
 {premise}
-  → spillFile{index} file
+  → spillFile{index} file → branchFile{index} file
   → {guard_claim}(({regs}).0 ≡ true)
-    × (exitBranch{index} ({regs}).1.0 ≡ {dispatch + 1594})
+    × branchTrace{index} {memory} b ({regs}).1.0
     × (({regs}).1.1 ≡ contractExpected)
     × ({setup} ≡ (true, b + sample{index}.imports))
     × ((gs tls top : ℕ) → tls < 64 → gs + 5760 ≤ 18446744073709551616
@@ -209,13 +200,14 @@ exitRequest{index} : (b : ℕ) {parameters}
     × ((gs : ℕ) (regs : ℕ → ℕ) →
        let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
        (b + sample{index}.size ≤ sp) ⊎ (sp + 448 ≤ b)
-       → spillTrace{index} {memory} file b sp regs)
+       → spillTrace{index} {memory} file b sp regs
+         × branchTrace{index} (afterSaves{index} {memory} sp regs) b ({regs}).1.0)
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
     × ({target} ≡ (true, (18446744073709551615, {slot})))
     × (({result}) % 4294967296 ≡ contractExpected){ending}
-exitRequest{index} b {binders} spills =
+exitRequest{index} b {binders} spills branches =
   let code : {result} ≡ 3 = {proof} in
 {execution}  let returned : {rax} ≡ 3 = {ax_proof} in
   let transfer : {regs} ≡ (true, ({selector}, 3)) =
@@ -226,14 +218,17 @@ exitRequest{index} b {binders} spills =
     rw ({startup}) refl in
   let address : b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432} = omega in
   ({guard_proof}ap (λ r. r.0) transfer,
-   ap (λ r. exitBranch{index} r.1.0) transfer ∙ exitChoice{index},
+   exitChoice{index} {memory} file b ({regs}).1.0 readExit branches (ap (λ r. r.1.0) transfer),
    ap (λ r. r.1.1) transfer,
    base,
    (λ gs tls top small fits space slot stack.
      let frame = dispatchStack{index} {memory} gs (b + sample{index}.imports) tls top small fits space slot stack in
      (frame.0, ap (λ p. (dispatchFrame{index} {memory} gs p.1).0 + 448) base ∙ frame.1)),
-   (λ gs regs separate. spillRun{index} {memory} file b
-     (dispatchFrame{index} {memory} gs ({setup}).1).0 regs separate readExit spills),
+   (λ gs regs separate.
+     let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
+     let saved = spillRun{index} {memory} file b sp regs separate readExit spills in
+     (saved, exitChoice{index} (afterSaves{index} {memory} sp regs) file b
+       ({regs}).1.0 saved.1 branches (ap (λ r. r.1.0) transfer))),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
    omega, {word_proof}, decoded, rw code refl{evidence}){where}
