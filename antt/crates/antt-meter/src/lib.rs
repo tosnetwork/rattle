@@ -348,21 +348,57 @@ impl Drop for Wake {
 /// it waits, this thread looks at what the process holds. Once that is more than `limit` bytes it calls `over` with the figure, which
 /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
 ///
-/// Until then this thread allocates nothing and takes no lock, so a host's work may `fork`.
+/// If a sample is unavailable this thread warns once on standard error and keeps trying.
+/// With no limit (`u64::MAX`) it just waits. While watching, it allocates nothing and takes
+/// no lock, so a host's work may `fork`.
 pub fn run<T: Send + 'static>(
     thread: Builder,
     limit: u64,
     over: impl FnOnce(u64),
     work: impl FnOnce(Hold) -> T + Send + 'static,
 ) -> std::io::Result<std::thread::Result<T>> {
+    run_measuring(thread, limit, over, work, resident, || {
+        #[cfg(unix)]
+        antt_process_sys::try_stderr(
+            "warning: cannot read resident memory. The --process-memory limit cannot be enforced until a reading succeeds.\n",
+        );
+    })
+}
+
+fn run_measuring<T: Send + 'static>(
+    thread: Builder,
+    limit: u64,
+    over: impl FnOnce(u64),
+    work: impl FnOnce(Hold) -> T + Send + 'static,
+    mut read: impl FnMut() -> Option<u64>,
+    warn: impl FnOnce(),
+) -> std::io::Result<std::thread::Result<T>> {
+    let mut warning = Some(warn);
+    let mut sample = || {
+        let held = read();
+        if held.is_none()
+            && let Some(warn) = warning.take()
+        {
+            warn();
+        }
+        held
+    };
+    // Even a short command can exit the process from the worker before the first poll.
+    // Check availability first, then judge the running process only by fresh readings.
+    if limit != u64::MAX {
+        let _ = sample();
+    }
     let (ended, hold) = (Arc::new(AtomicBool::new(false)), Hold::default());
     let (wake, held_off) = (Wake(std::thread::current(), ended.clone()), hold.clone());
     let working: JoinHandle<T> = thread.spawn(move || {
         let _wake = wake;
         work(hold)
     })?;
-    while !ended.load(Ordering::Acquire) {
-        let held = resident().unwrap_or(0);
+    while limit != u64::MAX && !ended.load(Ordering::Acquire) {
+        let Some(held) = sample() else {
+            std::thread::park_timeout(LOOK);
+            continue;
+        };
         if held > limit {
             held_off.during(|| over(held));
             break;
@@ -382,6 +418,63 @@ mod tests {
     fn alone_with_what_is_resident() -> std::sync::MutexGuard<'static, ()> {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[test]
+    fn missing_samples_warn_once_and_a_later_excess_still_stops_the_work() {
+        for first in [None, Some(0)] {
+            let mut readings = [first, None, None, Some(1), Some(2)].into_iter();
+            let mut warnings = 0;
+            let (send, receive) = std::sync::mpsc::channel();
+            let done = run_measuring(
+                Builder::new(),
+                1,
+                |held| send.send(held).unwrap(),
+                move |_| receive.recv_timeout(Duration::from_secs(10)).unwrap(),
+                || readings.next().expect("the excess should end the watch"),
+                || warnings += 1,
+            );
+            assert_eq!(done.unwrap().unwrap(), 2);
+            assert_eq!(warnings, 1);
+        }
+    }
+
+    #[test]
+    fn missing_samples_let_the_worker_finish_but_zero_is_a_reading() {
+        for (sample, expected) in [(None, 1), (Some(0), 0)] {
+            let mut warnings = 0;
+            let mut polls = 0;
+            let (send, receive) = std::sync::mpsc::channel();
+            let done = run_measuring(
+                Builder::new(),
+                0,
+                |_| panic!("no excess was measured"),
+                move |_| receive.recv_timeout(Duration::from_secs(10)).unwrap(),
+                || {
+                    polls += 1;
+                    if polls == 3 {
+                        send.send(()).unwrap();
+                    }
+                    sample
+                },
+                || warnings += 1,
+            );
+            done.unwrap().unwrap();
+            assert_eq!(warnings, expected);
+        }
+    }
+
+    #[test]
+    fn no_limit_needs_no_reading() {
+        let done = run_measuring(
+            Builder::new(),
+            u64::MAX,
+            |_| panic!("unlimited"),
+            |_| 42,
+            || panic!("no reading needed"),
+            || panic!("no limit to warn about"),
+        );
+        assert_eq!(done.unwrap().unwrap(), 42);
     }
 
     #[test]
