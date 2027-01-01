@@ -111,7 +111,28 @@ def copy_case(src, dest):
     return path
 
 
-def observe(image, work, windows):
+def network_details(name, run):
+    # Only expose numeric error codes and the fixed-format options transcript.
+    if name not in (
+        "library_net_options",
+        "library_net_sockets",
+        "library_net_threads",
+    ):
+        return {}
+    fields = {}
+    error = re.search(rb"Os \{ code: (-?[0-9]{1,10}),", run.stderr)
+    if error:
+        fields["os_error"] = int(error[1])
+    if (
+        name == "library_net_options"
+        and len(run.stdout) <= 256
+        and re.fullmatch(rb"(?:[0-9 \r\n\[\]]|true|false)+", run.stdout)
+    ):
+        fields["options_output"] = run.stdout.decode("ascii")
+    return fields
+
+
+def observe(image, work, windows, *, name=None):
     cmd = (
         [image.resolve()]
         if windows
@@ -163,6 +184,7 @@ def observe(image, work, windows):
         "exit": run.returncode,
         "stdout": hashlib.sha256(run.stdout).hexdigest(),
         "bytes": len(run.stdout),
+        **network_details(name, run),
     }
 
 
@@ -213,7 +235,7 @@ def evaluate(compiler, libs, target, level, name, path, root):
             "status": "rejected",
             "diagnostic": result.stderr.decode(errors="replace")[:300],
         }
-    return observe(image, root / (level + "-run"), os.name == "nt")
+    return observe(image, root / (level + "-run"), os.name == "nt", name=name)
 
 
 def main():

@@ -1,0 +1,20 @@
+# Copyright 2026 TOS Network
+name: Windows x64 preview installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows/portable-install]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exercise Windows PowerShell installation with inert fixture bytes
+        run: |
+          if (!(Get-Command powershell.exe)) { throw 'Windows PowerShell is required' }
+          python -B tools/windows/test_install.py -v

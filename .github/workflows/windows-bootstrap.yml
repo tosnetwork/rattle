@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ci/windows-bootstrap, windows/corpus, windows/fixtures]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources]
 permissions:
   contents: read
 jobs:
@@ -61,6 +61,23 @@ jobs:
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA
+      - name: Install and run the preview offline in Windows Server Core
+        timeout-minutes: 25
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $image = 'mcr.microsoft.com/windows/servercore@sha256:cc15688f7b59064f06dbeeb79b065a5901bd995842606fd12c9ddf0a029f80ee'
+          $archive = 'D:\rt\rattle\build\windows-native\rattle-x64-windows.zip'
+          $sha = (Get-FileHash -LiteralPath $archive).Hash
+          $stage = "C:\rt-$([guid]::NewGuid().ToString('N'))"
+          New-Item -ItemType Directory $stage | Out-Null
+          try {
+            Copy-Item -LiteralPath $archive, 'tools/windows/install-preview.ps1', 'tools/windows/accept-preview.ps1' -Destination $stage
+            docker pull $image
+            docker run --rm --user ContainerUser --isolation=process --network none --mount "type=bind,source=$stage,target=C:\input,readonly" $image powershell.exe -NoProfile -NonInteractive -File C:\input\accept-preview.ps1 -Sha256 $sha
+          } finally {
+            [IO.Directory]::Delete($stage, $true)
+          }
       - name: Check project dependencies and expected diagnostics on Windows
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         working-directory: D:/rt/rattle

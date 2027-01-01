@@ -40,6 +40,7 @@ def prototype(destination):
             "rattle/reference/src",
             "rattle/third_party/minirust/logic/semantics/language/src/Target.antt",
             "rattle/windows-arm64/examples/stage0.rt",
+            "rattle/windows-arm64/frontend/write.s",
             "rattle/windows-arm64/stage0/Emit.ps1",
             "rattle/windows-arm64/stage0/src",
             "rattle/windows-arm64/stage0/antt-project.json",
