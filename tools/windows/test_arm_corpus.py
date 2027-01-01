@@ -12,9 +12,9 @@ from arm_corpus import cases, check_build, check_image, check_run, target_source
 class ArmCorpusTests(unittest.TestCase):
     def test_inventory_and_lines(self):
         inventory = list(cases(Path(__file__).resolve().parents[2] / "rattle/tests"))
-        self.assertEqual(len(inventory), 66)
-        self.assertEqual(len({name for name, _, _ in inventory}), 66)
-        self.assertEqual(sum(out is None for _, _, out in inventory), 12)
+        self.assertEqual(len(inventory), 73)
+        self.assertEqual(len({name for name, _, _ in inventory}), 73)
+        self.assertEqual(sum(out is None for _, _, out in inventory), 18)
         for name, src, expected in inventory:
             with self.subTest(name=name):
                 data = src.read_bytes().replace(b"\r\n", b"\n")
@@ -23,6 +23,31 @@ class ArmCorpusTests(unittest.TestCase):
                 self.assertEqual(result.count(b'#![targets("aarch64-windows")]'), 1)
                 if expected is not None:
                     self.assertTrue(expected.is_file())
+
+    def test_nested_integer_programs(self):
+        root = Path(__file__).resolve().parents[2] / "rattle/tests"
+        mixed = root / "library/integers/mixed_signs"
+        seen = {
+            src: (name, oracle)
+            for name, src, oracle in cases(root)
+            if src.parent == mixed
+        }
+        self.assertEqual(set(seen), set(mixed.glob("*.rs")))
+        self.assertEqual(len(seen), 7)
+        for src, (name, oracle) in seen.items():
+            if src.stem == "fitting":
+                self.assertEqual(oracle, mixed / "fitting.stdout")
+            else:
+                self.assertIsNone(oracle)
+                check_run(
+                    name,
+                    subprocess.CompletedProcess(
+                        [], 132, b"", b"panicked: a strict operation overflowed\n"
+                    ),
+                    b"",
+                )
+                with self.assertRaises(ValueError):
+                    check_run(name, subprocess.CompletedProcess([], 0, b"", b""), b"")
 
     def test_silent_program_and_strict_overflow(self):
         silent = subprocess.CompletedProcess([], 0, b"", b"")

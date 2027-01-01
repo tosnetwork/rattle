@@ -272,10 +272,10 @@ distribution checks remain open.
 
 ### Program output and compiler diagnostics
 
-The manual command run checks 63 programs and three compiler rejections
-in Dev, Baseline and O3. The 198 checks cover all 26 first programs,
+The manual command run checks 70 programs and three compiler rejections
+in Dev, Baseline and O3. The 219 checks cover all 26 first programs,
 the 16 [ARM64 backend cases](https://github.com/anthropics/rattle/blob/8d3ca7598/rattle/windows-arm64/TestBackend.ps1#L155-L179),
-and all 22 programs under library/integers, library/slots and
+and all 29 programs under library/integers, library/slots and
 library/sorting. The two groups share slots/large_elements. The three
 rejections are empty_match, main and syntax. To repeat it from the checkout on Windows
 ARM64, use the command and its adjacent library from the same build.
@@ -288,8 +288,10 @@ Each case gets a separate directory. The target annotation replaces a
 blank line to preserve locations. The runner normalizes checkout line
 endings to LF and compares process output as bytes. Six first programs must
 panic with exit 132, the Linux message and the line and column in
-main.rt. The strict addition in integers/methods must also exit 132
-and report overflow without a source location. All other programs must
+main.rt. The strict addition in integers/methods and the six out-of-range
+integers/mixed_signs programs must also exit 132 and report overflow
+without a source location. The mixed_signs fitting case must match
+fitting.stdout. All other programs must
 exit zero with empty stderr. Twelve backend cases require empty stdout.
 Missing output fixtures for other cases fail the check.
 Compiler rejections require exit 1, exact stderr, empty stdout and no

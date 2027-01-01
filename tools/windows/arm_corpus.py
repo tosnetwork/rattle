@@ -55,6 +55,16 @@ BACKEND = {
 }
 
 
+MIXED_OVERFLOWS = {
+    "library/integers/mixed_signs/add_signed_above",
+    "library/integers/mixed_signs/add_signed_below",
+    "library/integers/mixed_signs/add_unsigned_above",
+    "library/integers/mixed_signs/sub_signed_above",
+    "library/integers/mixed_signs/sub_signed_below",
+    "library/integers/mixed_signs/sub_unsigned_below",
+}
+
+
 def backend_cases(tests):
     for source, output in BACKEND.items():
         yield (
@@ -62,13 +72,22 @@ def backend_cases(tests):
             tests / source,
             tests / output if output else None,
         )
-    for group, count in (("integers", 16), ("slots", 3), ("sorting", 3)):
+    for group, count in (("integers", 23), ("slots", 3), ("sorting", 3)):
         folder = tests / "library" / group
-        sources = sorted(p for p in folder.iterdir() if p.suffix in {".rt", ".rs"})
+        sources = sorted(
+            p
+            for p in folder.rglob("*")
+            if p.suffix in {".rt", ".rs"} and p.name != "lib.rt"
+        )
         if len(sources) != count:
             raise ValueError(f"review the {group} inventory")
         for src in sources:
-            yield f"library/{group}/{src.stem}", src, src.with_suffix(".stdout")
+            name = src.relative_to(tests).with_suffix("").as_posix()
+            yield (
+                name,
+                src,
+                None if name in MIXED_OVERFLOWS else src.with_suffix(".stdout"),
+            )
 
 
 def cases(tests):
@@ -131,7 +150,7 @@ def check_build(result, image, diagnostic):
 
 def check_run(name, result, expected):
     status, diagnostic = 0, b""
-    if name == "library/integers/methods":
+    if name == "library/integers/methods" or name in MIXED_OVERFLOWS:
         status = 132
         diagnostic = b"panicked: a strict operation overflowed\n"
     elif name in PANICS:
