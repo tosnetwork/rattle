@@ -43,24 +43,32 @@ try {
     Push-Location -LiteralPath $client
     try {
         $PSNativeCommandUseErrorActionPreference = $false
-        foreach ($name in 'original','relocated') {
-            if ($name -eq 'relocated') {
+        $modes = [ordered]@{ dev = @(); baseline = @('--baseline'); O3 = @('-O3') }
+        foreach ($location in 'original','relocated') {
+            if ($location -eq 'relocated') {
                 $moved = "$folder/移动 Rattle ARM64"
                 [IO.Directory]::Move($kit, $moved)
                 $kit = $moved
             }
-            & "$kit/rattle.exe" build --unproved --threads 4 --crate-name probe --output "$name.exe" probe=main.rt,core,std
-            if ($LASTEXITCODE) { throw "Build failed in $kit" }
-            $image = [IO.File]::ReadAllBytes("$client/$name.exe")
-            $offset = [BitConverter]::ToInt32($image, 60)
-            if ([BitConverter]::ToUInt16($image, $offset + 4) -ne 0xaa64) { throw 'Unexpected machine' }
-            & "$client/$name.exe"
-            if ($LASTEXITCODE -ne 42) { throw "Unexpected Vec result $LASTEXITCODE" }
+            foreach ($mode in $modes.Keys) {
+                $name = "$location-$mode"
+                $flags = $modes[$mode]
+                & "$kit/rattle.exe" build @flags --unproved --threads 4 --crate-name probe --output "$name.exe" probe=main.rt,core,std
+                if ($LASTEXITCODE) { throw "Build failed in $kit" }
+                $image = [IO.File]::ReadAllBytes("$client/$name.exe")
+                $offset = [BitConverter]::ToInt32($image, 60)
+                if ([BitConverter]::ToUInt16($image, $offset + 4) -ne 0xaa64) { throw 'Unexpected machine' }
+                & "$client/$name.exe"
+                if ($LASTEXITCODE -ne 42) { throw "Unexpected Vec result $LASTEXITCODE" }
+                if ($location -eq 'relocated') {
+                    $original = [IO.File]::ReadAllBytes("$client/original-$mode.exe")
+                    if (![Linq.Enumerable]::SequenceEqual[byte]($original, $image)) {
+                        throw "Relocation changed the $mode sample executable"
+                    }
+                    Write-Host "$mode relocation matched. Both programs returned 42."
+                }
+            }
         }
-        if ((Get-FileHash original.exe).Hash -cne (Get-FileHash relocated.exe).Hash) {
-            throw 'Relocation changed the sample executable'
-        }
-        Write-Host 'Native ARM64 preview built identical Vec programs. Both returned 42.'
     } finally { Pop-Location }
 } finally {
     $env:PATH = $oldPath

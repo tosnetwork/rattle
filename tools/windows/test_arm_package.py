@@ -111,7 +111,7 @@ class ArmPackageTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_consumer_status(self):
-        # Stand in for the ARM host and two native calls only. A child pwsh
+        # Stand in for the ARM host and native calls only. A child pwsh
         # returns the Vec status so the Actions wrapper sees the real exit code.
         kit = self.root / "preview.zip"
         archive(kit, contents(self.root, "a" * 40), root=NAME)
@@ -121,7 +121,12 @@ class ArmPackageTests(unittest.TestCase):
             if line.startswith("if (!$VerifyOnly -and"):
                 line = line.replace("!$VerifyOnly", "$false")
             if line.strip().startswith('& "$kit/rattle.exe" build'):
-                line = 'Copy-Item -LiteralPath "$kit/rattle.exe" -Destination "$name.exe"; $global:LASTEXITCODE = 0'
+                self.assertIn("build @flags --unproved", line)
+                line = """
+                Write-Host "probe $name flags=[$flags]"
+                Copy-Item -LiteralPath "$kit/rattle.exe" -Destination "$name.exe"
+                $global:LASTEXITCODE = 0
+                """
             if line.strip() == '& "$client/$name.exe"':
                 line = "& (Get-Process -Id $PID).Path -NoProfile -Command 'exit 42'"
             lines.append(line)
@@ -144,5 +149,36 @@ class ArmPackageTests(unittest.TestCase):
             check=False,
             timeout=45,
         )
-        self.assertIn(b"Both returned 42", result.stdout, result.stderr)
+        for mode, flag in (("dev", ""), ("baseline", "--baseline"), ("O3", "-O3")):
+            for location in ("original", "relocated"):
+                self.assertIn(
+                    f"probe {location}-{mode} flags=[{flag}]".encode(),
+                    result.stdout,
+                    result.stderr,
+                )
+            self.assertIn(
+                f"{mode} relocation matched".encode(), result.stdout, result.stderr
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
+        # Change just one byte past the inert header in the last image.
+        script.write_text(
+            script.read_text().replace(
+                "$global:LASTEXITCODE = 0",
+                """if ($name -eq 'relocated-O3') {
+                    $bytes = [IO.File]::ReadAllBytes("$client/$name.exe")
+                    $bytes[-1] = $bytes[-1] -bxor 1
+                    [IO.File]::WriteAllBytes("$client/$name.exe", $bytes)
+                }
+                $global:LASTEXITCODE = 0""",
+            ),
+            encoding="utf-8",
+        )
+        changed = subprocess.run(
+            ["pwsh", "-NoProfile", "-File", wrapper],
+            cwd=self.root,
+            capture_output=True,
+            check=False,
+            timeout=45,
+        )
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn(b"Relocation changed the O3 sample executable", changed.stderr)
