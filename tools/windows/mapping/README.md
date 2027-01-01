@@ -250,7 +250,7 @@ $out = 'D:\rt\rattle\build\windows-native'
 $env:WINUSER_ANTT = 'D:/rt/antt/target/debug/antt.exe'
 $env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
 python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
-python -B D:/rt/tools/windows/winuser.py --native-stack --antt $env:WINUSER_ANTT "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+python -B D:/rt/tools/windows/winuser.py --native-stack --native-heap --antt $env:WINUSER_ANTT "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
 ```
 
 Python checks each image against the pinned runtime import order, the
@@ -271,6 +271,23 @@ synthetic traces check misalignment, overlapping allocations, a successful
 interior release and a second release. Only the original pair of calls
 runs on Windows. The address comes from the Python process. This probe
 does not observe the stack of a running Rattle program.
+
+With `--native-heap`, the original model must pass first, including both
+flag refusals. The checker then uses a second temporary copy with one
+TOS change to the VirtualAlloc row. It permits 0x103000 for a null
+address and read/write protection with the same allocation effects as
+0x3000. Commit-only requests remain excluded. This AnTT extension assumes
+the same lifetime rules for top-down allocations. It does not model the
+address search order or change the Foundation Lean model.
+
+The workflow runs `check_mapping.py --heap` first. AnTT checks the five
+requests in `heap_cases.py` against the linked selector model, covering
+both boundaries, their neighbors and a stack flag. The Python process
+allocates and frees each request independently. For each observed pair,
+the extended checker also rejects synthetic misalignment, overlap at a
+distinct aligned address, interior release and double release. These
+probes do not trace the Rattle process or establish allocation success
+for other inputs.
 
 A successful audit still lists 21 gaps, including TlsAlloc. DLL identity
 alone says nothing about the arguments of the other functions. Dynamic
