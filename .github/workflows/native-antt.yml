@@ -75,7 +75,11 @@ jobs:
 
   macos:
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [host, cache]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -92,11 +96,11 @@ jobs:
       - name: Test cache identity, process limits and host facilities
         run: |
           mkdir reports
-          RATTLE="$PWD/source" TMPDIR="$PWD/reports" bash .github/native/darwin.sh
+          RATTLE="$PWD/source" TMPDIR="$PWD/reports" bash .github/native/darwin.sh "${{ matrix.suite }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: macos-reports
+          name: macos-${{ matrix.suite }}
           path: |
             reports/*/*.log
             reports/*/*.json*

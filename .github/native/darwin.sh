@@ -14,8 +14,9 @@ repo=$PWD
 out=$(mktemp -d "${TMPDIR:-/tmp}/antt-native.XXXXXXXX")
 echo "$out"
 export CARGO_TARGET_DIR="$out/target" ANTT_CACHE_DIR="$out/cache"
-mkdir "$out/tmp"
-export TMPDIR="$out/tmp"
+# Keep the export test's Unix socket below the Darwin sun_path limit.
+TMPDIR=$(mktemp -d /tmp/antt.XXXXXXXX)
+export TMPDIR
 cd antt
 {
   uname -a
@@ -36,22 +37,29 @@ run_tests() {
   cargo test --locked -j4 "$@" --test-threads=1 --show-output 2>&1 | tee "$out/$group.log"
   grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$out/$group.log"
 }
-run_tests modules -p antt-elab --lib -- a_child_spelled_like_the_library_covers_it a_name_that_cannot_be_read_by_eye a_path_goes_down_behind_each_of_several_rows
-run_tests core -p antt-core --test antt_core_alone -- a_print_that_cannot_be_written_is_no_yes
-run_tests export -p antt-export --test antt_export_command --
-run_tests streams -p antt --test cli_streams_that_cannot_be_written --
-run_tests trust -p antt --test cli_cache_on_trust --
-run_tests identity -p antt --test antt_report -- a_report_names_its_build_and_the_cache_files_carry_that_stamp
-cargo build --locked --release -j4 -p antt-meter --message-format=json >"$out/meter-build.jsonl"
-python3.13 "$checks/meter_build.py" "$out/meter-build.jsonl" "$out/meter-probe"
-"$out/meter-probe" 2>"$out/meter-probe.err" | tee "$out/meter-probe.json"
-python3.13 "$checks/meter_build.py" "$out/meter-build.jsonl" "$out/meter-recovery" --missing
-"$out/meter-recovery" 2>"$out/meter-recovery.err" | tee "$out/meter-recovery.json"
-cat "$out/meter-recovery.err" >&2
-run_tests meter --release -p antt-meter --lib --
-run_tests memory --release -p antt --test cli_process_memory --
-python3.13 tools/nesting-floor/floor.py --cases 2>&1 | tee "$out/floor.log"
-python3.13 "$checks/darwin_results.py" "$out" | tee "$out/test-coverage.json"
+case "${1:-all}" in
+  host|cache|all) ;;
+  *) exit 2 ;;
+esac
+if [[ ${1:-all} != cache ]]; then
+  run_tests modules -p antt-elab --lib -- a_child_spelled_like_the_library_covers_it a_name_that_cannot_be_read_by_eye a_path_goes_down_behind_each_of_several_rows
+  run_tests core -p antt-core --test antt_core_alone -- a_print_that_cannot_be_written_is_no_yes
+  run_tests export -p antt-export --test antt_export_command --
+  run_tests streams -p antt --test cli_streams_that_cannot_be_written --
+  run_tests trust -p antt --test cli_cache_on_trust --
+  run_tests identity -p antt --test antt_report -- a_report_names_its_build_and_the_cache_files_carry_that_stamp
+  cargo build --locked --release -j4 -p antt-meter --message-format=json >"$out/meter-build.jsonl"
+  python3.13 "$checks/meter_build.py" "$out/meter-build.jsonl" "$out/meter-probe"
+  "$out/meter-probe" 2>"$out/meter-probe.err" | tee "$out/meter-probe.json"
+  python3.13 "$checks/meter_build.py" "$out/meter-build.jsonl" "$out/meter-recovery" --missing
+  "$out/meter-recovery" 2>"$out/meter-recovery.err" | tee "$out/meter-recovery.json"
+  cat "$out/meter-recovery.err" >&2
+  run_tests meter --release -p antt-meter --lib --
+  run_tests memory --release -p antt --test cli_process_memory --
+  python3.13 tools/nesting-floor/floor.py --cases 2>&1 | tee "$out/floor.log"
+  python3.13 "$checks/darwin_results.py" "$out" | tee "$out/test-coverage.json"
+fi
+if [[ ${1:-all} == host ]]; then exit 0; fi
 python3.13 "$checks/search.py" "$repo" "$out/search" --macos
 
 for mode in regular noid updated; do
