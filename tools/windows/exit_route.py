@@ -39,20 +39,35 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     selector = unpack_from("<I", data, call + 9)[0]
     handle = unpack_from("<i", data, dispatch + 1599)[0] % (1 << 64)
     slot = unpack_from("<i", data, dispatch + 1606)[0]
+    guard_claim = guard_proof = ""
     if baseline:
+        guard_claim = (
+            f"frameFetched{index} m b s bp limit × guardsPassed{index} b s limit × "
+        )
+        guard_proof = f"frameFetch{index} m file replacement b s bp limit omega low room separate mapped (baselineMemory{index} m b s bp limit omega low room word) bytes, bothPass{index} b s limit low room, "
+        second = unpack_from("<I", data, main + 27)[0]
+        run = f"m s bp ax (b + {call + 5}) (b + {main + 31}) {back} {second} baselineImmediate{index}"
+        guard_claim += f"frameCalls{index} b s × FrameRun {run} × "
+        guard_proof += (
+            f"frameControl{index} b s omega fits, "
+            f"frame_run {run} omega low (baselineMemory{index} m b s bp limit omega low room word), "
+        )
         args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
-        parameters = "(m : ℕ → ℕ) (s bp limit : ℕ) (file replacement : ℕ → ℕ)"
-        binders = "m s bp limit file replacement fits low room word separate bound"
+        parameters = "(m : ℕ → ℕ) (s bp ax limit : ℕ) (file replacement : ℕ → ℕ)"
+        binders = "m s bp ax limit file replacement fits low room word separate bound mapped bytes"
         image = f"(load sample{index} file 0)"
         resolved = f"(resolve sample{index} {image} replacement)"
         word_address = f"(b + {iat + slot})"
         memory = f"(stack_final {args})"
-        premise = f"""  → b + sample{index}.size ≤ 18446744073709551616
+        premise = f"""  → b + sample{index}.size ≤ 2 ^ 47
   → s + 8 ≤ 9223372036854775808 → limit + 184 ≤ s → bp < 18446744073709551616
   → (b + sample{index}.size ≤ s - 184) ⊎ (s + 8 ≤ b)
-  → ((i : ℕ) → i < 8 → m (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))"""
+  → ((i : ℕ) → i < 8 → m (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))
+  → ((i : ℕ) → sample{index}.text ≤ i → i < sample{index}.writable
+     → m (b + i) ≡ {resolved} i)
+  → frameFile{index} file"""
         result = f"stack_output {args}"
-        proof = f"stack_read_result {args} (baselineMemory{index} m b s bp limit fits low room word) ∙ baselineValue{index}"
+        proof = f"stack_read_result {args} (baselineMemory{index} m b s bp limit omega low room word) ∙ baselineValue{index}"
         word_proof = f"""stack_keeps {args} {word_address} omega omega
     ∙ load_cong 8 {iat + slot} {word_address} {resolved} m same
     ∙ exitWord{index} {image} replacement"""
@@ -111,7 +126,7 @@ exitWord{index} image replacement =
 
 exitRequest{index} : (b : ℕ) {parameters}
 {premise}
-  → (exitBranch{index} {selector} ≡ {dispatch + 1594})
+  → {guard_claim}(exitBranch{index} {selector} ≡ {dispatch + 1594})
     × (b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
@@ -119,5 +134,5 @@ exitRequest{index} : (b : ℕ) {parameters}
     × (({result}) % 4294967296 ≡ contractExpected){ending}
 exitRequest{index} b {binders} =
   let code : {result} ≡ 3 = {proof} in
-  (exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
+  ({guard_proof}exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
 """

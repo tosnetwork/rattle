@@ -1,0 +1,57 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Closed subset used by the normal Baseline return fixture. The two
+-- control tags refer to the separately checked signed limit comparison.
+pub data Decoded : Type 0 where
+  operation : Instruction → Decoded
+  compareLimit : Decoded
+  jumpLess : ℕ → Decoded
+  unsupported : Decoded
+
+abbrev little : ℕ → ℕ → ℕ → ℕ → ℕ
+little a b c d = a + 256 * (b + 256 * (c + 256 * d))
+
+abbrev rejected : ℕ × Decoded
+rejected = (0, unsupported)
+
+-- The length is an output. Later bytes are unconstrained and ignored.
+unfoldable pub decodeFrame : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × Decoded
+decodeFrame a b c d e f =
+    if eqb a 0xE8 then (5, operation (Relative Call (little b c d e))) else
+    if eqb a 0xB8 then (5, operation (MovAbs Rax (little b c d e))) else
+    if eqb a 0xC3 then (1, operation Ret) else
+    if eqb a 0x0F then
+      (if eqb b 0x8C then (6, jumpLess (little c d e f)) else
+       if eqb (little b c 0 0) 0xC0B6 then (3, operation (ZeroExtend Rax Bits8)) else rejected)
+    else if eqb a 0x49 then
+      (if eqb (little b c 0 0) 0xC73B then (3, compareLimit) else rejected)
+    else if eqb a 0x48 then
+      (if eqb (little b c 0 0) 0xE08B then
+          (3, operation (Mov Rsp (Reg Rax))) else
+       if eqb (little b c d 0) 0x246C89 then
+          (if eqb e 0xF8 then (5, operation (Store Bits64 (addr Rsp (negsuc 7)) Rbp)) else rejected) else
+       if eqb (little b c d 0) 0x246C8D then
+          (if eqb e 0xF8 then (5, operation (Lea Rbp (addr Rsp (negsuc 7)))) else rejected) else
+       if eqb (little b c d 0) 0xB0458D then
+          (4, operation (Lea Rax (addr Rbp (negsuc 79)))) else
+       if eqb (little b c d 0) 0xE84589 then
+          (4, operation (Store Bits64 (addr Rbp (negsuc 23)) Rax)) else
+       if eqb (little b c d 0) 0xE8458B then
+          (4, operation (Mov Rax (Mem (addr Rbp (negsuc 23))))) else
+       if eqb (little b c d 0) 0x08658D then
+          (4, operation (Lea Rsp (addr Rbp (pos 8)))) else
+       if eqb (little b c d 0) 0x006D8B then
+          (4, operation (Mov Rbp (Mem (addr Rbp (pos 0))))) else rejected)
+    else rejected
+
+-- Only RET observes the supplied stack pointer and memory. JL consumes
+-- the signed comparison result from the corresponding frame guard.
+abbrev nextDecoded : ℕ → ℕ → (ℕ → ℕ) → Bool → Decoded → ℕ
+nextDecoded next sp m taken (operation i) = destination i next (core (state sp 0 0 m))
+nextDecoded next _ _ taken (jumpLess off) = cond taken (displace next off) next
+nextDecoded next _ _ _ compareLimit = next
+nextDecoded _ _ _ _ unsupported = 0
+
+abbrev pub frameNext : ℕ → ℕ → (ℕ → ℕ) → Bool → ℕ × Decoded → ℕ
+frameNext pc sp m taken decoded = nextDecoded (pc + decoded.0) sp m taken decoded.1

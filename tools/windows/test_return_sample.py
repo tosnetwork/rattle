@@ -168,6 +168,106 @@ class TestReturn(unittest.TestCase):
                     self.assertIn(b"in `exitRequest0`", log)
                 self.assertIn(b"2 rejected, 0 with holes", log)
 
+    def test_wrong_frame_restore(self):
+        # Change the execution rule only, leaving the decoder intact.
+        self.reject_frame_change(
+            "restoreSp = Lea Rsp (addr Rbp (pos 8))",
+            "restoreSp = Lea Rsp (addr Rbp (pos 0))",
+            b"finish_ok",
+            b"frame_run",
+        )
+
+    def test_wrong_guard_register(self):
+        # The saved frame base is higher than the candidate stack pointer.
+        # Both would pass on this path, but only RAX is the CMP operand.
+        self.reject_frame_change(
+            "flip_sign (candidate.register Rax)",
+            "flip_sign (candidate.register Rbp)",
+            b"candidateBelow_ok",
+            b"frameFetch0, exitRequest0 (via frameFetch0)",
+        )
+
+    def test_wrong_frame_pc(self):
+        # Keep the bytes, decoder and stack model intact. Shift only the
+        # instruction pointer used by the projected destination rule.
+        self.reject_frame_change(
+            "destination i next (core (state sp 0 0 m))",
+            "destination i (next + 1) (core (state sp 0 0 m))",
+            b"frameFetch0",
+            b"exitRequest0",
+        )
+
+    def test_wrong_frame_decoder(self):
+        # Keep both the PE and the execution rule intact. Decode the
+        # restore as a different instruction of the same length.
+        self.reject_frame_change(
+            "(4, operation (Lea Rsp (addr Rbp (pos 8))))",
+            "(4, operation (Lea Rsp (addr Rbp (pos 0))))",
+            b"frameFetch0",
+            b"exitRequest0",
+        )
+
+    def reject_frame_change(self, old, new, failure, dependent):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from leaf_step import leaf_source
+
+        source = leaf_source(frames=True)
+        self.assertEqual(source.count(old), 1)
+        wrong = source.replace(old, new)
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("leaf_step.leaf_source", return_value=wrong),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                baseline_return=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"in `" + failure + b"`", log)
+        self.assertIn(b"not checked: " + dependent, log)
+
+    def test_baseline_file_operand(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+
+        image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
+        data = image.read_bytes()
+        opt = unpack_from("<I", data, 60)[0] + 24
+        pc = unpack_from("<I", data, opt + 292)[0] + 96 + 27
+
+        def changed(raw, address):
+            # Only the first file byte of the inner call displacement changes.
+            # The PE, decoded operand and projected target remain unchanged.
+            return raw[address] ^ int(address == pc)
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("frame_fetch.file_byte", changed),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [image],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                baseline_return=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"TypeMismatch: in `frameFetch0`", log)
+        self.assertIn(b"was not checked: exitRequest0", log)
+        self.assertIn(b"2 rejected, 0 with holes", log)
+
     def test_baseline_result(self):
         image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
         data = image.read_bytes()
@@ -233,6 +333,17 @@ class TestReturn(unittest.TestCase):
                         self.assertIn(b"(in `leafFetch0`)", log)
                         self.assertIn(b"was not checked: exitRequest0", log)
                         self.assertIn(b"3 rejected, 0 with holes", log)
+                    elif name == "get target":
+                        self.assertIn(b"in `frameControl0`", log)
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"in `frameFetch0`", log)
+                        self.assertIn(b"4 rejected, 0 with holes", log)
+                    elif name in ("outer guard", "inner guard"):
+                        lemma = (
+                            "outerTaken0" if name == "outer guard" else "innerTaken0"
+                        )
+                        self.assertIn(f"in `{lemma}`".encode(), log)
+                        self.assertIn(b"2 rejected, 0 with holes", log)
                     elif name == "immediate":
                         self.assertIn(b"was not checked: exitRequest0", log)
                         self.assertIn(b"2 rejected, 0 with holes", log)
@@ -288,6 +399,16 @@ class StackModel(unittest.TestCase):
     def test_import_overlaps_caller(self):
         # Permit a one-byte overlap with the outer return address.
         self.reject_stack_change("(s + 8 ≤ p)", "(s + 7 ≤ p)", 1, b"stack_keeps")
+
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_unsigned_stack_guard(self):
+        # A wrapped negative candidate compares above the limit as unsigned.
+        self.reject_stack_change(
+            "ltb (flip_sign (wrap (s + (2 ^ 64 - depth)))) (flip_sign limit)",
+            "ltb (wrap (s + (2 ^ 64 - depth))) limit",
+            1,
+            b"guard_trap",
+        )
 
     def reject_stack_change(self, old, new, count, lemma):
         from check_mapping import HERE, PROJECT

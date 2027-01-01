@@ -31,6 +31,7 @@ def frames(data, text, entry, call, dispatch, index):
     ):
         raise ValueError("unexpected Baseline call or conversion")
     value = unpack_from("<I", data, get + 27)[0]
+    first = unpack_from("<I", data, call + 1)[0]
     back = unpack_from("<I", data, main + 27)[0]
     outer = unpack_from("<I", data, main + 19)[0]
     inner = unpack_from("<I", data, get + 19)[0]
@@ -60,6 +61,51 @@ baselineTargets{index} : (b : ℕ) → b + sample{index}.size ≤ 18446744073709
     × (b + {get} + 23 + {inner} ≡ b + {trap})
     × (b + {trap} + 3 ≤ 18446744073709551616)
 baselineTargets{index} b fits = (omega, omega, omega, omega, omega, omega, omega)
+
+abbrev frameCalls{index} : ℕ → ℕ → Type 0
+frameCalls{index} b s =
+  CallEdge (s + 8) (b + {call + 5}) {first} (b + {main})
+    × CallEdge (s - 88) (b + {main + 31}) {back} (b + {get})
+
+frameControl{index} : (b s : ℕ) → 184 ≤ s → b + sample{index}.size ≤ 2 ^ 47
+  → frameCalls{index} b s
+unfolding WindowsMapping.Frame.sign_extend
+frameControl{index} b s room fits =
+  (call_edge (s + 8) (b + {call + 5}) {first} (b + {main}) omega omega omega omega,
+   call_edge (s - 88) (b + {main + 31}) {back} (b + {get}) omega omega omega omega)
+
+abbrev outerNext{index} : ℕ → ℕ → ℕ → ℕ
+outerNext{index} b s limit =
+  cond (below_limit s 88 limit) (b + {main + 23} + {outer}) (b + {main + 23})
+
+abbrev innerNext{index} : ℕ → ℕ → ℕ → ℕ
+innerNext{index} b s limit =
+  cond (below_limit s 184 limit) (b + {get + 23} + {inner}) (b + {get + 23})
+
+outerTaken{index} : (b s limit : ℕ) → s + 8 ≤ 9223372036854775808
+  → limit < 9223372036854775808 → s < limit + 88
+  → outerNext{index} b s limit ≡ b + {trap}
+outerTaken{index} b s limit low valid short =
+  rw (guard_trap s 88 limit omega valid omega short) omega
+
+innerTaken{index} : (b s limit : ℕ) → s + 8 ≤ 9223372036854775808
+  → limit + 88 ≤ s → s < limit + 184
+  → (outerNext{index} b s limit ≡ b + {main + 23})
+    × (innerNext{index} b s limit ≡ b + {trap})
+innerTaken{index} b s limit low enough short =
+  (rw (guard_pass s 88 limit omega enough) refl,
+   rw (guard_trap s 184 limit omega omega omega short) omega)
+
+abbrev guardsPassed{index} : ℕ → ℕ → ℕ → Type 0
+guardsPassed{index} b s limit =
+  (outerNext{index} b s limit ≡ b + {main + 23})
+    × (innerNext{index} b s limit ≡ b + {get + 23})
+
+bothPass{index} : (b s limit : ℕ) → s + 8 ≤ 9223372036854775808
+  → limit + 184 ≤ s → guardsPassed{index} b s limit
+bothPass{index} b s limit low room =
+  (rw (guard_pass s 88 limit omega omega) refl,
+   rw (guard_pass s 184 limit omega room) refl)
 
 baselineInnerTrap{index} : (s limit : ℕ) → s + 8 ≤ 9223372036854775808
   → 184 ≤ s → limit + 88 ≤ s → s < limit + 184

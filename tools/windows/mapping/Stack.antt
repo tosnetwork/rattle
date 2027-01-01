@@ -83,3 +83,16 @@ stack_keeps m s bp caller nested value p room apart =
 pub stack_read_result : (m : ℕ → ℕ) (s bp caller nested value : ℕ)
   → StackResult m s bp caller nested value → stack_output m s bp caller nested value ≡ value
 stack_read_result m s bp caller nested value (_, _, _, _, _, result) = result
+
+-- CMP candidate,R15 and JL compare the wrapped candidate as a signed word.
+abbrev pub below_limit : ℕ → ℕ → ℕ → Bool
+below_limit s depth limit =
+    ltb (flip_sign (wrap (s + (2 ^ 64 - depth)))) (flip_sign limit)
+
+pub guard_pass : (s depth limit : ℕ) → s < 2 ^ 63 → limit + depth ≤ s
+  → below_limit s depth limit ≡ false
+guard_pass s depth limit low enough = (ltb-eq-false_iff _ _).1 omega
+
+pub guard_trap : (s depth limit : ℕ) → s < 2 ^ 63 → limit < 2 ^ 63
+  → depth ≤ 184 → s < limit + depth → below_limit s depth limit ≡ true
+guard_trap s depth limit low valid small short = (ltb-eq-true_iff _ _).1 omega

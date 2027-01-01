@@ -21,7 +21,7 @@ def selected(file, rows, digest):
     return text
 
 
-def leaf_source():
+def leaf_source(*, frames=False):
     loaded = selected(
         "Loaded.antt",
         [26, 27, *range(93, 100)],
@@ -30,6 +30,8 @@ def leaf_source():
     machine = selected(
         "Machine.antt",
         [
+            *range(72, 75),
+            *range(88, 96),
             107,
             108,
             *range(112, 119),
@@ -37,8 +39,10 @@ def leaf_source():
             135,
             141,
             142,
-            313,
-            315,
+            *range(144, 150),
+            *range(313, 317),
+            319,
+            320,
             368,
             371,
             393,
@@ -51,19 +55,26 @@ def leaf_source():
             439,
             442,
         ],
-        "7ca0d6ce81216f5c3f844c34d1d749eb7caaa7ef9e80c9d212eac36e6c3a3f0d",
+        "d34707af8a1b5d5ec84b6f436d0c5e8f9bc3f50c50beee62650c89be9ef16a8b",
+    )
+    imports = (
+        "from std.Path use ◌∙◌, ap\nfrom WindowsMapping.Stack use StackResult, stack_final, below_limit, flip_sign"
+        if frames
+        else "from Prim.Native.Nat use ◌/◌\nfrom std.Logic use ◌⊎◌\nfrom WindowsMapping.Stack use Writes, stored_writes, read_back"
     )
     return (
         """-- Copyright 2026 Anthropic PBC
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond
-from std.Logic use ◌⊎◌
 from std.Path use refl, ◌≡◌
-from WindowsMapping.Stack use Writes, load, stored, stored_writes, read_back
+from WindowsMapping.Stack use load, stored, wrap
+"""
+        + imports
+        + """
 
 infix 5 if◌then◌else◌
 abbrev pub if◌then◌else◌ {ℓ} : {A : Type ℓ} → Bool → A → A → A
@@ -72,15 +83,39 @@ if test then a else b = cond test a b
 pub data Register : Type 0 where
   Rax : Register
   Rsp : Register
+  Rbp : Register
 
 abbrev register_number : Register → ℕ
 register_number Rax = 0
 register_number Rsp = 4
+register_number Rbp = 5
+
+pub data ℤ : Type 0 where
+  pos : ℕ → ℤ
+  negsuc : ℕ → ℤ
+
+pub data Width : Type 0 where
+  Bits8 : Width
+  Bits16 : Width
+  Bits32 : Width
+  Bits64 : Width
+
+pub record Address : Type 0 where
+  pub base : Register
+  pub offset : ℤ
+
+pub data Source : Type 0 where
+  Reg : Register → Source
+  Mem : Address → Source
 
 pub data Branch : Type 0 where
   Call : Branch
 
 pub data Instruction : Type 0 where
+  Lea : Register → Address → Instruction
+  Mov : Register → Source → Instruction
+  Store : Width → Address → Register → Instruction
+  ZeroExtend : Register → Width → Instruction
   MovAbs : Register → ℕ → Instruction
   Relative : Branch → ℕ → Instruction
   Ret : Instruction
@@ -90,5 +125,8 @@ pub data Instruction : Type 0 where
         + "\n"
         + machine
         + "\n"
-        + (HERE / "mapping/Leaf.antt").read_text(encoding="utf-8")
+        + (HERE / ("mapping/Frame.antt" if frames else "mapping/Leaf.antt")).read_text(
+            encoding="utf-8"
+        )
+        + ((HERE / "mapping/Decode.antt").read_text(encoding="utf-8") if frames else "")
     )

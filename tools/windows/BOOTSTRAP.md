@@ -233,10 +233,21 @@ targets, the nested call, the immediate 3, spill bounds and frame restoration
 arithmetic. With addresses in the nonnegative signed range and 184 bytes
 available both comparisons pass. With 88 through 183 bytes the inner guard
 branches to the trap. With less than 88 bytes the outer guard branches
-to the trap. These cases assume subtraction does not wrap. Python pins the
-instruction patterns including the zero extension and trap. This assumes
-accessible stack memory and the stated instruction effects. The guard checks do
-not model faults or trap handling.
+to the trap. The natural-number frame bounds assume subtraction does
+not wrap. The separate branch calculation uses the assembler's 64-bit
+`wrap` and `flip_sign` from Machine.antt and projects the signed
+`CMP` and `JL` onto the candidates at depths 88 and 184. For a stack
+pointer and limit in the nonnegative signed range, even a candidate
+that wraps below zero compares less than the limit. Replacing signed
+comparison with unsigned comparison must fail the trap proof.
+
+The branch lemmas compare the taken RVA with the trap using the linked
+forward displacements. On the normal path `exitRequest` also requires
+both projected guards to fall through. Python pins the instruction
+patterns including the zero extension and trap. The branch calculation
+assumes execution reaches each comparison with the stated candidate.
+It does not prove that an earlier frame write succeeds, model a fault
+or execute the trap handler.
 
 For the normal path, the Baseline mapping project rechecks the little-endian
 load and store definitions from the assembler's `specs/Machine.antt` and
@@ -270,8 +281,63 @@ from the frame interval [s − 184, s + 8), where s is the incoming stack
 pointer. The result and import word are read from the same memory after
 all six writes. The `stack_keeps` regression permits a one-byte overlap
 with the outer return address and requires AnTT to reject the claim.
-This checks the projected stores and loads. Instruction fetch and
-execution for the Baseline frames remain open.
+The normal Baseline exit proof requires the initial text mapping and
+104 file bytes. The projected reads cover the five-byte call, 51 bytes
+of main and 48 of its callee, through each RET. The unused UD2 suffixes
+and the trap are outside this path. Each store splits the reads into
+a new memory state. Returning from the callee does not write memory,
+so its final instructions and the caller's conversion and spill share
+one state. The last state must equal the memory used for the result
+and import reads.
+
+AnTT checks the fixed encodings and little-endian operand bytes at
+these addresses. Changing only one file premise for the nested call
+must fail `frameFetch` and prevent checking `exitRequest`. The path
+and write order are supplied by the projection.
+
+The Baseline exit theorem also applies the assembler's projected
+instruction semantics to both calls, both frame setups, the immediate
+move, the byte zero extension and both epilogues. The two relative
+call targets and both return PCs must be user addresses under the
+assembler's 47-bit bound. The comparison and conditional jump in each
+prologue use the separate signed guard lemmas above. The normal-path
+register proof starts before the first call with arbitrary RAX and RBP
+and RSP equal to s + 8. It checks both RET destinations, restores the
+initial RSP and RBP, and leaves RAX equal to the linked immediate and
+memory equal to the stack model's final state. Changing only the RSP
+restore from RBP + 8 to RBP must invalidate the epilogue proof.
+
+For each of the 26 instruction positions, `decodeFrame` takes bytes
+from the corresponding memory state and returns a length and an
+operation. AnTT checks both against the normal path. Only bytes within
+the instruction are used to prove each result. Four-byte operands are
+reconstructed in little-endian order. The fixed-register operations
+use the same instruction constants as the register proof. CMP and JL
+have separate tags for the signed guard checks. Changing the decoded
+RSP restore alone must fail the fetch theorem even when the execution
+model and PE stay unchanged.
+
+For every decoded instruction, `frameNext` must reach the next fetch
+or the final caller continuation. It adds the decoded width to the PC
+and applies the projected assembler destination rule. Both RETs read
+their return slots after the preceding writes. Each JL uses the signed
+limit comparison for that frame. The comparison tag falls through.
+Shifting the destination rule's next PC by one must break the fetch
+theorem and block the exit claim.
+
+Each JL uses RAX from the two projected LEAs starting at the post-CALL
+stack pointer. For both frames the checker equates the signed comparison
+of that register against the supplied R15 limit with the wrapped depth
+test. This equality also covers a candidate below zero when the stack
+pointer after CALL is small. Substituting RBP must fail the equality
+even when both registers would allow the normal path to continue.
+The R15 value and the post-CALL stack pointers are still inputs to
+this projection. The checker does not model individual CPU flags.
+
+The decoder covers only these encodings given byte-valued inputs.
+The generator still selects the path and the memory state for each
+instruction. This does not establish a general x64 decoder, a hardware
+refinement, access permissions or absence of faults.
 
 The extracted comparisons form an ordered
 chain through the first 15 equality branches in dispatch. AnTT checks
