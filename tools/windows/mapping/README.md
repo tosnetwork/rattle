@@ -235,7 +235,7 @@ $out = 'D:\rt\rattle\build\windows-native'
 $env:WINUSER_ANTT = 'D:/rt/antt/target/debug/antt.exe'
 $env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
 python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
-python -B D:/rt/tools/windows/winuser.py --antt $env:WINUSER_ANTT "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+python -B D:/rt/tools/windows/winuser.py --native-stack --antt $env:WINUSER_ANTT "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
 ```
 
 Python checks each image against the pinned runtime import order, the
@@ -245,6 +245,17 @@ facts. It checks DLL identities for 39 functions and accepts the startup
 VirtualAlloc arguments. Two negative examples change the allocation flag
 to 0x103000 or 0x1000. The current model rejects both. Heap placement and
 commit-only requests need separate semantics.
+
+With `--native-stack`, the Windows checker makes one
+[VirtualAlloc](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc)
+call using the common request and releases the returned base with
+[VirtualFree](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualfree).
+Either failure stops the check. In a temporary copy of WinUser.Tests,
+AnTT replays both observed results from the model's initial state. Four
+synthetic traces check misalignment, overlapping allocations, a successful
+interior release and a second release. Only the original pair of calls
+runs on Windows. The address comes from the Python process. This probe
+does not observe the stack of a running Rattle program.
 
 A successful audit still lists 21 gaps, including TlsAlloc. DLL identity
 alone says nothing about the arguments of the other functions. Dynamic

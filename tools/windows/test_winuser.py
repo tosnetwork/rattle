@@ -7,11 +7,17 @@ import unittest
 from pathlib import Path
 from struct import unpack_from
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from winuser import GAPS, HERE, claims, extract, inventory, project
+from winuser import GAPS, HERE, claims, extract, inventory, observe_stack, project
 
 
 class CoverageTests(unittest.TestCase):
+    @patch("winuser.sys.platform", "linux")
+    def test_native_guard(self):
+        with self.assertRaisesRegex(ValueError, "requires 64-bit Windows"):
+            observe_stack((67108864, 0x3000, 4))
+
     def test_partition(self):
         slots = inventory()
         names = {name for dll, name in slots.values()}
@@ -75,3 +81,23 @@ class CoverageTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn(b"TypeMismatch: in `slot8`", result.stdout)
+
+    @unittest.skipUnless(
+        os.environ.get("WINUSER_ANTT"), "requires AnTT and the pinned model tree"
+    )
+    def test_stack_replay(self):
+        checker = Path(os.environ["WINUSER_ANTT"]).resolve(strict=True)
+        args = (67108864, 0x3000, 4)
+        for base, expected in ((0x20000000, 0), (0x20001000, 1)):
+            with self.subTest(base=base), TemporaryDirectory(dir=HERE) as td:
+                root = Path(td)
+                project(Path.cwd(), root, args, (base, 1))
+                result = subprocess.run(
+                    [checker, "check", "-j", "3", "--no-cache", "src"],
+                    cwd=root,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout[-1000:])
+                if expected:
+                    self.assertIn(b"TypeMismatch: in `stackReplay`", result.stdout)

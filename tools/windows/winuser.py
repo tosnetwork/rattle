@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from io import BytesIO
 from pathlib import Path
 from struct import unpack_from
@@ -132,7 +133,55 @@ unfolding row paramsFit paramFits has
     return source
 
 
-def project(repository, root, args):
+def observe_stack(args):
+    """Exercise the decoded request in the Windows checker process."""
+    import ctypes as c
+
+    require(
+        sys.platform == "win32" and c.sizeof(c.c_void_p) == 8, "requires 64-bit Windows"
+    )
+    kernel = c.WinDLL("kernel32.dll", use_last_error=True)
+    allocate = kernel.VirtualAlloc
+    allocate.argtypes = [c.c_void_p, c.c_size_t, c.c_uint32, c.c_uint32]
+    allocate.restype = c.c_void_p
+    release = kernel.VirtualFree
+    release.argtypes = [c.c_void_p, c.c_size_t, c.c_uint32]
+    release.restype = c.c_int32
+    base = allocate(None, *args)
+    if not base:
+        raise c.WinError(c.get_last_error())
+    result = release(base, 0, 0x8000)
+    if not result:
+        raise c.WinError(c.get_last_error())
+    return base, result & 0xFFFFFFFF
+
+
+def replay(args, observation):
+    """Use the pinned Tests module's event constructors and reduction rules."""
+    size, flags, protection = args
+    base, result = observation
+    require(0 < base < 2**64 and 0 < result < 2**32, "invalid stack observation")
+    return f"""
+-- Copyright 2026 TOS Network
+abbrev stackRequest : ℕ → List Event
+stackRequest address =
+    call Api.VirtualAlloc [ Arg.null, a {size}, a {flags}, a {protection} ] (gives address [])
+
+stackReplay :
+    verdicts [
+      [ stackRequest {base}, free {base} {result} ],
+      [ stackRequest {base + 4096} ],
+      [ stackRequest {base}, stackRequest {base} ],
+      [ stackRequest {base}, free {base + 4096} {result} ],
+      [ stackRequest {base}, free {base} {result}, free {base} {result} ]
+    ] ≡ [ allowed, impossible Impossible.notNew, impossible Impossible.notNew,
+          impossible Impossible.outcome, undefined Undefined.notOwned ]
+unfolding model
+stackReplay = refl
+"""
+
+
+def project(repository, root, args, observation=None):
     raw = subprocess.check_output(
         [
             "git",
@@ -154,6 +203,9 @@ def project(repository, root, args):
     with (src / "Lib.antt").open("ab") as library:
         library.write(b"\npub mod Linked\n")
     (src / "Linked.antt").write_bytes(claims(args).encode())
+    if observation is not None:
+        with (src / "Tests.antt").open("ab") as tests:
+            tests.write(replay(args, observation).encode())
     manifest = {
         "name": "WinUser",
         "mounts": {
@@ -165,14 +217,19 @@ def project(repository, root, args):
     (root / "antt-project.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def run(repository, antt, images):
+def run(repository, antt, images, native_stack=False):
     args = [extract(path.read_bytes()) for path in images]
     require(args and all(a == args[0] for a in args), "inconsistent stack setup")
     with TemporaryDirectory(dir=HERE) as td:
         root = Path(td)
-        project(repository, root, args[0])
+        observation = observe_stack(args[0]) if native_stack else None
+        project(repository, root, args[0], observation)
         subprocess.run(
             [antt, "check", "-j", "3", "--no-cache", "src"], cwd=root, check=True
+        )
+    if native_stack:
+        print(
+            "WinUser accepted the native stack probe and classified four altered traces"
         )
     print("WinUser direct import audit only. Unmodeled:", *sorted(GAPS))
 
@@ -181,6 +238,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", type=Path, default=Path.cwd())
     parser.add_argument("--antt", type=Path, required=True)
+    parser.add_argument("--native-stack", action="store_true")
     parser.add_argument("images", type=Path, nargs="+")
     options = parser.parse_args()
-    run(options.repository, options.antt.resolve(strict=True), options.images)
+    run(
+        options.repository,
+        options.antt.resolve(strict=True),
+        options.images,
+        options.native_stack,
+    )
