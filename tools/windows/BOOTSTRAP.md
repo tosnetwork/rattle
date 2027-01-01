@@ -529,3 +529,14 @@ It rejects out-of-range values and an explicit time that would encode
 as zero, which Windows reserves for leaving the field unchanged.
 Filesystem precision can be coarser. The Linux nanosecond and numeric
 ownership expectations in `tests/library/paths/attributes.rt` remain open.
+
+### Directory entries after a rename
+
+For a single child name, DirEntry metadata uses the open parent as
+[RootDirectory](https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes)
+with [NtOpenFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntopenfile).
+The runtime resolves this API and RtlNtStatusToDosError through the loaded
+ntdll module. Missing functions return ENOSYS. The native test moves the
+parent, recreates the original directory and checks a file and a symlink
+through the original descriptor. Multi-component lookups and other path
+operations still use the saved directory spelling.

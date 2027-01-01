@@ -49,6 +49,9 @@ int main(void) {
   IMPORT(DeleteFileW);
   IMPORT(CreateDirectoryW);
   IMPORT(RemoveDirectoryW);
+  IMPORT(VirtualAlloc);
+  IMPORT(VirtualFree);
+  IMPORT(MoveFileExW);
   cell[0] = (u64)&state;
   char buf[4096];
   /* Leave standard descriptors occupied so the runtime closes the test file. */
@@ -64,6 +67,28 @@ int main(void) {
   EXPECT(999999900, rd64((u8 *)buf + 96));
   EXPECT(0, REQUEST(3, 3));
   EXPECT(0, REQUEST(87, (i64) "clock"));
+  /* Reusing the original pathname must not redirect DirEntry metadata. */
+  EXPECT(0, REQUEST(83, (i64) "logs"));
+  EXPECT(3, REQUEST(2, (i64) "logs/today", O_CREAT | O_WRONLY));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(88, (i64) "today", (i64) "logs/link"));
+  EXPECT(3, REQUEST(2, (i64) "logs", O_DIRECTORY));
+  EXPECT(0, REQUEST(82, (i64) "logs", (i64) "old"));
+  EXPECT(0, REQUEST(83, (i64) "logs"));
+  EXPECT(0, REQUEST(83, (i64) "logs/today"));
+  EXPECT(0, REQUEST(262, 3, (i64) "today", (i64)buf, 0x100));
+  EXPECT(0100000, rd32((u8 *)buf + 24) & 0170000);
+  EXPECT(-ENOENT, REQUEST(262, 3, (i64) "absent", (i64)buf, 0x100));
+  EXPECT(0, REQUEST(262, 3, (i64) "link", (i64)buf, 0x100));
+  EXPECT(0120000, rd32((u8 *)buf + 24) & 0170000);
+  EXPECT(0, REQUEST(262, 3, (i64) "link", (i64)buf, 0));
+  EXPECT(0100000, rd32((u8 *)buf + 24) & 0170000);
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "old/link"));
+  EXPECT(0, REQUEST(87, (i64) "old/today"));
+  EXPECT(0, REQUEST(84, (i64) "old"));
+  EXPECT(0, REQUEST(84, (i64) "logs/today"));
+  EXPECT(0, REQUEST(84, (i64) "logs"));
   /* Synthetic records exercise the counted-name boundaries independently
    * of the filesystem. No malformed record may write to the destination. */
   u8 *raw = (u8 *)state.path_b;
