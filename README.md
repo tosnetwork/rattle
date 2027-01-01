@@ -64,6 +64,20 @@ needs working symbolic links. Where Git can create them, clone with
 `git clone -c core.symlinks=true`. Git keeps AnTT sources and project files at LF
 even with `core.autocrlf=true`.
 
+If Git for Windows checks links out as plain text, export the committed sources
+from PowerShell with Python 3.11 or newer. Choose a short path that does not
+exist yet, outside the checkout.
+
+```powershell
+python tools/windows/export.py C:\rt-src
+```
+
+The exporter reads `HEAD` through Git and replaces file and directory links
+with copies in the new tree. It leaves the checkout alone and excludes local
+edits. Re-export after updating the checkout. The output is a source snapshot
+without Git metadata. It includes the AnTT standard library and Rattle proof
+sources and does not require administrator privileges to create symbolic links.
+
 - To write Rattle programs, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
 - To learn AnTT, read [the primer](antt/docs/primer.md).
 - To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
