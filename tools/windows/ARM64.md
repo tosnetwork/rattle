@@ -93,6 +93,9 @@ Its expansion crate calls the character form of `trim_start_matches`.
 The bootstrap text library implements that form by advancing over
 complete characters. Before the driver build, the workflow compiles
 a small example with repeated, absent and multibyte prefixes to MIR.
+The probe uses `-Staged` to process core and std in separate checker
+processes. This limits peak memory while preserving the full runtime
+and collections used by the driver.
 This check exercises method resolution only.
 
 The reference front end processes the compiler crates and the
