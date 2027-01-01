@@ -2,7 +2,7 @@
 name: Experimental Windows x64 bootstrap
 on:
   push:
-    branches: [ci/windows-bootstrap, windows/clean-install]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources]
 permissions:
   contents: read
 jobs:
@@ -42,13 +42,13 @@ jobs:
         run: |
           $out = 'D:\rt\rattle\build\windows-native'
           python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
-      - name: Exercise MSVC x64 C and C++ calls and callbacks
+      - name: Exercise MSVC x64 calls and check the outgoing stack frames
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (!$install) { throw 'Visual Studio x64 tools missing' }
           & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          python -B -u D:\rt\tools\windows\check_abi.py
+          python -B -u D:\rt\tools\windows\check_abi.py --antt D:/rt/antt/target/debug/antt.exe
       - name: Check standard library, threads and TCP loopback
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\check_runtime.py

@@ -1,6 +1,7 @@
 # Copyright 2026 TOS Network
 """Run the native MSVC x64 caller and callee fixtures after bootstrap."""
 
+import argparse
 import os
 import platform
 import subprocess
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from acceptance import reject
 from bootstrap import LEVELS, LIBRARIES, ROOT, compile_program, graph
+from check_mapping import check
 
 SOURCE = Path(__file__).resolve().parent / "abi"
 
@@ -50,7 +52,33 @@ def check_pair(compiler, folder, libs):
     )
 
 
-def run():
+def check_frames(checker, work):
+    images = [
+        work / language / f"{level}.exe"
+        for language in ("c", "cpp")
+        for level in LEVELS
+    ]
+    check(checker, images, ffi=True)
+    subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "unittest",
+            "test_mapping.MappingTests.test_ffi_frames",
+            "-v",
+        ],
+        cwd=SOURCE.parent,
+        env=dict(
+            os.environ,
+            MAPPING_ANTT=str(checker),
+            MAPPING_ABI_IMAGE=str((work / "c/baseline.exe").resolve(strict=True)),
+        ),
+        check=True,
+    )
+
+
+def run(checker):
     if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
         raise SystemExit("requires native x64 Windows")
     os.chdir(ROOT)
@@ -82,6 +110,10 @@ def run():
         check_pair(compiler, folder, libs)
         print("MSVC", language, "dev, baseline and O3 passed", flush=True)
 
+    check_frames(checker, work)
+
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--antt", required=True, type=Path)
+    run(parser.parse_args().antt.resolve(strict=True))
