@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Functions that track their thread's account. It is a ghost variable, which only the calls in
 //! `accounts.rt` change.
@@ -113,6 +115,8 @@ impl<'a> Builder<'a> {
         let x = self.exprs;
         if self.binds_account() {
             x.call("own_change", &[x.the("settling")])
+        } else if self.does_io() {
+            x.call("locked_io", &[x.the("entry"), self.own_io()])
         } else {
             x.call("giving_back", &[x.the("entry")])
         }
@@ -150,10 +154,11 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn check_lock_taking(&self) -> Result<(), Unsupported> {
-        if self.takes_locks() && (self.does_io() || self.is_async() && self.is_total()) {
-            return self.unsupported(
-                "a call like `unlock()` in a total async function, or in one with clauses about IO; drop a plain `Mutex`'s guard instead",
-            );
+        if self.takes_locks() && self.is_async() && self.is_total() {
+            return self.unsupported("a call like `unlock()` in a total async function");
+        }
+        if self.binds_account() && self.does_io() {
+            return self.unsupported("a function that binds its account and has IO clauses");
         }
         Ok(())
     }
@@ -409,7 +414,12 @@ impl<'a> Builder<'a> {
                 debts.taken,
                 each,
             ];
-            x.pair(ends_with(x.lifted(x.call("back_at_base", &facts))), ensured)
+            let paid = x.lifted(x.call("back_at_base", &facts));
+            if self.does_io() {
+                x.pair(ends_with(x.pair(paid, ensured)), x.unit())
+            } else {
+                x.pair(ends_with(paid), ensured)
+            }
         } else {
             ensured
         }

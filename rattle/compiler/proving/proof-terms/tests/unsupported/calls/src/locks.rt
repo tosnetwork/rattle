@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Locks.
 
@@ -67,8 +69,8 @@ pub mod across_await {
     }
 }
 
-// Limit: Calling `unlock()` in a total `async fn`, or in a function with clauses about IO.
-// Error: a call like `unlock()` in a total async function, or in one with clauses about IO
+// Limit: Calling `unlock()` in a total `async fn`.
+// Error: a call like `unlock()` in a total async function
 pub mod in_future {
     use std::sync::{Leveled, Mutex};
 
@@ -78,13 +80,33 @@ pub mod in_future {
     }
 }
 
-// Limit: Calling `unlock()` in a total `async fn`, or in a function with clauses about IO.
-// Error: a call like `unlock()` in a total async function, or in one with clauses about IO
+// Limit: Calling a function with IO clauses while the caller tracks lock debts and has IO clauses of its own.
+// Error: a call with IO clauses in a function that tracks lock debts
 pub mod with_io {
     use std::sync::{Leveled, Mutex};
 
+    #[unconfined]
+    fn quiet()
+        ensures io { io.new ≡ io.old }
+    {}
+
     pub fn case(mutex: &Mutex<u8, Leveled>)
         ensures io { io.new ≡ io.old }
+    {
+        mutex.lock().unlock();
+        quiet()
+    }
+}
+
+// Limit: Returning a changed IO log from a function that tracks lock debts.
+// Error: goal returns
+// Wrong: Locking and unlocking cannot establish that another event was logged.
+pub mod invented_event {
+    use std::sync::{Leveled, Mutex};
+
+    pub fn case(mutex: &Mutex<u8, Leveled>)
+        requires { mutex.now ≡ Some 0 }
+        ensures io { length io.new ≡ length io.old + 1 }
     {
         mutex.lock().unlock()
     }

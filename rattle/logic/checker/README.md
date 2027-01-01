@@ -54,7 +54,9 @@ A future's name carries that of each type in its body. If those include its own,
 
 ## IO
 
-In a function with clauses about IO, the system calls so far are a ghost variable in the same way. So its goals are plain, and a loop's invariant may speak of them. `Function/Io` has the certificate.
+In a function with clauses about IO that leaves the account alone, the system calls so far are a ghost variable in the same way. So its goals are plain, and a loop's invariant may speak of them. `Function/Io` has the certificate.
+
+When the account needs a ghost variable too, `Proofs/Locking/Io` keeps the original log in the frame. The account may change, and a return must both restore it and establish the IO postcondition at that same log. This certificate cannot lend the log to a callee.
 
 ## Opening a `dyn`
 

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! A function's start, and the certificate that makes its goal.
 
@@ -314,7 +316,7 @@ impl<'a> Builder<'a> {
         self.declare_goals();
 
         let certificate = self.certificate(start)?;
-        if self.does_io() {
+        if self.does_io() && !self.takes_locks() {
             let own = [entry, self.own_io()];
             return Ok(self.declare_lemma(
                 x.call("IoCertificate", &own),
@@ -325,7 +327,11 @@ impl<'a> Builder<'a> {
         if self.takes_locks() {
             return Ok(self.declare_lemma(
                 x.call("LockingCertificate", &[self.own_triple(), x.the("tracker")]),
-                x.call("by_locking_checker", &[entry]),
+                if self.does_io() {
+                    x.call("by_locked_io_checker", &[entry, self.own_io(), x.refl()])
+                } else {
+                    x.call("by_locking_checker", &[entry])
+                },
                 certificate,
             ));
         }
@@ -658,7 +664,7 @@ impl<'a> Builder<'a> {
             types,
         );
         let (mut fields, mut hands) = (Vec::new(), (x.list(&[]), x.unit()));
-        if self.does_io() {
+        if self.does_io() && !self.takes_locks() {
             let handwork = self.declare_handwork();
             let (scene, of_io) = self.io_scene([tables, types, callees, handwork]);
             fields = of_io;
@@ -680,7 +686,7 @@ impl<'a> Builder<'a> {
         }
 
         let proof = x.function(&["required"], x.add(Node::LemmaProof(0, x.at(start.proof))));
-        let proof = if self.does_io() {
+        let proof = if self.does_io() && !self.takes_locks() {
             x.function(&["trace", "is_old"], proof)
         } else {
             proof

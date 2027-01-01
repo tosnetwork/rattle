@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- Every name that a generated proof cites.
 mod Terms {𝓁} where
@@ -161,6 +163,7 @@ pub from RattleChecker.Proofs.Function {𝓁} use by_checker
 pub from RattleChecker.Proofs.Function.Exits {𝓁} use OpeningIsSound
 pub from RattleChecker.Proofs.Function.Io {𝓁} use by_io_checker, io_laws
 pub from RattleChecker.Proofs.Locking {𝓁} use by_locking_checker
+pub from RattleChecker.Proofs.Locking.Io {𝓁} use by_locked_io_checker, locked_io
 pub from RattleChecker.Proofs.Locking.Accounts {𝓁} use none_listed, owes_only_base
 pub from RattleChecker.Proofs.Locking.Changes {𝓁} use ledger_laws
 pub from RattleChecker.Proofs.Locking.Guards {𝓁} use

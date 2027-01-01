@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Clauses about IO. The events so far are a ghost variable, which each call that does IO replaces.
 
@@ -280,7 +282,11 @@ impl<'a> Builder<'a> {
         };
         let io = Io {
             old: Typed::fixed(first.term),
-            now: self.after_equation(x.the("is_old"), first),
+            now: if self.takes_locks() {
+                first
+            } else {
+                self.after_equation(x.the("is_old"), first)
+            },
             is_allowed: x.field(x.the("required"), "1"),
         };
         self.state.io = Some(io);
@@ -420,7 +426,13 @@ impl<'a> Builder<'a> {
 
     pub(crate) fn io_ensured(&mut self, io: Io<'a>, name: &str, value: Typed<'a>) -> Expr<'a> {
         let claim = self.own_io_clause(io, "ensures", Some(io.now), Some(value));
-        self.exprs.pair(self.ask(name, claim), self.exprs.unit())
+        let ensured = self.ask(name, claim);
+        if self.takes_locks() {
+            // The locking certificate pairs the IO postcondition with the account equality.
+            ensured
+        } else {
+            self.exprs.pair(ensured, self.exprs.unit())
+        }
     }
 
     // Cuts, joins and loops
@@ -432,13 +444,16 @@ impl<'a> Builder<'a> {
         };
 
         let (events, own) = (x.library("Events"), self.itself());
-        let (first, trace) = (
-            self.events_before(),
+        let first = self.events_before();
+        let trace = if self.takes_locks() {
+            // The log stays in the frame, including at joins and loop heads.
+            x.field(self.own_io(), "old")
+        } else {
             x.call(
                 "events_in",
                 &[x.apply(x.the("models"), &[self.trace_variable()])],
-            ),
-        );
+            )
+        };
         let old = Typed {
             term: io.old.term,
             path: x.on(crate::certificate::cuts::tie(x, events, first, io.old.term, ties)),

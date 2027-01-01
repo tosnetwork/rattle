@@ -97,11 +97,13 @@ A function that is `releasing`, or whose own triple binds the account, sees `CAL
 
 A closure with such a triple is proved the same way, and can only be passed as a type that is `OnAccount` (`callees/bounds/rules.rt`). A function with that bound can pass it on. One that calls it needs a proof by hand.
 
+A function with IO clauses can take a lock with a level and call `guard.unlock()` if the log stays unchanged. It still has to show that each guard is released and that its IO postcondition holds at every return. See `quiet_with_lock` in `tests/examples/resources/mixed/src/printing.rt`.
+
 ## Where a lock can't have a level
 
 A plain `Mutex` has no goals. With a `Leveled` one, these have an `-owes_nothing` goal, which is false if it has a level:
 
-- One that is taken in a function that does IO, has starred clauses or a statement by hand, or is both `async` and total.
+- One that is taken in a function with starred clauses or a statement by hand, or one that is both `async` and total.
 - One whose guard is returned, or is dropped by a function with a plain contract or as part of another value. So write `guard.unlock()` for `drop(guard)`, as a note under the goal says (`resources/passed_guards.rt`).
 - One that a loop takes in one turn and releases in the next, or that it releases without having taken it and then goes on. It may still replace the newest guard, if that is a variable.
 - One that is held during a call that uses the function's own bounds, such as the drop of a `T`, or of an `Option<T>` that is `None`. A partial caller may pass a method that never ends, even to a total function. Move the value out, and drop it after the guard.
@@ -288,7 +290,9 @@ What is said of `unlock()` holds for any function whose spec is `releasing`.
 - Inferring a closure's `total_if`. If it calls a function whose `total_if` reads `this-call.lock_limit`, write that clause on the closure too.
 - Holding a lock with a level across an `await`. Its `-owes_nothing` goal is false.
 - Branches that assign two guards with levels in opposite orders. An `-owes_nothing` goal is false. Put the first lock's guard in the same variable on each branch. A branch that takes both should also come before those that take one.
-- Calling `unlock()` in a total `async fn`, or in a function with clauses about IO. Drop a plain `Mutex`'s guard instead.
+- Calling `unlock()` in a total `async fn`. Drop a plain `Mutex`'s guard instead.
+- Calling a function with IO clauses while the caller tracks lock debts and has IO clauses of its own. This includes a callee that also has a plain contract.
+- Returning a changed IO log from a function that tracks lock debts. Its certificate keeps the original log throughout the body.
 - Calling `unlock()` in a function with starred clauses or a statement by hand. A call that forgets its `ensures*` doesn't count.
 - The body of a function whose spec is `acquiring`.
 - Under a plain contract, a call by a triple that takes on a debt and is given no guard, or that pays two.

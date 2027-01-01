@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Loops. The author gives an invariant and a measure, which read the variables by name.
 
@@ -469,7 +471,7 @@ impl<'a> Builder<'a> {
         {
             variables.push(self.rest_binding(rest));
         }
-        if self.does_io() {
+        if self.does_io() && !self.takes_locks() {
             variables.push(self.trace_binding());
         }
         if self.takes_locks() {
