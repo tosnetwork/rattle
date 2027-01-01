@@ -196,3 +196,36 @@ queries return normally. The code does not check the maximum extended
 leaf. These predicates describe the observations the routine tests.
 They do not certify complete ISA support, prove register preservation,
 or model execution inside the imports or the rest of the error handler.
+
+## Direct import and stack argument audit
+
+The optional WinUser experiment checks the 60 direct import slots of
+stage 2, stage 3 and the three bank images. It uses the
+[Foundation WinUser AnTT model](https://github.com/rattle-foundation/rattle/tree/b52d69f191cae5dabf7f7cc0ac8ca53b01fb5021/win-model/win-user)
+by Open Rattle contributors (Apache-2.0). Fetch the fixed revision once
+from the project root. The checker reads its pinned Git tree without
+checking out the other project. It uses our AnTT library and the nat
+extension. Subsequent runs work offline.
+
+```powershell
+git fetch --no-tags --depth=1 https://github.com/rattle-foundation/rattle.git b52d69f191cae5dabf7f7cc0ac8ca53b01fb5021
+$out = 'D:\rt\rattle\build\windows-native'
+$env:WINUSER_ANTT = 'D:/rt/antt/target/debug/antt.exe'
+$env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
+python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
+python -B D:/rt/tools/windows/winuser.py --antt $env:WINUSER_ANTT "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+```
+
+Python checks each image against the pinned runtime import order, the
+entry instructions loading the IAT base and the stack allocation block
+at offset 200. AnTT checks one shared set of claims for those identical
+facts. It checks DLL identities for 39 functions and accepts the startup
+VirtualAlloc arguments. Two negative examples change the allocation flag
+to 0x103000 or 0x1000. The current model rejects both. Heap placement and
+commit-only requests need separate semantics.
+
+A successful audit still lists 21 gaps, including TlsAlloc. DLL identity
+alone says nothing about the arguments of the other functions. Dynamic
+resolution, extra DLLs, execution of the startup path and conformance of
+Windows to the model remain outside these checks. Keep the PE mapping
+checks and the Linux executable theorem separate.
