@@ -11,6 +11,18 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+# Windows PowerShell may inherit a module search path from pwsh that
+# omits Get-FileHash. Use the framework streaming API for all three checks.
+function Get-PreviewDigest([IO.Stream]$Stream) {
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($algorithm.ComputeHash($Stream)).Replace('-', '')
+    } finally { $algorithm.Dispose() }
+}
+function Get-PreviewFileDigest([string]$Path) {
+    $file = [IO.File]::OpenRead($Path)
+    try { return Get-PreviewDigest $file } finally { $file.Dispose() }
+}
 $zip = (Get-Item -LiteralPath $Archive).FullName
 if ($VerifyOnly) {
     $parent = [IO.Path]::GetTempPath()
@@ -29,7 +41,7 @@ $null = New-Item -ItemType Directory -Path $stage -ErrorAction Stop
 try {
     $inputFile = [IO.File]::OpenRead($zip)
     try {
-        if ((Get-FileHash -InputStream $inputFile -Algorithm SHA256).Hash -ine $Sha256) { throw 'Incorrect archive digest' }
+        if ((Get-PreviewDigest $inputFile) -ine $Sha256) { throw 'Incorrect archive digest' }
         $inputFile.Position = 0
         $package = [IO.Compression.ZipArchive]::new($inputFile, [IO.Compression.ZipArchiveMode]::Read)
         try {
@@ -52,7 +64,7 @@ try {
         $relative = $Matches[2]
         if (!$names.Remove("rattle-x64-windows/$relative")) { throw "Unexpected manifest path $relative" }
         $path = Join-Path $kit $relative
-        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $hash) { throw "File changed: $relative" }
+        if ((Get-PreviewFileDigest $path) -ine $hash) { throw "File changed: $relative" }
     }
     if ($names.Count) { throw 'Unlisted files in preview archive' }
     $version = [IO.File]::ReadAllText((Join-Path $kit 'VERSION'))
@@ -60,7 +72,7 @@ try {
         throw 'Unexpected preview version'
     }
     $revision = $Matches[1]
-    if ((Get-FileHash -LiteralPath (Join-Path $kit 'rattle.exe')).Hash -ine $Matches[2]) { throw 'Compiler identity mismatch' }
+    if ((Get-PreviewFileDigest (Join-Path $kit 'rattle.exe')) -ine $Matches[2]) { throw 'Compiler identity mismatch' }
     foreach ($required in 'build.ps1','example/src/main.rt','example/expected.txt','LICENSE','NOTICE','README.md','libraries.txt') {
         if (![IO.File]::Exists((Join-Path $kit $required))) { throw "Missing $required" }
     }
