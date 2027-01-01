@@ -62,15 +62,17 @@ fi
 if [[ ${1:-all} == host ]]; then exit 0; fi
 python3.13 "$checks/search.py" "$repo" "$out/search" --macos
 
-for mode in regular noid updated; do
+for mode in regular updated; do
   case "$mode" in
     regular) flags=(-C opt-level=0) ;;
-    noid) flags=(-C link-arg=-Wl,-no_uuid) ;;
     updated) flags=(-C opt-level=1) ;;
   esac
   cargo rustc --locked -j4 -p antt --bin antt -- "${flags[@]}" >"$out/$mode.log" 2>&1
   cp "$out/target/debug/antt" "$out/$mode"
 done
+(cd "$checks" && python3.13 -c 'from cache import fallback, Path
+import sys
+fallback(Path(sys.argv[1]), Path(sys.argv[2]))' "$out/regular" "$out/noid")
 python3.13 "$checks/checker_source.py" "$repo" "$out/alternate" >"$out/checker-source.log"
 (
   cd "$out/alternate/antt"

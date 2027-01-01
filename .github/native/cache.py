@@ -40,6 +40,25 @@ def link_uuid(headers):
     return None if value == "0" * 32 else value
 
 
+def zero_uuid(image, uuid):
+    """Keep LC_UUID present so dyld can start the ad hoc signed test copy."""
+    require(uuid and len(uuid) == 32, "expected a nonzero Mach-O identity")
+    command = bytes.fromhex("1b00000018000000")
+    original = command + bytes.fromhex(uuid)
+    require(image.count(original) == 1, "expected one matching LC_UUID")
+    return image.replace(original, command + bytes(16))
+
+
+def fallback(source, target):
+    headers = subprocess.check_output(["otool", "-l", source], text=True)
+    image = zero_uuid(source.read_bytes(), link_uuid(headers))
+    with target.open("xb") as stream:
+        stream.write(image)
+    target.chmod(0o755)
+    subprocess.run(["codesign", "--force", "--sign", "-", target], check=True)
+    subprocess.run(["codesign", "--verify", target], check=True)
+
+
 def variant(tag):
     if tag.startswith("checker"):
         return "checker"

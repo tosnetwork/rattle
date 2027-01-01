@@ -48,3 +48,18 @@ class Identity(unittest.TestCase):
             )
             with self.subTest(tag=tag), self.assertRaises(RuntimeError):
                 check_stamps(self.stamps | {tag: bad})
+
+
+class Fallback(unittest.TestCase):
+    def test_zero_only_named_uuid(self):
+        from cache import zero_uuid
+
+        uuid = bytes(range(16))
+        command = bytes.fromhex("1b00000018000000")
+        data = uuid + command + uuid + b"tail"
+        self.assertEqual(
+            zero_uuid(data, uuid.hex()), uuid + command + bytes(16) + b"tail"
+        )
+        for bad in (uuid, data + data, data[:-5]):
+            with self.assertRaises(RuntimeError):
+                zero_uuid(bad, uuid.hex())
