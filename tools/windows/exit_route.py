@@ -37,7 +37,6 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     for n, target in reversed(comparisons(data, dispatch)):
         branch = f"cond (eqb eax {n}) {target} ({branch})"
     selector = unpack_from("<I", data, call + 9)[0]
-    handle = unpack_from("<i", data, dispatch + 1599)[0] % (1 << 64)
     slot = unpack_from("<i", data, dispatch + 1606)[0]
     guard_claim = guard_proof = execution = ""
     if baseline:
@@ -115,7 +114,10 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     # Project the two moves on the same post-return image. The intervening
     # dispatcher must preserve RDI and the handler text.
     sites = [*range(call + 5, call + 13), dispatch + 1594, dispatch + 1595]
-    for k, address in enumerate(sites):
+    # MOV RCX, imm32 and CALL [R15+disp32] both sign-extend. R15 must
+    # still point to the runtime IAT. Check the fallback UD2 as well.
+    handler = range(dispatch + 1596, dispatch + 1612)
+    for k, address in enumerate([*sites, *handler]):
         premise += f"\n  → file {address} ≡ {data[address]}"
         binders += f" x{k}"
     reads = ",\n        ".join(
@@ -128,10 +130,17 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     readExit i lo hi =
       {keep} ∙ mapped i lo hi ∙ resolved_text sample{index} file 0 replacement i lo hi"""
     regs = f"exitRegs{index} {memory} b ({rax})"
+    fetch = ",\n        ".join(
+        f"readExit {address} omega omega ∙ x{k}"
+        for k, address in enumerate(handler, len(sites))
+    )
+    target = f"exitCall{index} {memory} b"
     ending = evidence = ""
     if observed is not None:
-        ending = f"\n    × (permittedExit {handle} ({regs}).1.1 {observed} ≡ true)"
-        evidence = f", ap (λ r. permittedExit {handle} r.1.1 {observed}) transfer ∙ observedExit"
+        ending = (
+            f"\n    × (permittedExit ({target}).1.0 ({regs}).1.1 {observed} ≡ true)"
+        )
+        evidence = f", ap (λ c. permittedExit c.1.0 ({regs}).1.1 {observed}) decoded ∙ ap (λ r. permittedExit 18446744073709551615 r.1.1 {observed}) transfer ∙ observedExit"
     return f"""
 abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
 exitRegs{index} mem b rax =
@@ -143,6 +152,19 @@ exitRegs{index} mem b rax =
     + 256 * (mem (b + {call + 11}) + 256 * mem (b + {call + 12}))) in
   let edx = rdi % 4294967296 in
   (valid, (eax, edx))
+
+abbrev exitCall{index} : (ℕ → ℕ) → ℕ → Bool × (ℕ × ℕ)
+exitCall{index} mem b =
+  let valid = eqb (mem (b + {dispatch + 1596})) 72 && eqb (mem (b + {dispatch + 1597})) 199
+    && eqb (mem (b + {dispatch + 1598})) 193 && eqb (mem (b + {dispatch + 1603})) 65
+    && eqb (mem (b + {dispatch + 1604})) 255 && eqb (mem (b + {dispatch + 1605})) 151
+    && eqb (mem (b + {dispatch + 1610})) 15 && eqb (mem (b + {dispatch + 1611})) 11 in
+  let extend = λ (v : ℕ). cond (ltb v 2147483648) v (v + 18446744069414584320) in
+  let rcx = mem (b + {dispatch + 1599}) + 256 * (mem (b + {dispatch + 1600})
+    + 256 * (mem (b + {dispatch + 1601}) + 256 * mem (b + {dispatch + 1602}))) in
+  let disp = mem (b + {dispatch + 1606}) + 256 * (mem (b + {dispatch + 1607})
+    + 256 * (mem (b + {dispatch + 1608}) + 256 * mem (b + {dispatch + 1609}))) in
+  (valid, (extend rcx, extend disp))
 
 abbrev exitBranch{index} : ℕ → ℕ
 exitBranch{index} eax = {branch}
@@ -170,15 +192,17 @@ exitRequest{index} : (b : ℕ) {parameters}
     × (b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
-    × ({handle} + 1 ≡ 18446744073709551616)
+    × ({target} ≡ (true, (18446744073709551615, {slot})))
     × (({result}) % 4294967296 ≡ contractExpected){ending}
 exitRequest{index} b {binders} =
   let code : {result} ≡ 3 = {proof} in
 {execution}  let returned : {rax} ≡ 3 = {ax_proof} in
   let transfer : {regs} ≡ (true, ({selector}, 3)) =
     rw ({reads}, returned) refl in
+  let decoded : {target} ≡ (true, (18446744073709551615, {slot})) =
+    rw ({fetch}) refl in
   ({guard_proof}ap (λ r. r.0) transfer,
    ap (λ r. exitBranch{index} r.1.0) transfer ∙ exitChoice{index},
    ap (λ r. r.1.1) transfer,
-   omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
+   omega, omega, {word_proof}, decoded, rw code refl{evidence}){where}
 """
