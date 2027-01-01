@@ -62,6 +62,8 @@ def build(log, output, *, rustflags=(), missing=False):
         [
             *cmd,
             *rustflags,
+            # Consume release bitcode in rustc before calling the system linker.
+            "-Clto=fat",
             "--extern",
             f"antt_meter={meter}",
             str(Path(__file__).with_name("meter.rs")),
