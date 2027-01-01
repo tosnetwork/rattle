@@ -1,8 +1,14 @@
 # Copyright 2026 TOS Network
 name: Experimental Windows x64 bootstrap
 on:
+  workflow_dispatch:
+    inputs:
+      corpus:
+        description: Measure the Windows standalone corpus after self-hosting
+        type: boolean
+        default: false
   push:
-    branches: [ci/windows-bootstrap]
+    branches: [ci/windows-bootstrap, windows/corpus]
 permissions:
   contents: read
 jobs:
@@ -55,6 +61,10 @@ jobs:
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA
+      - name: Measure standalone Windows behavior at baseline and O3
+        if: ${{ !cancelled() && steps.selfhost.outcome == 'success' && (github.ref == 'refs/heads/windows/corpus' || inputs.corpus) }}
+        working-directory: D:/rt/rattle
+        run: python -B -u ../tools/windows/corpus.py build/windows-native/stage3.exe build/corpus.jsonl
       - name: Check Linux-target Rattle contracts with the Windows proof host
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\prover.py
