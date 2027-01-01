@@ -2,8 +2,13 @@
 name: Experimental ARM64 Windows reference build
 on:
   workflow_dispatch:
+    inputs:
+      driver:
+        type: boolean
+        description: Generate ARM64 driver MIR with the reference front end
+        default: false
   push:
-    branches: [windows/arm-stage0, windows/arm-output]
+    branches: [windows/arm-stage0, windows/arm-output, windows/arm-driver]
 permissions:
   contents: read
 env:
@@ -13,7 +18,9 @@ env:
 jobs:
   proof:
     runs-on: windows-11-arm
-    timeout-minutes: 120
+    timeout-minutes: ${{ (inputs.driver || github.ref == 'refs/heads/windows/arm-driver') && 360 || 120 }}
+    env:
+      DRIVER: ${{ inputs.driver || github.ref == 'refs/heads/windows/arm-driver' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -33,18 +40,32 @@ jobs:
           $version = rustc -vV
           $version
           if ($version -notcontains 'host: aarch64-pc-windows-msvc') { throw 'Wrong Rust host' }
+      - name: Check the interpreter source projection
+        if: env.DRIVER == 'true'
+        run: python -B -m unittest discover -s tools/windows -p test_arm_stage.py
       - name: Build AnTT on ARM64
         working-directory: antt
-        run: cargo build --locked -j 4 -p antt --bin antt
+        run: |
+          $profile = if ($env:DRIVER -eq 'true') { 'release' } else { 'dev' }
+          cargo build --locked -j 4 --profile $profile -p antt --bin antt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $folder = if ($profile -eq 'dev') { 'debug' } else { 'release' }
+          "CHECKER=antt/target/$folder/antt.exe" >> $env:GITHUB_ENV
 
       - name: Export pinned reference front end and ARM64 model
         run: |
           git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 8d3ca7598c8f52c4f62c582980a54bc3986d15f9
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tools/windows/arm_stage.py "$env:RUNNER_TEMP/rt"
+          $options = @()
+          if ($env:DRIVER -eq 'true') { $options += '--driver' }
+          python -B tools/windows/arm_stage.py "$env:RUNNER_TEMP/rt" @options
       - name: Compile, check linked ARM64 bytes, reject a changed entry and compare with Windows
         shell: pwsh
-        run: ./tools/windows/arm_sample.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker antt/target/debug/antt.exe -Native
+        run: ./tools/windows/arm_sample.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Native
       - name: Check ARM64 WriteFile outcomes and compare normal output with Windows
         shell: pwsh
-        run: ./tools/windows/arm_output.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker antt/target/debug/antt.exe -Native
+        run: ./tools/windows/arm_output.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Native
+      - name: Generate Windows ARM64 compiler driver MIR
+        if: env.DRIVER == 'true'
+        shell: pwsh
+        run: ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
