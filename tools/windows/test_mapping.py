@@ -213,7 +213,11 @@ class MappingTests(unittest.TestCase):
             ]
             for before, after, name in [
                 ("", "", ""),
-                ("normalized raw) 64", "normalized raw) 65", "tls_"),
+                (
+                    "cond (ltb (normalized raw) 64)",
+                    "cond (ltb (normalized raw) 65)",
+                    "tls_",
+                ),
                 ("word / (256 ^ k)", "word / (256 ^ (7 - k))", "vector"),
             ]:
                 with self.subTest(mutation=after):
