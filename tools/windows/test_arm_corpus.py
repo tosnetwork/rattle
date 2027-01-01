@@ -12,14 +12,35 @@ from arm_corpus import cases, check_build, check_image, check_run, target_source
 class ArmCorpusTests(unittest.TestCase):
     def test_inventory_and_lines(self):
         inventory = list(cases(Path(__file__).resolve().parents[2] / "rattle/tests"))
-        self.assertEqual(len(inventory), 29)
+        self.assertEqual(len(inventory), 66)
+        self.assertEqual(len({name for name, _, _ in inventory}), 66)
+        self.assertEqual(sum(out is None for _, _, out in inventory), 12)
         for name, src, expected in inventory:
             with self.subTest(name=name):
                 data = src.read_bytes().replace(b"\r\n", b"\n")
                 result = target_source(data)
                 self.assertEqual(result.count(b"\n"), data.count(b"\n"))
                 self.assertEqual(result.count(b'#![targets("aarch64-windows")]'), 1)
-                self.assertTrue(expected.read_bytes())
+                if expected is not None:
+                    self.assertTrue(expected.is_file())
+
+    def test_silent_program_and_strict_overflow(self):
+        silent = subprocess.CompletedProcess([], 0, b"", b"")
+        check_run("library/simd/faithful", silent, b"")
+        with self.assertRaises(ValueError):
+            check_run("library/integers/methods", silent, b"")
+        failure = subprocess.CompletedProcess(
+            [], 132, b"result", b"panicked: a strict operation overflowed\n"
+        )
+        check_run("library/integers/methods", failure, b"result")
+        with self.assertRaises(ValueError):
+            check_run("library/simd/faithful", failure, b"result")
+        with self.assertRaises(ValueError):
+            check_run(
+                "library/simd/faithful",
+                subprocess.CompletedProcess([], 0, b"extra", b""),
+                b"",
+            )
 
     def test_rejection_needs_diagnostic_and_no_image(self):
         with TemporaryDirectory() as folder:

@@ -33,6 +33,44 @@ PANICS = {
 ERRORS = ("empty_match", "main", "syntax")
 
 
+# TestBackend.ps1 at 8d3ca7598, Test-Upstream. The sixteenth program
+# (slots/large_elements) is included in the complete slots group below.
+# None explicitly requires empty stdout. Missing files are never optional.
+BACKEND = {
+    "arrays/filled/src/main.rt": "arrays/filled/stdout",
+    "dialect/dyn_bindings/src/main.rt": None,
+    "dialect/raw_writes/src/main.rt": None,
+    "language/plain_drops/bounds.rt": None,
+    "language/plain_drops/projected.rt": None,
+    "language/hidden/copied/src/main.rt": None,
+    "language/hidden/copy_brings_drop/src/main.rt": None,
+    "language/hidden/families/src/main.rt": None,
+    "language/hidden/held/src/main.rt": None,
+    "language/hidden/stores/src/main.rs": "language/hidden/stores/expected.txt",
+    "library/formatting/arguments/forwarding.rt": "library/formatting/arguments/forwarding.stdout",
+    "library/simd/faithful.rt": None,
+    "library/simd/integers.rt": None,
+    "library/traits/constants.rt": None,
+    "library/trees/long_lawful_array.rt": None,
+}
+
+
+def backend_cases(tests):
+    for source, output in BACKEND.items():
+        yield (
+            source.rsplit(".", 1)[0],
+            tests / source,
+            tests / output if output else None,
+        )
+    for group, count in (("integers", 16), ("slots", 3), ("sorting", 3)):
+        folder = tests / "library" / group
+        sources = sorted(p for p in folder.iterdir() if p.suffix in {".rt", ".rs"})
+        if len(sources) != count:
+            raise ValueError(f"review the {group} inventory")
+        for src in sources:
+            yield f"library/{group}/{src.stem}", src, src.with_suffix(".stdout")
+
+
 def cases(tests):
     programs = sorted((tests / "first_programs").glob("*/src/main.rt"))
     if len(programs) != 26:
@@ -48,6 +86,7 @@ def cases(tests):
     for src in programs:
         folder = src.parent.parent
         yield folder.name, src, folder / "expected.txt"
+    yield from backend_cases(tests)
     for name in ERRORS:
         src = tests / "errors" / (name + ".rt")
         yield "errors/" + name, src, src.with_suffix(".stderr")
@@ -92,7 +131,10 @@ def check_build(result, image, diagnostic):
 
 def check_run(name, result, expected):
     status, diagnostic = 0, b""
-    if name in PANICS:
+    if name == "library/integers/methods":
+        status = 132
+        diagnostic = b"panicked: a strict operation overflowed\n"
+    elif name in PANICS:
         location, message = PANICS[name]
         status = 132
         diagnostic = f"panicked at main.rt:{location}:\n{message}\n".encode()
@@ -131,8 +173,8 @@ def build(compiler, src, work, mode):
 
 
 def verify_case(compiler, mode, name, src, oracle):
-    expected = oracle.read_bytes().replace(b"\r\n", b"\n")
-    negative = oracle.suffix == ".stderr"
+    expected = b"" if oracle is None else oracle.read_bytes().replace(b"\r\n", b"\n")
+    negative = oracle is not None and oracle.suffix == ".stderr"
     with TemporaryDirectory() as temp:
         work = Path(temp)
         image = work / "probe.exe"
