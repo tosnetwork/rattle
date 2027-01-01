@@ -16,7 +16,7 @@ BASE = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
 PROPOSAL = "8d3ca7598c8f52c4f62c582980a54bc3986d15f9"
 
 
-def prototype(destination):
+def prototype(destination, *, driver=False):
     if destination.exists():
         raise FileExistsError(destination)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
@@ -31,12 +31,23 @@ def prototype(destination):
             )
 
         git("read-tree", "HEAD")
+        extra = (
+            [
+                "rattle/compiler",
+                "rattle/windows-arm64/Stage0.ps1",
+                "rattle/windows-arm64/Tools.ps1",
+                "rattle/windows-arm64/stage0",
+            ]
+            if driver
+            else []
+        )
         patch = git(
             "diff",
             "--binary",
             BASE,
             PROPOSAL,
             "--",
+            *extra,
             "rattle/reference/src",
             "rattle/third_party/minirust/logic/semantics/language/src/Target.antt",
             "rattle/windows-arm64/examples/stage0.rt",
@@ -50,14 +61,32 @@ def prototype(destination):
             "arm64-model/arm64-run/Image.ps1",
         )
         git("apply", "--cached", "--3way", data=patch)
+        if driver:
+            git(
+                "apply",
+                "--cached",
+                "--unidiff-zero",
+                data=git("show", "HEAD:tools/windows/arm-driver.patch"),
+            )
         tree = git("write-tree").decode().strip()
-        for folder, expected in [
+        pins = [
             ("reference", "78f2beea78d12abdb031384e859922038929ab8c"),
             (
                 "third_party/minirust/logic/semantics/language/src/Target.antt",
                 "2af513446d49c01565748a2d839f6ff5dc4165c0",
             ),
-        ]:
+        ]
+        if driver:
+            pins.extend(
+                [
+                    ("compiler", "98d52cb975dc9996b4fc7d48974a728959f91814"),
+                    (
+                        "windows-arm64/stage0",
+                        "259c187fa47578f503752c1ba63f4882c69fa213",
+                    ),
+                ]
+            )
+        for folder, expected in pins:
             actual = git("rev-parse", f"{tree}:rattle/{folder}").decode().strip()
             if actual != expected:
                 raise ValueError(f"unexpected {folder} sources {actual}")
@@ -117,4 +146,6 @@ result = compile arm64_windows {core} ([]) ([]) ([ ([], {app}) ])
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
-    prototype(parser.parse_args().destination.resolve())
+    parser.add_argument("--driver", action="store_true")
+    args = parser.parse_args()
+    prototype(args.destination.resolve(), driver=args.driver)

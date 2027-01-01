@@ -64,3 +64,33 @@ As a negative control the check changes only the last message byte from
 LF to an exclamation mark in memory. AnTT must reject the original success
 claim. The native check runs only the unchanged image after matching its
 digest again.
+
+## Generate the compiler driver's MIR
+
+Use a fresh checkout prepared with the same two pinned commits and
+ARM64 Rust toolchain as above. The driver experiment is opt-in via the
+`driver` workflow input or the `windows/arm-driver` branch. It can take
+hours. Run the following from the repository root with the same
+PowerShell error settings. Use a disposable short path and allow room
+for the stage and module caches. Do not reuse untrusted cache entries.
+
+```powershell
+python -B tools/windows/arm_stage.py C:/driver --driver
+Push-Location antt
+cargo build --locked --release -j 4 -p antt --bin antt
+Pop-Location
+./tools/windows/arm_driver.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+```
+
+The exporter applies the proposal's compiler changes only to the
+temporary tree. This fork tracks both local and retained blocks in its
+interpreter. The stage library lacks reverse map iteration, so the
+adaptation scans each map up to the exclusive upper bound, keeping
+the original choice between the two predecessors.
+
+The reference front end processes the compiler crates and the
+`rattle-build` driver using the proposal's bootstrap library and shims.
+The workflow checks the target and list ending of the resulting MIR
+and records the file size and SHA256. The native sample checks run
+separately. This step stops before LLVM code generation, executing a
+self-hosted compiler, or proving the driver.

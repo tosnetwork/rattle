@@ -1,0 +1,25 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+--- a/rattle/windows-arm64/stage0/BootstrapSources.ps1
++++ b/rattle/windows-arm64/stage0/BootstrapSources.ps1
+@@ -196,7 +196,8 @@
+-    # The map here has no iterator from its end. Blocks are disjoint, so the last to start
+-    # before that end is still the only one that can overlap.
+-    Update-CompilerText "$Crate/machine/memory.rt" 'let (_, id) = self.by_address.range(..addresses.end()).next_back()?;' @"
+-let mut last = None;
+-        for (start, id) in self.by_address.range(0..) {
+-            if *start >= addresses.end() { break; }
+-            last = Some(id);
++    # Keep both predecessor searches and the fork's later-start comparison.
++    foreach ($entry in @(@('local','self'), @('kept','self.lazy'))) {
++        $name, $owner = $entry
++        Update-CompilerText "$Crate/machine/memory.rt" "let $name = $owner.by_address.range(..end).next_back();" @"
++let mut $name = None;
++        for (start, id) in $owner.by_address.range(0..) {
++            if *start >= end { break; }
++            $name = Some((start, id));
+@@ -204 +204,0 @@
+-        let id = last?;
+@@ -205,0 +206 @@
++    }
