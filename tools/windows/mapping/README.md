@@ -37,6 +37,29 @@ The table fits in the 64-bit address space. The eleven instruction bytes
 are in text and survive import resolution in the model. There is no claim
 that the processor executes them or that a particular address is mapped.
 
+## First call to TlsAlloc
+
+The console profile also checks bytes 11 through 56 of the entry code
+against the fixed stack setup and indirect CALL in
+[prestart.S](https://github.com/anthropics/rattle/blob/5cb489f86809b923fb2d2fa3ad480b9d547190c9/rattle/compiler/backend/runtime_windows/asm/prestart.S#L27-L37).
+The extractor requires one named kernel32.dll import of TlsAlloc. AnTT
+checks the call's seven bytes against the fixed encoding for a displacement
+of 160 and checks the named slot's RVA against the IAT plus 160. For
+every allowed base, all eight bytes of that slot fit in the image and
+read from offsets 176 through 183 of the replacement import section.
+All 57 entry bytes survive the modeled loader writes.
+
+Given a 16-byte aligned stack top with at least 13 blocks of 16 bytes
+available below it, AnTT checks the arithmetic of the 64-byte thread
+block, 128-byte reservation, return address and 32-byte home area.
+The four zero stores fit below the aligned top. The model assumes the
+instruction meanings, the stack mapping and the identification of
+the import by Python. It does not prove that the replacement bytes
+point to TlsAlloc, or model the function's result or the thread
+environment block. The negative tests change a stack allocation,
+redirect the CALL, exchange two imports in both tables, and rename
+the imported function.
+
 ## Checking
 
 Use an exported tree with regular files or a checkout with working symlinks.
