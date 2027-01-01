@@ -6,9 +6,9 @@
  * Win32.
  *
  * Compiled with mingw-w64 into position-independent machine code that follows
- * dispatch.S in the same routine (see build.sh). It has no relocations, no C
- * library and no writable static data: its state is one block that it allocates
- * on the first call and keeps in the runtime's cell.
+ * dispatch.S in the same routine (see build_runtime.py). It has no relocations,
+ * no C library and no writable static data: its state is one block that it
+ * allocates on the first call and keeps in the runtime's cell.
  *
  * Linux descriptors are indexes into a table of Windows handles. Paths are
  * UTF-8 with '/'; an absolute Linux path "/c/x/y" means "C:\x\y", and "C:/x" or
@@ -29,7 +29,7 @@ typedef void *HANDLE;
 
 /* ------------------------------------------------------------------ the import
  * table */
-/* Offsets come from imports.py through iat.h, as slot numbers. */
+/* Offsets come from build_runtime.py through iat.h, as slot numbers. */
 #include "iat.h"
 #define CALL(type, name) ((type)(iat[SLOT_##name]))
 

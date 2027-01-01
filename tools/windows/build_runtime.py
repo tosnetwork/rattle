@@ -2,6 +2,7 @@
 """Build the experimental x64 runtime from a disposable prototype export."""
 
 import hashlib
+import os
 import re
 import struct
 import subprocess
@@ -132,7 +133,7 @@ def build(root):
                     raise ValueError(f"unexpected {stem} relocation {kind}")
         subprocess.run(
             [
-                "ld.lld",
+                "ld.lld.exe" if os.name == "nt" else "ld.lld",
                 "-flavor",
                 "link",
                 "/nodefaultlib",
