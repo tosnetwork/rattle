@@ -100,6 +100,23 @@ def manifest_fixture(base=fixture):
 
 
 class MappingTests(unittest.TestCase):
+    def test_layout(self):
+        data = fixture()
+        check_image(data)
+        for offset, reason in [
+            (68, "x64 COFF header"),
+            (107, "entry point"),
+            (240, "unexpected directory 5"),
+            (407, "section permissions"),
+            (468, "noncontiguous sections"),
+            (0x4010, "IAT copy"),
+        ]:
+            with self.subTest(offset=offset):
+                broken = data.copy()
+                broken[offset] ^= 128
+                with self.assertRaisesRegex(ValueError, reason):
+                    check_image(broken)
+
     def test_long_path_manifest(self):
         with self.assertRaisesRegex(ValueError, "missing manifest"):
             check_image(fixture(), require_manifest=True)
@@ -149,23 +166,6 @@ class MappingTests(unittest.TestCase):
                 )
                 if end > 69632:
                     self.assertIn(b"boundResource0", result.stdout)
-
-    def test_layout(self):
-        data = fixture()
-        check_image(data)
-        for offset, reason in [
-            (68, "x64 COFF header"),
-            (107, "entry point"),
-            (240, "unexpected directory 5"),
-            (407, "section permissions"),
-            (468, "noncontiguous sections"),
-            (0x4010, "IAT copy"),
-        ]:
-            with self.subTest(offset=offset):
-                broken = data.copy()
-                broken[offset] ^= 128
-                with self.assertRaisesRegex(ValueError, reason):
-                    check_image(broken)
 
     def test_entry_prefix(self):
         from check_mapping import instance
