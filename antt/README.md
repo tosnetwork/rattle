@@ -86,6 +86,26 @@ The script checks both versions of a lemma. Omitting the required unfolding clau
 
 Use a trusted, stable installation path and private cache (see [packaging](docs/packaging.md)). Use `--no-cache` for independent checking. The Windows port uses conservative arena sizing. The process watcher samples the Windows working set. The Unix terminal and allocator failure hooks are unavailable on this host. This checks AnTT proofs only. See the [roadmap](../ROADMAP.md) for the separate work on the Rattle compiler and verified Windows targets.
 
+## Batch normal forms for bootstrap
+
+The Windows ARM64 bootstrap proposal groups generated values from one
+surface module. To use that mode with the checker on any supported host,
+give `nf --whole` the file followed by the declaration names in order.
+
+```sh
+antt nf --whole Lib.antt result_2 result_1 result_2
+```
+
+This form checks the module once and prints each full normal form in
+sequence, including repeats. Use names of declarations in the file or
+their full kernel names. A single-name query can also resolve names by
+elaborating them in the module context. The batch form does not perform
+that extra lookup. Core text and `--shared` still require one name.
+
+A failed request can leave the answers to earlier requests on stdout.
+Check the exit status before using or caching **any** output. The
+command adds no separators beyond the ordinary single-answer output.
+
 ## Standalone Linux checker
 
 From a clean checkout on x86-64 Linux with rustup, GNU coreutils and Bash, run the following from the repository root. Use a fresh absolute Cargo home without configuration overrides. The first build needs network access.

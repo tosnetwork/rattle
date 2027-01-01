@@ -1,0 +1,46 @@
+# Copyright 2026 TOS Network
+name: Windows bootstrap queries
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows/antt-whole]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  queries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            host: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            host: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Use the pinned native compiler
+        shell: pwsh
+        working-directory: antt
+        env:
+          HOST_TRIPLE: ${{ matrix.host }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $pin = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "(nightly-\d{4}-\d{2}-\d{2})"$').Matches.Groups[1].Value
+          if (!$pin) { throw 'Rust channel missing' }
+          $env:RUSTUP_TOOLCHAIN = "$pin-$env:HOST_TRIPLE"
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          "RUSTUP_TOOLCHAIN=$env:RUSTUP_TOOLCHAIN" >> $env:GITHUB_ENV
+          $version = rustc -vV
+          $version
+          if ($version -notcontains "host: $env:HOST_TRIPLE") { throw 'Wrong Rust host' }
+      - name: Check CLI flags and batch output on the native host
+        working-directory: antt
+        run: cargo test --locked -j 4 -p antt --test cli_flags -- --test-threads=2
