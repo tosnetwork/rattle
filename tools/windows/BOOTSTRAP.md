@@ -17,16 +17,34 @@ first failing native command in PowerShell 7.3 and later.
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 5cb489f86809b923fb2d2fa3ad480b9d547190c9
+$package = 'llvm-mingw-20261215-ucrt-x86_64'
+curl.exe -fsSL --retry 3 -o llvm.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$package.zip"
+if ((Get-FileHash llvm.zip).Hash -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') { throw 'LLVM archive mismatch' }
+tar.exe -xf llvm.zip
+$env:PATH = "$PWD/$package/bin;$env:PATH"
 python -B tools/windows/prototype.py C:\rt
 Push-Location C:\rt\antt
 cargo build --locked -j 4 -p antt --bin antt
 Pop-Location
 ```
 
-The script applies the compiler and library parts of
-[proposal 1704](https://github.com/anthropics/rattle/pull/1704) in a
-temporary index and checks the resulting Git trees. It preserves the local
+The script needs only the current commit, including in a shallow clone.
+It reads new files from `tools/windows/port` and edits to shared sources
+from `tools/windows/port.patch`. These come from the compiler and library parts of
+[proposal 1704](https://github.com/anthropics/rattle/pull/1704)
+at `5cb489f86809b923fb2d2fa3ad480b9d547190c9`, with local notice and
+driver changes. The Windows driver uses bootstrap.py instead of the Linux
+make.sh. The exporter builds the two runtime routines from the assembly
+and C sources in `tools/windows/runtime` using LLVM MinGW 20261215.
+It derives import slots from `object/src/windows.rt`, checks the object
+relocations, the linked dispatch section and both byte digests, then
+writes `blobs.rt` inside the export. On stages 2 and 3 and all nine
+bank images, the bootstrap also checks the full startup bytes at
+entry + 7 and looks for exactly one copy of the dispatch routine in
+the executable section. This does not prove which code paths reach it. Changes to either digest require
+review of the generated code. The hash identifies bytes and does not
+establish their correctness. The exporter uses a temporary Git
+index and checks both resulting source tree hashes before extraction. It preserves the local
 driver's failure reporting and output collision checks. It exports a clean
 tree with symlink contents materialized. The checkout remains unchanged.
 
@@ -63,11 +81,22 @@ the bank example in Dev, explicit `--baseline` and `-O3` modes with target check
 copy includes an explicit Windows target declaration. Each program must
 exit successfully with the exact expected output.
 
-The PE layout test checks the current four-section console format, entry
+The PE layout test checks the console layout, entry
 point, permissions, import descriptors and address tables. The runtime
 initializes its own pointers. This layout has no base relocation directory.
-The test rejects modifications to six layout fields. It cannot detect an
+The seed may emit four sections. Later stages and bank images must include
+a fifth, read-only resource section with the exact application manifest.
+The manifest opts into long paths on hosts with LongPathsEnabled set.
+The compiler never changes host policy. See [Microsoft’s path length requirements](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation).
+The test rejects changes to the layout and manifest. It cannot detect an
 arbitrary instruction change or prove that runtime fixups are correct.
+
+The exported Windows CLI compares protected filename suffixes without
+ASCII case distinctions, ignoring trailing spaces and dots for this check.
+This covers implicit modules and secondary import outputs. The shims step
+reads an existing Rust source before removal and permits regeneration only
+when it recognizes generated shims. Diagnostics and file operations use the
+original spelling. The normal Linux build retains its own path rules.
 
 The final compiler must reject unsupported proof commands, omitted
 `--unproved`, a Linux-only input and a type error. The experiment does
@@ -77,14 +106,17 @@ require separate work on the target model and the linked bytes.
 ## Checking the resulting programs
 
 After all three stages finish, use an x64 Visual Studio developer PowerShell
-in the exported tree. The mapping check assumes the experimental four-section
+in the exported tree. The mapping check assumes the experimental console
 layout. See [its trust boundary](mapping/README.md).
 
 ```powershell
 Set-Location C:\rt
 $out = 'rattle\build\windows-native'
-python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
-python -B tools/windows/check_abi.py
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe --heap rattle/compiler/backend/runtime_windows/src/blobs.rt "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+python -B tools/windows/check_abi.py --antt C:\rt\antt\target\debug\antt.exe
 ```
 
 The ABI test builds a DLL twice with MSVC, once as C and once as C++
@@ -92,7 +124,10 @@ with a C interface. The third-stage Rattle compiler builds each caller
 in Dev, explicit `--baseline` and `-O3` modes. Each direction checks mixed integer and floating
 arguments, stack arguments, a 24-byte structure passed and returned by
 value, and synchronous callbacks. A separate link must reject a missing
-export. These examples do not establish the complete calling convention.
+export. AnTT checks the [outgoing stack layout](mapping/README.md)
+of all six caller images. The regression also changes an immediate in
+a copy of the C baseline executable and requires a proof failure. These
+examples do not establish the complete calling convention.
 
 ## Checking Rattle contracts on the Windows host
 
@@ -120,6 +155,202 @@ The host trusts the seed, the compiler, Rust shims, DLL, enabled AnTT
 extensions and logic generation scripts. This experiment follows the
 separate proof command approach in proposal 1659.
 
+### Return-value experiment
+
+The Linux fixture and the linked Windows exit proof share
+`tools/windows/return_spec.antt`. Before the contract check the driver
+captures the source and specification bytes. After the theorem succeeds
+it checks both files against those snapshots. It hands the original
+bytes to the Windows experiment before running the negative controls.
+AnTT imports the specification as `WindowsMapping.Contract` and checks
+the projected exit DWORD against its `expected` declaration. The
+standalone replay uses the checked-in specification without rerunning
+the Linux proof. A test changes only the expected value to 7 and requires
+the unchanged Dev and Baseline images to fail at `exitRequest`.
+
+This shares an input between two checks. It does not translate a Linux
+theorem into a Windows theorem or establish that compilation preserves
+the MIR contract. The Windows build adds a dual-target header and a Windows
+entry calling the function. Stage three builds three PE files with
+`--unproved`. Each must exit silently with status 3. Baseline calls a
+separate function. Its linked check requires both frames and the shared trap.
+
+For all three modes, replay from the exported rattle directory with
+
+```powershell
+$dir = "build/proof-host/return-sample"
+python -B ../tools/windows/check_mapping.py --antt ../antt/target/debug/antt.exe --heap compiler/backend/runtime_windows/src/blobs.rt --return-sample "$dir/dev.exe" "$dir/O3.exe"
+python -B ../tools/windows/check_mapping.py --antt ../antt/target/debug/antt.exe --heap compiler/backend/runtime_windows/src/blobs.rt --baseline-return "$dir/baseline.exe"
+$env:RETURN_IMAGE = "$dir/dev.exe"
+$env:RETURN_BLOBS = "compiler/backend/runtime_windows/src/blobs.rt"
+$env:RETURN_ANTT = "../antt/target/debug/antt.exe"
+python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
+```
+
+AnTT checks the Dev/O3 constant-return bytes, relative target arithmetic
+and text preservation under the mapping model. Python checks the launch
+sequence, dispatch selector, handler and TerminateProcess import. Negative
+tests change seven Dev and eight Baseline fields without executing any changed image. This follows
+the linked-code comparison in community proposal 1704 at `5cb489f86`.
+The check trusts the extraction, runtime bytes and x64 interpretation.
+It does not prove the intervening execution, Windows process semantics
+or preservation of the Linux contract by Windows code generation.
+
+For Dev and O3, `leafExecution` checks the relative call, constant move and
+return in a projection of the assembler's `Machine.antt` and `Loaded.antt`.
+The projection retains RAX, RSP and memory. It reuses the selected clauses
+for register updates, sign extension, calls, execution, destinations and
+instruction preconditions. The image must fit below the model's 47-bit
+user address limit. With eight accessible bytes below RSP, the return
+target is the instruction after the call, RSP is restored and RAX is 3.
+Only the pushed word may change in memory. The projection omits other registers,
+flags, fault handling and the system exit path. The projection has no
+general equivalence proof to the full assembler semantics.
+
+The `leafFetch` theorem connects that result to the five bytes of the
+relative call and the six bytes of the function in the linked PE.
+It assumes the extracted file bytes, the resolved mapping of the text
+section at the call and a pushed word disjoint from the image. It checks
+E8 and its four little-endian displacement bytes before the push, B8
+and its four immediate bytes after the push, and C3 after the move.
+Changing either body opcode must fail both the original byte check and
+this fetch check. A bad value or call target prevents the execution
+lemma from being proved, so both the fetch and exit lemmas remain unchecked.
+A separate test reverses only the four file bytes for the relative displacement,
+leaving the decoded operand unchanged. The fetch lemma must fail and the
+exit request must remain unchecked.
+
+These three encodings follow the assembler's `specs/Encoding.antt`.
+The model assumes x64 mode, executable text, valid writable stack access
+and no interference. It does not verify a general x64 decoder, prove that
+startup reaches this call or derive Windows process behavior.
+
+In Baseline, let `s` denote RSP on entry to main and `limit` denote R15.
+The checked prologues save RBP and subtract 80 bytes from the new frame
+pointer. The outer candidate is `s - 88`. A return address and the second
+saved RBP put the inner candidate at `s - 184`. AnTT checks both guard
+targets, the nested call, the immediate 3, spill bounds and frame restoration
+arithmetic. With addresses in the nonnegative signed range and 184 bytes
+available both comparisons pass. With 88 through 183 bytes the inner guard
+branches to the trap. With less than 88 bytes the outer guard branches
+to the trap. The natural-number frame bounds assume subtraction does
+not wrap. The separate branch calculation uses the assembler's 64-bit
+`wrap` and `flip_sign` from Machine.antt and projects the signed
+`CMP` and `JL` onto the candidates at depths 88 and 184. For a stack
+pointer and limit in the nonnegative signed range, even a candidate
+that wraps below zero compares less than the limit. Replacing signed
+comparison with unsigned comparison must fail the trap proof.
+
+The branch lemmas compare the taken RVA with the trap using the linked
+forward displacements. On the normal path `exitRequest` also requires
+both projected guards to fall through. Python pins the instruction
+patterns including the zero extension and trap. The branch calculation
+assumes execution reaches each comparison with the stated candidate.
+It does not prove that an earlier frame write succeeds, model a fault
+or execute the trap handler.
+
+For the normal path, the Baseline mapping project rechecks the little-endian
+load and store definitions from the assembler's `specs/Machine.antt` and
+the corresponding lemmas from `lemmas/Bytes.antt`. The source ranges and
+SHA-256 digests in `stack_memory.py` pin these excerpts after newline
+normalization. Review any upstream changes before updating the pins.
+
+For arbitrary initial bytes, the model pushes the two return addresses
+from this image, saves both frame pointers and spills the result twice.
+It checks both saved frame pointers and continuations at their respective
+returns, the inner reload and the outer reload after zero extension.
+The tests reject a model where the outer spill and reload alias the saved
+frame pointer. They also check that source drift in either excerpt stops
+generation. These claims assume the decoded instruction effects, valid
+stack access and no intervening writes. They do not establish an execution
+trace from the entry point or a Windows executable theorem.
+
+### Exit request in the return fixture
+
+For Dev and O3, `exitRequest` derives the result by applying `leafFetch`
+to the same file, base, initial core and import replacements used for
+the exit check. It assumes the initial eight import bytes at the
+absolute slot agree with the resolved image. It proves that pushing
+the return address preserves them and reads the word from the resulting
+memory. The projected move and return do not change memory. Changing
+only the exit theorem's immediate-byte premise from 3 to 7 must fail.
+For Baseline the exit theorem applies `baselineMemory` under the stack
+limit, frame pointer and image bounds. The initial eight import bytes
+must agree with the resolved image, and the whole image must be disjoint
+from the frame interval [s − 184, s + 8), where s is the incoming stack
+pointer. The result and import word are read from the same memory after
+all six writes. The `stack_keeps` regression permits a one-byte overlap
+with the outer return address and requires AnTT to reject the claim.
+The normal Baseline exit proof requires the initial text mapping and
+104 file bytes. The projected reads cover the five-byte call, 51 bytes
+of main and 48 of its callee, through each RET. The unused UD2 suffixes
+and the trap are outside this path. Each store splits the reads into
+a new memory state. Returning from the callee does not write memory,
+so its final instructions and the caller's conversion and spill share
+one state. The last state must equal the memory used for the result
+and import reads.
+
+AnTT checks the fixed encodings and little-endian operand bytes at
+these addresses. Changing only one file premise for the nested call
+must fail `frameFetch` and prevent checking `exitRequest`. The path
+and write order are supplied by the projection.
+
+The Baseline exit theorem also applies the assembler's projected
+instruction semantics to both calls, both frame setups, the immediate
+move, the byte zero extension and both epilogues. The two relative
+call targets and both return PCs must be user addresses under the
+assembler's 47-bit bound. The comparison and conditional jump in each
+prologue use the separate signed guard lemmas above. The normal-path
+register proof starts before the first call with arbitrary RAX and RBP
+and RSP equal to s + 8. It checks both RET destinations, restores the
+initial RSP and RBP, and leaves RAX equal to the linked immediate and
+memory equal to the stack model's final state. Changing only the RSP
+restore from RBP + 8 to RBP must invalidate the epilogue proof.
+
+These are projections of the assembler model on the three registers
+and memory. The encoded bytes and projected operations are supplied
+separately. No general decoder, hardware refinement, memory permissions
+or absence of faults is established here.
+
+The extracted comparisons form an ordered
+chain through the first 15 equality branches in dispatch. AnTT checks
+that 231 reaches the exit_group handler and that the low 32 bits of
+the projected result are 3. It checks the sign-extended process handle
+against all ones, the import offset against the TerminateProcess slot
+and the eight-byte read against the loader's replacement bytes at
+offset 448. Python checks the DLL and name, the register moves and
+the pinned runtime. The tests change only the model input after those
+checks to detect an earlier branch matching 231 and a shifted import.
+
+This assumes the launch instructions preserve the returned value in RDI,
+the stack switch succeeds, the dispatch prologue preserves EAX and RDI,
+and the import remains bound as supplied by the loader. It does not prove
+that the replacement pointer names the real API, that the API succeeds
+or that Windows reports this exit code. Native execution tests the last
+property separately.
+
+### WinUser exit replay
+
+With the manual workflow's `winuser` option, the proof host also replays
+a single termination event per return fixture. To run this on a fresh
+Windows export, add `--winuser-exit PATH` to the prover command. PATH must
+be a Git checkout containing the WinUser tree pinned in `winuser.py`.
+The workflow fetches revision `b52d69f191` into the original checkout.
+Set `WINUSER_REPOSITORY` to the same checkout for the negative replay test.
+
+The runner hashes each PE before checking, verifies its identity before
+execution, and pairs the digest with the process status. The replay
+rechecks the bytes against the digest. AnTT checks the existing exit
+request together with the WinUser rule for starting TerminateProcess on
+the current process. It asks whether the model permits the observed DWORD.
+Tests reject a changed image, an invalid DWORD and a substituted status
+of 2 for the fixture that returns 3. The model also rejects a zero handle.
+
+This uses the unmodified Foundation rules in a temporary project. A
+single event from the initial model state does not establish the actual
+API trace, the success of every Windows termination request or a theorem
+for arbitrary programs. As elsewhere, use an isolated trusted directory.
+
 ## Local compiler preview archive
 
 Run `python -B tools/windows/package.py COMMIT` after the bootstrap,
@@ -130,21 +361,187 @@ builds in a separate temporary directory with a restricted PATH.
 The test runs [the preview installer](INSTALL.md) with the digest of a second
 identical archive. It checks each installed file against the build inputs
 and uses Windows PowerShell to compile an example with the seven
-packaged libraries. It does not test a separate clean operating system.
+packaged libraries. It moves the installation to a different path containing
+spaces and Unicode, repeats all three builds, and checks executable bytes
+and program output for each mode. This comparison covers the packaged
+example. External source paths can still appear in compiler output.
+The packaging test runs on the same operating system as the build.
 
 This archive is limited to the unproved compiler. The proof driver and
 its DLL are experimental and stay outside the archive. No release is
 published by the workflow.
 
+### Rebuild the preview on a second Windows x64 VM
+
+Select `reseed` when dispatching `windows-bootstrap.yml`. The first VM
+uses the pinned external seed and transfers the unproved archive as a
+one-day workflow artifact. A different VM checks the archive against the
+builder's digest, verifies the installed contents and requires the same
+source revision. It uses the installer from its own checkout. It repeats
+the source export, runtime and AnTT builds, three compiler stages and
+packaging with the installed compiler as its only compiler seed.
+Both the optimized compiler and the complete ZIP must match byte for byte.
+
+Both builds use the same export path and toolchain pins. This checks
+whether the kit can reproduce itself across hosts. It still trusts the
+first seed and the workflow. The rebuild downloads build dependencies.
+Only the separate installation smoke test runs without network access.
+
 ## Runtime smoke tests
 
-Run `python -B tools/windows/check_runtime.py` in the exported tree
-after bootstrap. The script uses the pinned everyday and soak programs
-from proposal 1704, compiled with target checks in Dev, explicit `--baseline` and `-O3` modes.
+Run `python -B tools/windows/check_runtime.py --antt D:/rt/antt/target/debug/antt.exe` in the exported tree
+after bootstrap. The script uses the everyday and soak programs in `rattle/tests/windows`
+from Qubitpage’s proposal #1704 (`5cb489f86`), compiled with target checks in Dev, explicit `--baseline` and `-O3` modes.
 Each runs in a fresh temporary directory. The first checks 17 results
 including accented arguments and filenames, filesystem errors, clocks,
-mutexes and 200 MiB of allocation. The second runs six workers for five
+mutexes and 200 MiB of allocation. The harness compares all 17 lines in order, then
+runs the program again with `panic`. Windows must exit 101 with empty
+stdout and the requested panic message on stderr. The second runs six workers for five
 seconds with repeated allocations, files, channels and local TCP echo.
 It must report a positive number of completed rounds with zero failures.
 This short test does not measure memory growth or cover allocation
 failure. No external network connection is required.
+
+### Unnamed stream pairs
+
+The preview implements `UnixStream::pair()` over private IPv4 loopback
+TCP sockets. Both endpoints use exclusive ephemeral binds on 127.0.0.1.
+The runtime checks the accepted peer before returning either descriptor.
+A connection from an unrelated client causes setup to fail. The runtime
+waits up to five seconds for a nonblocking connection and reports both
+addresses as unnamed. A write after the final peer descriptor closes
+returns a broken pipe error.
+
+This requires local TCP access and available ports. TCP buffering,
+resource limits and concurrent close timing can differ from Linux.
+Named Unix sockets, descriptor passing and datagram pairs remain
+unsupported. There is no Windows socket theorem.
+
+The native runtime checks also compile the existing `net/threads` and
+`net/sockets` cases for Windows and compare their complete outputs in
+all three modes. A separate 32-round test exercises cloned descriptors,
+nonblocking reads, half-close, reverse traffic and descriptor reuse.
+Set `STREAM_PAIR_CC` to an x64 host Clang executable when running
+`test_build_runtime.py` to exercise setup failures with simulated Winsock
+calls. The workflow uses its pinned Windows compiler for this test.
+
+### Loopback multicast
+
+For IPv4 UDP sockets bound to 127.0.0.1 the runtime requests loopback
+multicast routing if Winsock reports no selected interface. It serializes
+that decision with explicit interface updates. A failed query or update
+leaves the successful bind intact. The host must support local multicast.
+
+On a cold host the first IPv4 multicast send can return WSAENETUNREACH
+before any local membership. Only for a datagram with a loopback source
+and loopback multicast interface, the runtime briefly joins and leaves
+the destination group on a private socket and closes it before retrying
+once. This can initialize host routing for other processes. It never
+changes the sender's TTL or group membership. Failed setup preserves the
+original send error. A failed retry reports its own error.
+
+Datagram bind, sendto and setsockopt retain the socket across their
+Winsock calls. A concurrent close frees the descriptor slot for reuse
+but defers closing the native socket until the last such operation returns.
+The descriptor lock protects the active list and is released before I/O.
+Closing a datagram socket scans the outstanding operations. This does not
+change lifetime handling for other socket operations.
+
+The network acceptance test compares the initial unicast TTL in
+`net/options.rt` against an independent loopback socket on that host.
+Every remaining value, including the multicast TTL and the received
+datagram, uses the original fixture. The standalone comparison still
+uses the original Linux output including the initial TTL.
+
+## TLS index at startup
+
+The preassembled x64 startup routine now executes `mov eax,eax`
+(`89 c0`) immediately after the indirect call to
+[TlsAlloc](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-tlsalloc).
+This makes the unsigned DWORD result explicit before the runtime
+uses RAX for 64-bit addressing. The [Windows x64 return convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention#return-values)
+leaves unused register bits unspecified. The subsequent comparison
+still rejects indices at or above 64. Direct access to the first 64
+TEB slots remains a platform assumption.
+
+The local `prestart.S` includes the instruction after the TlsAlloc
+call from proposal 1704 at `5cb489f86`. This inserts two bytes at offset 50 of the
+937-byte routine. No other bytes change. The bootstrap checks the
+linked sequence in stages 2 and 3 and all nine bank programs. The
+external seed supplies the runtime in stage 1, so the stage 1 executable
+itself is outside this check. In addition to the byte regression,
+the workflow applies the [conditional AnTT return model](mapping/README.md#return-from-tlsalloc)
+to stages 2 and 3 and the three final bank images.
+
+## Heap segment alignment on x64
+
+The segment allocator in `library/heap/src/vacant.rt` retries an
+unaligned mapping by adding the excess above the previous 2 MiB
+boundary to its length. This works best when the next mapping ends
+at the same address. For private anonymous requests from 2 MiB minus
+16 bytes up to but excluding 4 MiB, the dispatcher asks VirtualAlloc
+for top-down placement. This includes other anonymous requests of
+those sizes. Thread stack requests retain the default placement.
+The existing allocator fallback still handles gaps and races.
+
+The native bootstrap compares the complete output of
+`tests/library/pointers/heap/rebuild.rt` against `rebuild.stdout` in
+all three modes. This includes the adjacency threshold, concurrent
+allocation and reclamation, and a large allocation across rebuilds.
+
+## Native x64 file links
+
+The experimental dispatcher uses CreateSymbolicLinkW, CreateHardLinkW
+and FSCTL_GET_REPARSE_POINT. Creating symbolic links needs the Windows
+privilege or [Developer Mode](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createsymboliclinkw).
+The runtime returns a permission error if the host denies creation.
+It chooses directory links for targets that are already directories
+relative to the link's parent, and file links for missing targets.
+The directory probe ignores trailing separators while the stored symbolic
+target retains them.
+A dangling file link cannot later become a directory link automatically.
+
+The read operation supports relative symlinks and drive-qualified targets
+in the runtime's /c/ form. It converts the counted target to UTF-8 before
+truncating, without adding a terminator. The standard library reserves
+4096 bytes including the terminator. Creation and reads reject targets
+above 4095 UTF-8 bytes with ENAMETOOLONG. Link metadata can still
+report the full encoded length of an external target. Junctions and UNC targets are
+outside this model. Only zero flags are accepted for linkat. The native
+tests exercise real link operations in temporary directories. The runtime
+does not yet have a Windows filesystem theorem.
+
+### Observe x64 mappings in a Rattle process
+
+The native runtime check compiles `page_observation.rt` with stage 3 in
+Dev, baseline and O3. The fixture calls the core page operations with
+lengths just below and at each heap selector boundary. It calls
+`kernel32.dll:VirtualQuery` on its own mapping to check the reservation
+base, committed private read/write pages and rounded length. Immediately
+after returning the whole mapping it checks for MEM_FREE. A decommitted
+reservation would fail that check. The single-threaded fixture assumes
+no intervening reuse of the address before the query. Sequential probes
+may reuse a released address.
+
+These snapshots exercise the linked runtime. They do not observe the
+VirtualAlloc flags or individual intermediate API calls, model
+VirtualQuery in WinUser or prove the executable.
+
+The runtime check requires the native AnTT checker. It checks the three
+images against the linked heap selector before execution. The fixture
+reports ten decimal fields per pair of queries. They give the requested
+size and address, committed extent, region base, allocation base, packed
+state and protection, type, then the free region base, extent and state.
+The checker validates four rows per image in order. It passes only parsed
+integers to a separate AnTT project using the local mapping mounts.
+
+`page_query.antt` models the owner lookup in `allocation_of` for these
+snapshots. A failed query yields zero. For a free region the owner is
+zero for every possible value of the undefined allocation base. For
+each observed pair AnTT checks the committed owner and attributes,
+the page-rounded length and the free interval. The coverage lemma
+applies to every byte of the request. These are conditional statements
+about the reported records. They trust the fixture, successful 48-byte
+queries, field decoding, native nat extension and OS observations.
+They leave concurrent reuse, partial unmaps, other addresses and
+instruction-level correctness of the query routine open.

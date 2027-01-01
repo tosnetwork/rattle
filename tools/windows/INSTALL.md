@@ -49,3 +49,16 @@ mounted read-only. The staging digest checks the handoff from the build
 job. It does not authenticate the publisher. The container has a fresh
 filesystem and shares the host kernel. Record a separate machine run
 before claiming independent host acceptance.
+
+On the dedicated `windows/clean-install` branch, a successful bootstrap
+also transfers the unproved preview ZIP and both PowerShell scripts to
+a second hosted Windows Server 2025 VM. The test artifact is available
+to repository readers for one day. It is an experimental CI input,
+without release signing or a Windows correctness theorem.
+
+The receiving job has no checkout. It compares VM UUIDs and checks
+all three file digests against the build job's outputs before running
+the same offline Server Core test as ContainerUser. The VM comparison
+distinguishes guest systems, without requiring separate physical hosts.
+The digests detect transfer differences. Trust still rests on the build
+job and the CI service.

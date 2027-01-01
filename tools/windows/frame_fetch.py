@@ -1,0 +1,107 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+"""Read the normal Baseline path in order, splitting at each stack write."""
+
+from struct import unpack_from
+
+
+def encoded_word(n):
+    return [f"({n} / {256**i} % 256)" for i in range(4)]
+
+
+def frame_blocks(data, index, call, main, get):
+    def operand(pc):
+        return encoded_word(unpack_from("<I", data, pc)[0])
+
+    save = list(bytes.fromhex("48896c24f8"))
+    guard = list(bytes.fromhex("488d6c24f8488d45b0493bc70f8c"))
+    enter = list(bytes.fromhex("488be0"))
+    spill = list(bytes.fromhex("488945e8"))
+    restore = list(bytes.fromhex("488b45e8488d6508488b6d00c3"))
+    # (memory generation, first RVA, expected encoding). RET reads the
+    # stack without writing it, so two disjoint runs use generation 5.
+    return [
+        (0, call, [232, *operand(call + 1)]),
+        (1, main, save),
+        (2, main + 5, [*guard, *operand(main + 19), *enter, 232, *operand(main + 27)]),
+        (3, get, save),
+        (
+            4,
+            get + 5,
+            [
+                *guard,
+                *operand(get + 19),
+                *enter,
+                184,
+                *encoded_word(f"baselineImmediate{index}"),
+                *spill,
+            ],
+        ),
+        (5, get + 35, restore),
+        (5, main + 31, [15, 182, 192, *spill]),
+        (6, main + 38, restore),
+    ]
+
+
+def file_byte(data, pc):
+    return data[pc]
+
+
+def frame_fetch(data, index, call, main, get):
+    blocks = frame_blocks(data, index, call, main, get)
+    rows = [
+        (step, pc + i, byte) for step, pc, run in blocks for i, byte in enumerate(run)
+    ]
+    expected = (
+        set(range(call, call + 5))
+        | set(range(main, main + 51))
+        | set(range(get, get + 48))
+    )
+    if len(rows) != 104 or {pc for _, pc, _ in rows} != expected:
+        raise ValueError("incomplete Baseline instruction coverage")
+    sep = "\n    × "
+    inputs = sep.join(f"(file {pc} ≡ {file_byte(data, pc)})" for _, pc, _ in rows)
+    outputs = sep.join(f"(m{k} (b + {pc}) ≡ {byte})" for k, pc, byte in rows)
+    names = ", ".join(f"h{i}" for i in range(len(rows)))
+    evidence = ",\n   ".join(
+        f"read{k} {pc} omega omega ∙ h{i}" for i, (k, pc, _) in enumerate(rows)
+    )
+    memory = ""
+    keeps = ""
+    layout = f"sample{index}"
+    writes = [
+        ("s", f"(b + {call + 5})"),
+        ("(s - 8)", "bp"),
+        ("(s - 96)", f"(b + {main + 31})"),
+        ("(s - 104)", "(s - 8)"),
+        ("(s - 128)", f"baselineImmediate{index}"),
+        ("(s - 32)", "(readWord 8 (s - 128) m5 % 256)"),
+    ]
+    for k, (address, value) in enumerate(writes):
+        args = f"8 {address} {value} m{k}"
+        memory += f"  let m{k + 1} = stored {args} in\n"
+        keeps += f"""  let read{k + 1} : (i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
+        → m{k + 1} (b + i) ≡ file i =
+        λ i lo hi. (stored_writes {args}).keeps (b + i) omega ∙ read{k} i lo hi in
+"""
+    return f"""
+abbrev frameFile{index} : (ℕ → ℕ) → Type 0
+frameFile{index} file =
+    {inputs}
+
+abbrev frameFetched{index} : (ℕ → ℕ) → ℕ → ℕ → ℕ → Type 0
+frameFetched{index} m0 b s bp =
+{memory}    (m6 ≡ stack_final m0 s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index})
+    × {outputs}
+
+frameFetch{index} : (m0 file replacement : ℕ → ℕ) (b s bp : ℕ)
+  → 184 ≤ s → (b + {layout}.size ≤ s - 184) ⊎ (s + 8 ≤ b)
+  → ((i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
+     → m0 (b + i) ≡ resolve {layout} (load {layout} file 0) replacement i)
+  → frameFile{index} file → frameFetched{index} m0 b s bp
+frameFetch{index} m0 file replacement b s bp room separate mapped ({names}) =
+{memory}  let read0 : (i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
+        → m0 (b + i) ≡ file i =
+        λ i lo hi. mapped i lo hi ∙ resolved_text {layout} file 0 replacement i lo hi in
+{keeps}  (refl, {evidence})
+"""

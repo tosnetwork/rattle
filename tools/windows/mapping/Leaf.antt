@@ -1,0 +1,73 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+abbrev pub LeafResult : Core → ℕ → ℕ → ℕ → ℕ → Type 0
+LeafResult s next offset body value =
+    let call = Relative Call offset in
+    let mov = MovAbs Rax value in
+    let t = execute call next 0 s in
+    let u = execute mov (body + 5) 0 t in
+    let v = execute Ret (body + 6) 0 u in
+    CanExecute call next s
+      × (destination call next s ≡ body)
+      × CanExecute mov (body + 5) t
+      × (destination mov (body + 5) t ≡ body + 5)
+      × CanExecute Ret (body + 6) u
+      × (destination Ret (body + 6) u ≡ next)
+      × (v.register Rsp ≡ s.register Rsp)
+      × (v.register Rax ≡ 3)
+      × Writes (s.register Rsp - 8) 8 s.bytes v.bytes
+
+pub leaf_run : (s : Core) (next offset body value : ℕ)
+  → 8 ≤ s.register Rsp → next < 2 ^ 47 → body < 2 ^ 47
+  → displace next offset ≡ body → value ≡ 3
+  → LeafResult s next offset body value
+leaf_run s next offset body value room fits valid dest result =
+    let back = read_back (s.register Rsp - 8) next s.bytes (omega only fits) in
+    let top : s.register Rsp - 8 + 8 ≡ s.register Rsp = omega in
+    let target : IsUserAddress (displace next offset) = rw dest valid in
+    let ok : IsUserAddress (load 8 (s.register Rsp - 8)
+        (stored 8 (s.register Rsp - 8) next s.bytes)) = rw back fits in
+    ((target, room), dest, tt, refl, ok, back, top, result,
+     stored_writes 8 (s.register Rsp - 8) next s.bytes)
+
+-- Exact encodings for E8 cd, B8 id and C3 only. Byte addresses here
+-- are RVAs. Each fetch uses the memory of its own instruction state.
+abbrev pub Encoded32 : (ℕ → ℕ) → ℕ → ℕ → ℕ → Type 0
+Encoded32 mem b p n =
+    (mem (b + (p + 1)) ≡ n % 256)
+      × (mem (b + (p + 2)) ≡ n / 256 % 256)
+      × (mem (b + (p + 3)) ≡ n / 65536 % 256)
+      × (mem (b + (p + 4)) ≡ n / 16777216 % 256)
+      × (n < 4294967296)
+
+abbrev pub pushed : Core → ℕ → ℕ → ℕ → Core
+pushed s b pc off = execute (Relative Call off) (b + (pc + 5)) 0 s
+
+abbrev pub Fetched : Core → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Fetched s b pc off body value =
+    let t = pushed s b pc off in
+    let u = execute (MovAbs Rax value) (b + body + 5) 0 t in
+    (s.bytes (b + pc) ≡ 232)
+      × Encoded32 s.bytes b pc off
+      × (t.bytes (b + body) ≡ 184)
+      × Encoded32 t.bytes b body value
+      × (u.bytes (b + (body + 5)) ≡ 195)
+      × LeafResult s (b + (pc + 5)) off (b + body) value
+
+pub push_keeps : (s : Core) (b pc off i : ℕ)
+  → (b + i < s.register Rsp - 8) ⊎ (s.register Rsp ≤ b + i)
+  → 8 ≤ s.register Rsp
+  → (pushed s b pc off).bytes (b + i) ≡ s.bytes (b + i)
+push_keeps s b pc off i apart room =
+  (stored_writes 8 (s.register Rsp - 8) (b + (pc + 5)) s.bytes).keeps (b + i) omega
+
+abbrev pub leaf_output : Core → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+leaf_output s b pc off body value =
+    let t = pushed s b pc off in
+    let u = execute (MovAbs Rax value) (b + body + 5) 0 t in
+    (execute Ret (b + body + 6) 0 u).register Rax
+
+pub fetched_output : (s : Core) (b pc off body value : ℕ)
+  → Fetched s b pc off body value → leaf_output s b pc off body value ≡ 3
+fetched_output s b pc off body value (_, _, _, _, _, (_, _, _, _, _, _, _, result, _)) = result

@@ -8,7 +8,15 @@ Our goal is to let developers **build, run and verify Rattle programs entirely o
 
 ### Where we are
 
-At `76d93816b`, [Rattle targets x86-64 Linux](rattle/README.md). Our [Windows checkout test](https://github.com/tosnetwork/rattle/actions/runs/53083987388/job/164380018386) passed on Windows Server 2025 with automatic CRLF conversion enabled. We transferred 60 AnTT inputs and [replayed them on Linux](https://github.com/tosnetwork/rattle/actions/runs/53083987388/job/164380530821). This establishes checkout compatibility. Native Windows compilation, execution and proof checking remain open.
+The Windows experiments below run on native hosts without WSL. The verified executable target remains x86-64 Linux.
+
+| Milestone | Evidence on Windows | Remaining work |
+|---|---|---|
+| 1. AnTT on x64 | [Native proofs and cache checks](https://github.com/tosnetwork/rattle/actions/runs/53103263967) and [Rattle contracts](https://github.com/tosnetwork/rattle/actions/runs/53112205379) passed. | Retain these regression tests. The contracts describe Linux behavior. |
+| 2. Compiler and runtime | The [x64 preview](tools/windows/BOOTSTRAP.md) runs `bank` and [calls MSVC code in both directions](https://github.com/tosnetwork/rattle/actions/runs/53120947246). | Resolve or document [corpus differences](tools/windows/CORPUS.md), including networking and process termination. |
+| 3. Self-hosting and distribution | [Three-stage x64 bootstrap](https://github.com/tosnetwork/rattle/actions/runs/53107080350) and [offline installation on a second host](https://github.com/tosnetwork/rattle/actions/runs/53122196790) passed. | The preview depends on an external compiler seed. Reproducible release packaging remains open. |
+| 4. Executable verification | The [conditional x64 model](tools/windows/mapping/README.md) checks PE layout and selected startup and ABI properties. | Connect the linked bytes to the MIR contracts and prove execution under a Windows model. |
+| 5. ARM64 | A [native sample](https://github.com/tosnetwork/rattle/pull/320) returned 42 as predicted by its model. | Complete the compiler bootstrap, runtime, distribution and ARM64 executable proofs. |
 
 For current build instructions, see [Getting Started](README.md#getting-started).
 
@@ -42,5 +50,3 @@ These are reports from other projects. Reproduce the relevant results in this fo
 | [Windows x86-64 proposal #1704](https://github.com/anthropics/rattle/pull/1704) · `5cb489f86` | PE32+ emission, Windows runtime, DLLs and callbacks. The author reports 462 of 466 programs matched Linux on Windows Server 2022 and 2025. Investigate the other four cases. | The report compares generated functions and describes system-layer differences. It provides no whole-program Windows theorem. Desktop Windows was outside that test. |
 | [Windows ARM64 proposal #1659](https://github.com/anthropics/rattle/pull/1659) · `8d3ca7598` | Native AnTT, a self-hosting compiler driver, Windows library support and a separate proof checker. | The reported bootstrap omits proof checking. The separate checker verifies claims about x86-64 Linux programs. |
 | [Rattle Foundation preview 4](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.4) · [project report](https://github.com/anthropics/rattle/issues/1808) | Windows x86-64 packages for AnTT and Rattle provide a reference for installation and native build and run workflows. | The project reports program proofs on Linux for this preview. A Windows download alone establishes no Windows verification guarantee. |
-
-The first practical deliverable is a Windows CI run that builds AnTT and checks a valid proof and a deliberately invalid proof without leaving the Windows host.

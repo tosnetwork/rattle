@@ -1,0 +1,136 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+"""Decode the ordered EAX checks up to exit_group in the pinned dispatch."""
+
+from struct import unpack_from
+
+from leaf_fetch import fetch_inputs
+
+
+def comparisons(data, dispatch):
+    pos = dispatch + 179
+    end = dispatch + 320
+    rows = []
+    while pos < end:
+        if data[pos : pos + 2] == b"\x83\xf8":
+            number = unpack_from("<b", data, pos + 2)[0] % (1 << 32)
+            pos += 3
+        elif data[pos] == 0x3D:
+            number = unpack_from("<I", data, pos + 1)[0]
+            pos += 5
+        else:
+            raise ValueError("unexpected dispatch comparison")
+        if data[pos : pos + 2] != b"\x0f\x84":
+            raise ValueError("unexpected dispatch branch")
+        pos += 6
+        dest = pos + unpack_from("<i", data, pos - 4)[0]
+        if not dispatch <= dest < len(data):
+            raise ValueError("unexpected dispatch target")
+        rows.append((number, dest))
+    if pos != end or len(rows) != 15:
+        raise ValueError("unexpected dispatch extent")
+    return rows
+
+
+def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=None):
+    branch = str(dispatch + 320)
+    for n, target in reversed(comparisons(data, dispatch)):
+        branch = f"cond (eqb eax {n}) {target} ({branch})"
+    selector = unpack_from("<I", data, call + 9)[0]
+    handle = unpack_from("<i", data, dispatch + 1599)[0] % (1 << 64)
+    slot = unpack_from("<i", data, dispatch + 1606)[0]
+    guard_claim = guard_proof = ""
+    if baseline:
+        guard_claim = f"frameFetched{index} m b s bp × guardsPassed{index} b s limit × "
+        guard_proof = f"frameFetch{index} m file replacement b s bp omega separate mapped bytes, bothPass{index} b s limit low room, "
+        second = unpack_from("<I", data, main + 27)[0]
+        run = f"m s bp ax (b + {call + 5}) (b + {main + 31}) {back} {second} baselineImmediate{index}"
+        guard_claim += f"frameCalls{index} b s × FrameRun {run} × "
+        guard_proof += (
+            f"frameControl{index} b s omega fits, "
+            f"frame_run {run} omega low (baselineMemory{index} m b s bp limit omega low room word), "
+        )
+        args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
+        parameters = "(m : ℕ → ℕ) (s bp ax limit : ℕ) (file replacement : ℕ → ℕ)"
+        binders = "m s bp ax limit file replacement fits low room word separate bound mapped bytes"
+        image = f"(load sample{index} file 0)"
+        resolved = f"(resolve sample{index} {image} replacement)"
+        word_address = f"(b + {iat + slot})"
+        memory = f"(stack_final {args})"
+        premise = f"""  → b + sample{index}.size ≤ 2 ^ 47
+  → s + 8 ≤ 9223372036854775808 → limit + 184 ≤ s → bp < 18446744073709551616
+  → (b + sample{index}.size ≤ s - 184) ⊎ (s + 8 ≤ b)
+  → ((i : ℕ) → i < 8 → m (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))
+  → ((i : ℕ) → sample{index}.text ≤ i → i < sample{index}.writable
+     → m (b + i) ≡ {resolved} i)
+  → frameFile{index} file"""
+        result = f"stack_output {args}"
+        proof = f"stack_read_result {args} (baselineMemory{index} m b s bp limit omega low room word) ∙ baselineValue{index}"
+        word_proof = f"""stack_keeps {args} {word_address} omega omega
+    ∙ load_cong 8 {iat + slot} {word_address} {resolved} m same
+    ∙ exitWord{index} {image} replacement"""
+        where = f"""
+  where
+    same : (i : ℕ) → i < 8
+      → m (b + {iat + slot} + i) % 256 ≡ {resolved} ({iat + slot} + i) % 256
+    same i inside =
+      let addr : b + {iat + slot} + i ≡ b + ({iat + slot} + i) = omega in
+      rw (addr, bound i inside) refl"""
+    else:
+        value = unpack_from("<I", data, main + 1)[0]
+        args = f"s b {call} {back} {main} {value}"
+        _, inputs, names = fetch_inputs(data, index, call, main)
+        parameters = "(s : Core) (file replacement : ℕ → ℕ)"
+        binders = f"s file replacement {names} bound"
+        image = f"(load sample{index} file 0)"
+        resolved = f"(resolve sample{index} {image} replacement)"
+        word_address = f"(b + {iat + slot})"
+        memory = f"(pushed s b {call} {back}).bytes"
+        premise = f"""{inputs}
+  → ((i : ℕ) → i < 8 → s.bytes (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))"""
+        result = f"leaf_output {args}"
+        proof = f"fetched_output {args} (leafFetch{index} s b file replacement {names})"
+        word_proof = f"load_cong 8 {iat + slot} {word_address} {resolved} {memory} same ∙ exitWord{index} {image} replacement"
+        where = f"""
+  where
+    same : (i : ℕ) → i < 8
+      → {memory} (b + {iat + slot} + i) % 256 ≡ {resolved} ({iat + slot} + i) % 256
+    same i inside =
+      let addr : b + {iat + slot} + i ≡ b + ({iat + slot} + i) = omega in
+      let kept = push_keeps s b {call} {back} ({iat + slot} + i) omega room in
+      rw (addr, kept, bound i inside) refl"""
+    ending = evidence = ""
+    if observed is not None:
+        ending = f"\n    × (permittedExit {handle} (({result}) % 4294967296) {observed} ≡ true)"
+        evidence = ", rw code observedExit"
+    return f"""
+abbrev exitBranch{index} : ℕ → ℕ
+exitBranch{index} eax = {branch}
+
+exitChoice{index} : exitBranch{index} {selector} ≡ {dispatch + 1594}
+exitChoice{index} = refl
+
+exitWord{index} : (image replacement : ℕ → ℕ)
+  → readWord 8 {iat + slot} (resolve sample{index} image replacement) ≡ readWord 8 448 replacement
+unfolding resolve
+exitWord{index} image replacement =
+  load_cong 8 448 {iat + slot} replacement (resolve sample{index} image replacement) same
+  where
+    same : (i : ℕ) → i < 8
+      → resolve sample{index} image replacement ({iat + slot} + i) % 256 ≡ replacement (448 + i) % 256
+    same i bound =
+      let off : {iat + slot} + i - sample{index}.imports ≡ 448 + i = omega in
+      rw ((ltb-eq-false_iff ({iat + slot} + i) sample{index}.imports).1 omega, off) refl
+
+exitRequest{index} : (b : ℕ) {parameters}
+{premise}
+  → {guard_claim}(exitBranch{index} {selector} ≡ {dispatch + 1594})
+    × (b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432})
+    × (b + {iat + slot + 8} ≤ 18446744073709551616)
+    × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
+    × ({handle} + 1 ≡ 18446744073709551616)
+    × (({result}) % 4294967296 ≡ contractExpected){ending}
+exitRequest{index} b {binders} =
+  let code : {result} ≡ 3 = {proof} in
+  ({guard_proof}exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
+"""

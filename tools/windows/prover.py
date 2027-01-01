@@ -1,6 +1,7 @@
 # Copyright 2026 TOS Network
 """Generate the foreign interface used by the Windows contract checker."""
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -166,7 +167,7 @@ def build_host():
     return output, libraries
 
 
-def test_contracts(compiler, work, arguments):
+def test_contracts(compiler, work, arguments, *, on_checked=None):
     source = work / "sample.rt"
     spec = work / "spec.antt"
     proof = work / "proof.antt"
@@ -179,9 +180,8 @@ pub get-returns {𝓁} : get-returns-goal {𝓁}
 get-returns known = grind_qf
 """
     proof.write_bytes(good.encode())
-    spec.write_bytes(
-        "from Prim.Native.Nat use ℕ\nabbrev pub expected : ℕ\nexpected = 3\n".encode()
-    )
+    specification = Path(__file__).with_name("return_spec.antt").read_bytes()
+    spec.write_bytes(specification)
 
     def program(value):
         source.write_bytes(
@@ -221,8 +221,13 @@ get-returns known = grind_qf
         f"Lib.antt={proof.as_posix()}",
     ]
     program(3)
+    checked_source = source.read_bytes()
     step("contracts", contracts, specs)
     step("theorem", theorem, proofs)
+    if on_checked is not None:
+        if source.read_bytes() != checked_source or spec.read_bytes() != specification:
+            raise ValueError("return fixture changed during contract verification")
+        on_checked(work, checked_source, specification)
     proof.write_bytes(good.replace("grind_qf", "?missing").encode())
     step("theorem", theorem, proofs, "hole")
     proof.write_bytes(good.encode())
@@ -239,6 +244,11 @@ get-returns known = grind_qf
 def main():
     if os.name != "nt":
         raise SystemExit("Windows host required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--winuser-exit", type=Path, metavar="REPOSITORY")
+    repository = parser.parse_args().winuser_exit
+    if repository is not None:
+        repository = repository.resolve(strict=True)
     compiler, libraries = build_host()
     work = compiler.parent
     arguments = ["--logic-hashes", (work / "logic.hashes").as_posix()]
@@ -262,7 +272,16 @@ def main():
         ],
         check=True,
     )
-    test_contracts(compiler.resolve(), work, arguments)
+    from return_sample import exercise
+
+    test_contracts(
+        compiler.resolve(),
+        work,
+        arguments,
+        on_checked=lambda directory, source, spec: exercise(
+            directory, source, spec, repository=repository
+        ),
+    )
     output = work / "unsupported.contracts"
     reject(
         compiler.resolve(),

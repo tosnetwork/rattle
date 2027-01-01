@@ -1,4 +1,4 @@
-# Four-section Windows x64 image mapping
+# Windows x64 image mapping
 
 Copyright 2026 TOS Network
 
@@ -14,6 +14,23 @@ inequalities in [Layout](src/Lib.antt).
 - At any base where the image fits in the 64-bit address space, the entry
   address fits and reads the linked entry cell.
 - Replacing any or all import cells leaves all text cells unchanged.
+
+## Runtime cell before entry
+
+The first 16 bytes of `.idata` hold the runtime state pointer and TLS
+index. The emitter initializes both words to zero. The PE checker requires
+16 zero bytes at the raw section offset and the IAT to start immediately
+after them. It rejects a change in either word, even if the import tables
+still match.
+
+The broader `resolve` model permits changes throughout the import section.
+For the runtime cell, `bind_iat` restricts replacement to the half-open IAT
+range. The `runtime_cell_zero` theorem proves that all 16 cells retain the
+supplied blank value after mapping and this restricted replacement.
+Each image instantiates the theorem with its own file offset, import RVA,
+IAT address and size. Python checks the zero-byte premise against the file.
+AnTT assumes this premise and the modeled loader behavior. It does not
+establish what a real loader or a DLL initialization routine writes.
 
 ## Entry address calculations
 
@@ -36,6 +53,43 @@ reach the two-word runtime area and the import address table respectively.
 The table fits in the 64-bit address space. The eleven instruction bytes
 are in text and survive import resolution in the model. There is no claim
 that the processor executes them or that a particular address is mapped.
+
+## Application manifest
+
+The seed can emit four sections. The new linker appends a read-only
+resource page after the imports. Both move by the same distance across
+the zero-filled region. The image-specific resource claim checks the raw
+file offset and loaded value of every byte in the resource page,
+including the XML and padding. The PE checker requires the fixed manifest and rejects
+unexpected entries, payloads and nonzero padding. Import references must
+still stay within the import section. The broad replacement model allows
+changes throughout the tail. For a loader that confines its writes to
+.idata, `bound_resource` proves the same file correspondence after binding,
+using the end of .idata computed independently of the start of .rsrc.
+These assumptions do not establish how Windows interprets the XML.
+
+## First call to TlsAlloc
+
+The console profile also checks bytes 11 through 56 of the entry code
+against the fixed stack setup and indirect CALL in
+[prestart.S](https://github.com/anthropics/rattle/blob/5cb489f86809b923fb2d2fa3ad480b9d547190c9/rattle/compiler/backend/runtime_windows/asm/prestart.S#L27-L37).
+The extractor requires one named kernel32.dll import of TlsAlloc. AnTT
+checks the call's seven bytes against the fixed encoding for a displacement
+of 160 and checks the named slot's RVA against the IAT plus 160. For
+every allowed base, all eight bytes of that slot fit in the image and
+read from offsets 176 through 183 of the replacement import section.
+All 57 entry bytes survive the modeled loader writes.
+
+Given a 16-byte aligned stack top with at least 13 blocks of 16 bytes
+available below it, AnTT checks the arithmetic of the 64-byte thread
+block, 128-byte reservation, return address and 32-byte home area.
+The four zero stores fit below the aligned top. The model assumes the
+instruction meanings, the stack mapping and the identification of
+the import by Python. It does not prove that the replacement bytes
+point to TlsAlloc, or model the function's result or the thread
+environment block. The negative tests change a stack allocation,
+redirect the CALL, exchange two imports in both tables, and rename
+the imported function.
 
 ## Checking
 
@@ -104,3 +158,268 @@ and the interpretation of those instructions. Matching byte sequences
 does not show reachability or rule out other calls. The result does not
 cover the contents of slots, register assignment, actual stack availability,
 TLS lookup, callbacks, nonvolatile registers or DLL behavior.
+
+## Return from TlsAlloc
+
+Add `--tls-result` to check images linked by the local port. Stage 1 is
+linked by the external seed and receives the earlier checks only. The
+new profile checks the next 24 bytes, through both stores, and the ten
+bytes at the forward failure destination. These bytes survive modeled
+import resolution. The failure branch leads past the stores to code
+that requests exit status 1 via the first IAT slot and ends in UD2.
+Python identifies that slot as kernel32.dll!ExitProcess.
+
+Model the 32-bit self-move as reducing the return register modulo
+2^32. For any two 32-bit halves, AnTT proves that only the lower half
+remains. Given an index below 64, the saved index occupies the second
+runtime word and the thread pointer fits in the modeled array of 64
+eight-byte slots beginning at GS.base + 0x1480. Assume the GS mapping,
+the meaning of the instructions and that the imported call preserves
+the nonvolatile registers. The model does not establish those facts or
+guarantee that the OS allocated a particular index.
+
+## TLS store effects
+
+The `--tls-result` profile also instantiates a state transition for
+each image. Its inputs are the returned RAX, the preserved RBX, the
+absolute IAT and GS addresses and a byte-addressed memory. Assume the
+checked instructions have their x64 meanings and that writes succeed
+without interference. The model treats register values as natural
+numbers and uses the low eight bytes of RBX in little-endian order.
+
+For an index below 64, the next instruction starts at entry + 81. Each
+byte of the normalized index is stored in the eight bytes before the
+IAT. The selected GS slot contains the bytes of RBX. The second write
+preserves the first when the 64-slot area lies entirely before or after
+the image. Under this separation assumption every image byte outside
+the index word retains its value, including the text and resolved IAT.
+The model also gives a frame property outside both writes.
+
+For any other index, the modeled jump reaches the checked failure
+destination without changing memory. This statement stops at entry
+to the failure handler. It does not claim that an imported function
+returns, that Windows maps the assumed addresses, or that the full
+program satisfies a source contract.
+
+The memory regression checks 19 expressions including the last slot,
+an index with nonzero high bits, the first invalid index and the failure
+sentinel. It also checks that changing the cutoff or reversing byte
+order breaks the proofs or examples.
+
+### Processor checks after TLS setup
+
+Use `--cpu-start` for stages 2 and 3 and locally linked bank images.
+It includes `--tls-result`. Starting at entry + 81 after the two stores,
+the model takes the observed maximum basic CPUID leaf, leaf 1 ECX,
+XCR0 low word (32 bits), leaf 7 subleaf 0 EBX and extended leaf
+0x80000001 ECX. The basic maximum must be at least 7. The remaining
+values must contain masks 0x38c01000, 6, 0x128 and 0x20 respectively.
+Extra bits are allowed. A passing check reaches entry + 188 after the
+RBX restore instruction. Each failed check branches to entry + 659.
+
+For each image AnTT checks the instruction bytes, including the five
+relative displacements, and the call sequences for SetErrorMode and
+GetStdHandle. It checks the import slot positions and proves that the TLS
+writes preserve those slots and the intervening startup text. Import names
+come from the Python PE reader. As above, the decoder and instruction
+meanings are trusted. Assume uninterrupted execution and that reached
+queries return normally. The code does not check the maximum extended
+leaf. These predicates describe the observations the routine tests.
+They do not certify complete ISA support, prove register preservation,
+or model execution inside the imports or the rest of the error handler.
+
+### Main stack allocation
+
+The same `--cpu-start` profile checks the call to VirtualAlloc at
+entry + 219. It requires a null address, 64 MiB, reserve and commit
+flags and read/write protection. It checks the import at IAT + 8,
+the failure bytes at entry + 936 and the instructions through the
+store ending at entry + 255. The TLS writes preserve the import and
+these code bytes under the preceding separation assumption.
+
+Use memory immediately after VirtualAlloc returns as the initial
+state. A null return branches to the failure handler without a store.
+For a nonzero result, assume a fresh allocation of the requested
+size and a separate writable 128-byte Windows frame, both within the
+64-bit address space. The string area begins 63 MiB above the result.
+Its exclusive limit leaves 17,408 bytes above it. The model proves the
+bounds, the eight little-endian bytes written at RSP + 88 and preservation
+of all other bytes by this store. It stops before GetCommandLineW.
+The imports, their side effects and register preservation are assumed.
+The argument and environment copies still need separate proofs.
+
+## Heap allocation flags
+
+Pass `--heap rattle/compiler/backend/runtime_windows/src/blobs.rt` on the
+exported tree. This includes the CPU profile and its VirtualAlloc slot
+check. The checker locates the unique digest-pinned dispatch routine in
+text. AnTT compares all 49 bytes at dispatch offset 564 with the expected
+selector. It checks the preceding IAT setup and syscall comparison at
+dispatch offset 175, the allocation result test at 613 and the error block
+at 408. Loading and replacing imports preserve the first 1,594 bytes of
+dispatch, including these blocks. For every base where the image fits,
+the signed relative branches land at the expected addresses without
+wrapping the instruction pointer.
+
+Given entry to sys_mmap with a 64-bit length in RSI and flags in R10,
+the model uses wrapping subtraction and an unsigned comparison. Exactly
+flags 0x22 and lengths from 2,097,136 through 4,194,303 select 0x103000.
+All other inputs select 0x3000.
+
+The conditional control-flow model compares the low DWORD of the syscall
+number with 9. At the allocation return it tests the full 64-bit pointer.
+A null result branches to the sign-extended -ENOMEM immediate. A nonzero
+result reaches the common restore block at 417 unchanged. If a page fits
+at that address, it lies below the reserved error range. The proof stops
+at the restore block. It assumes the frame setup, return from VirtualAlloc
+to offset 613, the instruction meanings, the IAT base in R15 and the
+import binding. It does not prove reachability,
+allocation success, placement or WinUser support for MEM_TOP_DOWN.
+
+### Whole-allocation release
+
+The same option checks the syscall 11 gate at 188, the stack and allocation
+branches at 627–746, the allocation query helper at 769–822 and the zero
+return at 404. The PE reader requires kernel32.dll VirtualFree and
+VirtualQuery at IAT offsets 16 and 24. Additional imports of the same
+names elsewhere cannot satisfy those checks.
+
+Assume a nonempty range with no overflow in base + length + 4095, the
+saved stack pointer at frame offset 96 and ABI-preserving API calls.
+A stack pointer in the half-open range selects deferred release. Otherwise
+the model tests allocation owners at the base, the last requested byte
+and the next page boundary at or after the end. A failed query or a
+MEM_FREE response gives owner zero. Other successful queries supply the
+AllocationBase field. When the first two owners equal the base and the
+third differs, control reaches VirtualFree(base, 0, MEM_RELEASE).
+A nonzero low DWORD selects the zero return. An owner mismatch or a zero
+result reaches the fallback at 747.
+
+These claims assume x64 instruction semantics, valid query buffers,
+the loader bindings and the reported query results. The whole-release decision ends at the fallback entry. The model assumes Windows API semantics and no concurrent changes.
+
+### Partial release across regions
+
+The fallback at 747 sets EBX to zero. The advice path at 823 sets EBX
+to one for MADV_DONTNEED. Both call the helper at 847. The model checks
+the linked instructions through its return at 982. For an active cursor,
+assume VirtualQuery returns a region containing the cursor and that its
+end and the request end fit in a 64-bit address. The helper clips the
+region end to the request end. AnTT proves each such step has positive
+length, fits both bounds and strictly decreases the remaining byte count.
+
+Only MEM_COMMIT selects VirtualFree with MEM_DECOMMIT. The advice path
+also requests recommit with read/write protection. A failed query stops
+the walk. The helper ignores the results of decommit and recommit.
+Progress through the region list does not establish that either operation
+succeeded. The proof assumes the x64 instruction semantics and ABI,
+including preservation of the cursor and limit across calls.
+
+The native decommit.rt fixture sets the second page read-only, then
+unmaps a prefix spanning three protection regions. The 3-page prefix
+uses the direct path. The 64-page prefix reaches the discard threshold.
+For both sizes it checks the reservation and state of each requested
+page and the protection of the remaining committed page before releasing
+the entire reservation. This samples observable results in three compiler
+modes. It does not trace intermediate calls or establish a general
+VirtualQuery contract.
+
+### Deferred stack release
+
+The child starts with zeroed pending words in the 64-byte block W on its
+Windows stack. During dispatch, the TLS slot supplies W and the function
+reserves a 448-byte frame below it. When sys_munmap defers a release, the
+model checks that the address and length occupy W and W+8 in little-endian
+order and that no other bytes change in those two stores. The saved exit
+status and the query buffer are below W.
+
+The checker binds the switch, child initialization, syscall 60 comparison
+and thread exit blocks to the linked dispatch. A zero pending address skips
+VirtualFree. Otherwise a nonzero low DWORD selects the exit block. A zero
+result selects the decommit fallback. The final call loads the saved exit
+code and uses kernel32.dll ExitThread at IAT offset 40. The proof assumes
+a valid TLS slot and stack, ABI-preserving calls and an unchanged pending
+record between dispatches. It does not prove the lifetime of the thread,
+reachability of each block, or the semantics of ExitThread.
+
+The stack_exit.rt fixture requests a 5 MiB worker stack to avoid the two
+default-size reuse slots. It queries the worker's local array and its
+allocation base. The parent joins, waits for the Windows thread handle
+to signal, closes the handle and checks for MEM_FREE at the former array
+address without dereferencing it. This is a point observation. Address
+reuse before the query could cause a failure. It cannot identify the
+specific release path taken.
+
+## Direct import and stack argument audit
+
+The optional WinUser experiment checks the 60 direct import slots of
+stage 2, stage 3 and the three bank images. It uses the
+[Foundation WinUser AnTT model](https://github.com/rattle-foundation/rattle/tree/b52d69f191cae5dabf7f7cc0ac8ca53b01fb5021/win-model/win-user)
+by Open Rattle contributors (Apache-2.0). Fetch the fixed revision once
+from the project root. The checker reads its pinned Git tree without
+checking out the other project. It uses our AnTT library and the nat
+extension. Subsequent runs work offline.
+
+```powershell
+$ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $true
+git fetch --no-tags --depth=1 https://github.com/rattle-foundation/rattle.git b52d69f191cae5dabf7f7cc0ac8ca53b01fb5021
+$out = 'D:\rt\rattle\build\windows-native'
+$env:WINUSER_ANTT = 'D:/rt/antt/target/debug/antt.exe'
+$env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
+python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
+python -B D:/rt/tools/windows/winuser.py --native-stack --native-heap --antt $env:WINUSER_ANTT "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+```
+
+Python checks each image against the pinned runtime import order, the
+entry instructions loading the IAT base and the stack allocation block
+at offset 200. AnTT checks one shared set of claims for those identical
+facts. It checks DLL identities for 39 functions and accepts the startup
+VirtualAlloc arguments. Two negative examples change the allocation flag
+to 0x103000 or 0x1000. The current model rejects both. Heap placement and
+commit-only requests need separate semantics.
+
+With `--native-stack`, the Windows checker makes one
+[VirtualAlloc](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc)
+call using the common request and releases the returned base with
+[VirtualFree](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualfree).
+Either failure stops the check. In a temporary copy of WinUser.Tests,
+AnTT replays both observed results from the model's initial state. Four
+synthetic traces check misalignment, overlapping allocations, a successful
+interior release and a second release. Only the original pair of calls
+runs on Windows. The address comes from the Python process. This probe
+does not observe the stack of a running Rattle program.
+
+With `--native-heap`, the original model must pass first, including both
+flag refusals. The checker then uses a second temporary copy with one
+TOS change to the VirtualAlloc row. It permits 0x103000 for a null
+address and read/write protection with the same allocation effects as
+0x3000. Commit-only requests remain excluded. This AnTT extension assumes
+the same lifetime rules for top-down allocations. It does not model the
+address search order or change the Foundation Lean model.
+
+The workflow runs `check_mapping.py --heap` first. AnTT checks the five
+requests in `heap_cases.py` against the linked selector model, covering
+both boundaries, their neighbors and a stack flag. The Python process
+allocates and frees each request independently. For each observed pair,
+the extended checker also rejects synthetic misalignment, overlap at a
+distinct aligned address, interior release and double release. These
+probes do not trace the Rattle process or establish allocation success
+for other inputs.
+
+The same optional workflow then builds `heap_api.rt` with stage 3 in
+Dev, Baseline and O3. Each Rattle process calls VirtualAlloc and VirtualFree
+directly for those five size and flag pairs. Only this fixture permits two
+additional kernel32.dll imports at IAT offsets 512 and 520. The harness
+checks the ordered requests, reads the actual base and release result and
+replays them in a fresh extended project per executable. Addresses may be
+reused across probes because each mapping is released before the next call.
+This checks the explicit API calls reported by the fixture. It assumes the
+fixture and compiler faithfully report them. It cannot establish the calls
+made internally by map_pages or prove that the executable implements MIR.
+
+A successful audit still lists 21 gaps, including TlsAlloc. DLL identity
+alone says nothing about the arguments of the other functions. Dynamic
+resolution, extra DLLs, execution of the startup path and conformance of
+Windows to the model remain outside these checks. Keep the PE mapping
+checks and the Linux executable theorem separate.

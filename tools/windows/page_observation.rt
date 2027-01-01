@@ -1,0 +1,40 @@
+// Copyright 2026 TOS Network
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use core::operations::{map_pages, unmap_pages};
+
+unsafe extern "C" {
+    fn VirtualQuery(address: usize, info: *mut u64, length: usize) -> usize;
+}
+
+// The x64 MEMORY_BASIC_INFORMATION record occupies six aligned words.
+// VirtualQuery reports metadata without reading the memory at address.
+fn query(address: usize) -> [u64; 6] {
+    let mut info = [0u64; 6];
+    let written = unsafe { VirtualQuery(address, info.as_mut_ptr(), 48) };
+    assert_eq!(written, 48);
+    info
+}
+
+fn main() {
+    for size in [2097135usize, 2097136, 4194303, 4194304] {
+        let block = unsafe { map_pages(size) };
+        let base = block as usize;
+        assert_ne!(base, 0);
+        assert_eq!(base % 65536, 0);
+        let mapped = query(base);
+        assert_eq!(mapped[0], base as u64);
+        assert_eq!(mapped[1], base as u64);
+        assert_eq!(mapped[3], ((size + 4095) & !4095) as u64);
+        assert_eq!(mapped[4] as u32, 0x1000); // MEM_COMMIT
+        assert_eq!(mapped[4] >> 32, 4); // PAGE_READWRITE
+        assert_eq!(mapped[5] as u32, 0x20000); // MEM_PRIVATE
+        // Return the entire mapping before any formatting or further allocation.
+        unsafe { unmap_pages(block, size) };
+        let released = query(base);
+        assert_eq!(released[4] as u32, 0x10000); // MEM_FREE
+        println!("{} {} {} {} {} {} {} {} {} {}", size, base, mapped[3], mapped[0],
+            mapped[1], mapped[4], mapped[5] as u32, released[0], released[3], released[4] as u32);
+    }
+}

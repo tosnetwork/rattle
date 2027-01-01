@@ -1,0 +1,145 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+record View : Type 0 where
+  sp : ℕ
+  bp : ℕ
+  ax : ℕ
+  mem : ℕ → ℕ
+
+abbrev state : ℕ → ℕ → ℕ → (ℕ → ℕ) → View
+state sp bp ax mem = record { sp = sp; bp = bp; ax = ax; mem = mem }
+
+abbrev core : View → Core
+core v = record {
+  register = λ r. cond (eqb (register_number r) 4) v.sp
+    (cond (eqb (register_number r) 5) v.bp v.ax);
+  bytes = v.mem
+}
+
+abbrev view : Core → View
+view c = state (c.register Rsp) (c.register Rbp) (c.register Rax) c.bytes
+
+abbrev addr : Register → ℤ → Address
+addr r n = record { base = r; offset = n }
+
+-- CMP and JL are checked separately. Only the fall-through path continues.
+abbrev enter : View → ℕ → ℕ → View
+enter v next off =
+    let a = execute (Relative Call off) next 0 (core v) in
+    let b = execute (Store Bits64 (addr Rsp (negsuc 7)) Rbp) 0 0 a in
+    let c = execute (Lea Rbp (addr Rsp (negsuc 7))) 0 0 b in
+    let d = execute (Lea Rax (addr Rbp (negsuc 79))) 0 0 c in
+    view (execute (Mov Rsp (Reg Rax)) 0 0 d)
+
+enter_ok : (sp bp ax next off : ℕ) (m : ℕ → ℕ)
+  → 96 ≤ sp → sp ≤ 2 ^ 63
+  → enter (state sp bp ax m) next off ≡
+    state (sp - 96) (sp - 16) (sp - 96)
+      (stored 8 (sp - 16) bp (stored 8 (sp - 8) next m))
+enter_ok sp bp ax next off m room low =
+    let x = wrap (sp - 8 + (2 ^ 64 - (7 + 1))) in
+    let y = wrap (x + (2 ^ 64 - (79 + 1))) in
+    let raw : enter (state sp bp ax m) next off ≡
+        state y x y (stored 8 x bp (stored 8 (sp - 8) next m)) = refl in
+    let frame : x ≡ sp - 16 = omega in
+    let top : y ≡ sp - 96 = omega in
+    raw ∙ rw (top, frame) refl
+
+abbrev finish : View → ℕ × View
+finish v =
+    let a = execute (Store Bits64 (addr Rbp (negsuc 23)) Rax) 0 0 (core v) in
+    let b = execute (Mov Rax (Mem (addr Rbp (negsuc 23)))) 0 0 a in
+    let c = execute (Lea Rsp (addr Rbp (pos 8))) 0 0 b in
+    let d = execute (Mov Rbp (Mem (addr Rbp (pos 0)))) 0 0 c in
+    (destination Ret 0 d, view (execute Ret 0 0 d))
+
+finish_ok : (sp bp ax : ℕ) (m : ℕ → ℕ)
+  → 24 ≤ bp → bp ≤ 2 ^ 63
+  → finish (state sp bp ax m) ≡
+    (let n = stored 8 (bp - 24) ax m in
+     (load 8 (bp + 8) n, state (bp + 8 + 8) (load 8 bp n) (load 8 (bp - 24) n) n))
+finish_ok sp bp ax m room low =
+    let x = wrap (bp + (2 ^ 64 - (23 + 1))) in
+    let y = wrap (bp + 8) in
+    let z = wrap (bp + 0) in
+    let n = stored 8 x ax m in
+    let raw : finish (state sp bp ax m) ≡
+        (load 8 y n, state (y + 8) (load 8 z n) (load 8 x n) n) = refl in
+    let slot : x ≡ bp - 24 = omega in
+    let back : y ≡ bp + 8 = omega in
+    let saved : z ≡ bp = omega in
+    raw ∙ rw (slot, back, saved) refl
+
+abbrev trace : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × (ℕ × View)
+trace m s bp ax caller nested first second value =
+    let outer = enter (state (s + 8) bp ax m) caller first in
+    let inner = enter outer nested second in
+    let ret = finish (view (execute (MovAbs Rax value) 0 0 (core inner))) in
+    (ret.0, finish (view (execute (ZeroExtend Rax Bits8) 0 0 (core ret.1))))
+
+abbrev pub FrameRun : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+FrameRun m s bp ax caller nested first second value =
+    trace m s bp ax caller nested first second value ≡
+      (nested, (caller, state (s + 8) bp value (stack_final m s bp caller nested value)))
+
+pub frame_run : (m : ℕ → ℕ) (s bp ax caller nested first second value : ℕ)
+  → 184 ≤ s → s + 8 ≤ 2 ^ 63
+  → StackResult m s bp caller nested value
+  → FrameRun m s bp ax caller nested first second value
+frame_run m s bp ax caller nested first second value room low (_, saved, back, parent, dest, result) =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    let f = stored 8 (s - 32) (r % 256) e in
+    let outer_top : s + 8 - 96 ≡ s - 88 = omega in
+    let outer_bp : s + 8 - 16 ≡ s - 8 = omega in
+    let caller_slot : s + 8 - 8 ≡ s = omega in
+    let inner_top : s - 88 - 96 ≡ s - 184 = omega in
+    let inner_bp : s - 88 - 16 ≡ s - 104 = omega in
+    let nested_slot : s - 88 - 8 ≡ s - 96 = omega in
+    let inner_spill : s - 104 - 24 ≡ s - 128 = omega in
+    let inner_ret : s - 104 + 8 ≡ s - 96 = omega in
+    let inner_pop : s - 96 + 8 ≡ s - 88 = omega in
+    let outer_spill : s - 8 - 24 ≡ s - 32 = omega in
+    let outer_ret : s - 8 + 8 ≡ s = omega in
+    let outer : enter (state (s + 8) bp ax m) caller first ≡
+        state (s - 88) (s - 8) (s - 88) b =
+        enter_ok (s + 8) bp ax caller first m omega low ∙
+          rw (outer_top, outer_bp, caller_slot) refl in
+    let inner : enter (state (s - 88) (s - 8) (s - 88) b) nested second ≡
+        state (s - 184) (s - 104) (s - 184) d =
+        enter_ok (s - 88) (s - 8) (s - 88) nested second b omega omega ∙
+          rw (inner_top, inner_bp, nested_slot) refl in
+    let one : finish (state (s - 184) (s - 104) value d) ≡
+        (nested, state (s - 88) (s - 8) r e) =
+        finish_ok (s - 184) (s - 104) value d omega omega ∙
+          rw (inner_spill, inner_ret, inner_pop, saved, back) refl in
+    let two : finish (state (s - 88) (s - 8) (r % 256) e) ≡
+        (caller, state (s + 8) bp value f) =
+        finish_ok (s - 88) (s - 8) (r % 256) e omega omega ∙
+          rw (outer_spill, outer_ret, parent, dest, result) refl in
+    let resume : ℕ × View → ℕ × (ℕ × View) =
+        λ ret. (ret.0, finish (view (execute (ZeroExtend Rax Bits8) 0 0 (core ret.1)))) in
+    let body : View → ℕ × (ℕ × View) =
+        λ v. resume (finish (view (execute (MovAbs Rax value) 0 0 (core v)))) in
+    ap (λ v. body (enter v nested second)) outer ∙ ap body inner
+      ∙ ap resume one ∙ ap (λ z. (nested, z)) two
+
+-- CALL only reads RSP for its precondition. Its destination and the
+-- validity of the two return PCs do not depend on any other register.
+abbrev pub CallEdge : ℕ → ℕ → ℕ → ℕ → Type 0
+CallEdge sp next off target =
+    let c = core (state sp 0 0 (λ _. 0)) in
+    CanExecute (Relative Call off) next c
+      × (destination (Relative Call off) next c ≡ target)
+      × IsUserAddress next
+
+pub call_edge : (sp next off target : ℕ) → 8 ≤ sp
+  → next < 2 ^ 47 → target < 2 ^ 47 → displace next off ≡ target
+  → CallEdge sp next off target
+call_edge sp next off target room low valid dest =
+    ((rw dest valid, room), dest, low)

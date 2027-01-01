@@ -1,23 +1,56 @@
 # Copyright 2026 TOS Network
 name: Experimental Windows x64 bootstrap
 on:
+  workflow_dispatch:
+    inputs:
+      reseed:
+        description: Rebuild the preview on a second x64 Windows VM using the first kit as seed
+        type: boolean
+        default: false
+      winuser:
+        description: Audit direct imports against the pinned Foundation WinUser model
+        type: boolean
+        default: false
+      corpus:
+        description: Measure the Windows standalone corpus after self-hosting
+        type: boolean
+        default: false
   push:
-    branches: [ci/windows-bootstrap, windows/clean-install]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density, windows/native-links]
 permissions:
   contents: read
 jobs:
-  bootstrap:
+  multicast:
     runs-on: windows-2025
-    timeout-minutes: 120
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Prepare isolated pinned experimental compiler sources
+          sparse-checkout: tools/windows
+      - name: Run the C control before other multicast operations
+        working-directory: tools/windows
         run: |
-          git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 5cb489f86809b923fb2d2fa3ad480b9d547190c9
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tools/windows/prototype.py D:\rt
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B -c "from build_runtime import offsets; from pathlib import Path; offsets(Path('port/rattle/compiler/backend/object/src/windows.rt').read_text(encoding='utf-8'),Path('.'))"
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_multicast.c -o multicast.exe
+          ./multicast.exe
+  bootstrap:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    outputs:
+      builder: ${{ steps.transfer.outputs.builder }}
+      hashes: ${{ steps.transfer.outputs.hashes }}
+      artifact: ${{ steps.transfer.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check preview relocation with a held Windows directory handle
+        run: python -B -m unittest discover -s tools/windows -p test_relocation.py -v
+      - name: Prepare isolated pinned experimental compiler sources
+        run: ./tools/windows/prepare-x64.ps1
       - name: Download and check the Qubitpage 0.3.0 experimental seed
         run: |
           curl.exe -fsSL --retry 3 --max-time 600 -o seed.zip https://qubitpage.com/downloads/rattle-windows/rattle-for-windows.zip
@@ -33,7 +66,10 @@ jobs:
         working-directory: D:/rt
         env:
           MAPPING_ANTT: D:/rt/antt/target/debug/antt.exe
-        run: python -B -m unittest discover -s tools/windows -p test_mapping.py -v
+        run: |
+          python -B -m unittest discover -s tools/windows -p test_mapping.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tools/windows -p test_page_observation.py -v
       - name: Self-compile and compare optimized stages on Windows
         id: selfhost
         run: |
@@ -41,17 +77,34 @@ jobs:
       - name: Check PE mapping assumptions on the native images
         run: |
           $out = 'D:\rt\rattle\build\windows-native'
-          python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
-      - name: Exercise MSVC x64 C and C++ calls and callbacks
+          python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe --heap D:/rt/rattle/compiler/backend/runtime_windows/src/blobs.rt "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+      - name: Check partial release and worker stack release on Windows
+        run: python -B -u D:/rt/tools/windows/check_decommit.py D:/rt/antt/target/debug/antt.exe
+      - name: Check WinUser DLL rows, main stack and heap probes
+        if: inputs.winuser
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git fetch --no-tags --depth=1 https://github.com/rattle-foundation/rattle.git b52d69f191cae5dabf7f7cc0ac8ca53b01fb5021
+          $out = 'D:\rt\rattle\build\windows-native'
+          $env:WINUSER_ANTT = 'D:/rt/antt/target/debug/antt.exe'
+          $env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
+          python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
+          python -B D:/rt/tools/windows/winuser.py --native-stack --native-heap --antt D:/rt/antt/target/debug/antt.exe "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+          python -B -m unittest discover -s D:/rt/tools/windows -p test_heap_api.py -v
+          python -B D:/rt/tools/windows/heap_api.py $env:WINUSER_ANTT
+      - name: Exercise MSVC x64 calls and check the outgoing stack frames
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (!$install) { throw 'Visual Studio x64 tools missing' }
           & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          python -B -u D:\rt\tools\windows\check_abi.py
-      - name: Check standard library, threads and TCP loopback
+          python -B -u D:\rt\tools\windows\check_abi.py --antt D:/rt/antt/target/debug/antt.exe
+      - name: Check standard library, heap density, stream pairs, threads and TCP loopback
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
-        run: python -B -u D:\rt\tools\windows\check_runtime.py
+        run: python -B -u D:\rt\tools\windows\check_runtime.py --antt D:/rt/antt/target/debug/antt.exe
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA
@@ -72,6 +125,146 @@ jobs:
           } finally {
             [IO.Directory]::Delete($stage, $true)
           }
+      - name: Test corpus reports and diagnostic rejection handling
+        working-directory: D:/rt/tools/windows
+        run: python -B -m unittest test_corpus test_projects
+      - name: Check project dependencies and expected diagnostics on Windows
+        if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
+        working-directory: D:/rt/rattle
+        run: python -B -u ../tools/windows/projects.py build/windows-native/stage3.exe
+      - name: Measure standalone Windows behavior at baseline and O3
+        if: ${{ !cancelled() && steps.selfhost.outcome == 'success' && (github.ref == 'refs/heads/windows/corpus' || inputs.corpus) }}
+        working-directory: D:/rt/rattle
+        run: python -B -u ../tools/windows/corpus.py build/windows-native/stage3.exe build/corpus.jsonl
       - name: Check Linux-target Rattle contracts with the Windows proof host
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
-        run: python -B -u D:\rt\tools\windows\prover.py
+        id: contracts
+        run: |
+          $options = @()
+          if ('${{ inputs.winuser }}' -eq 'true') { $options = @('--winuser-exit', $PWD.Path) }
+          python -B -u D:\rt\tools\windows\prover.py @options
+      - name: Reject linked Dev and Baseline return sample mutations
+        if: ${{ !cancelled() && steps.contracts.outcome == 'success' }}
+        working-directory: D:/rt/rattle
+        env:
+          WINUSER_REPOSITORY: ${{ inputs.winuser && github.workspace || '' }}
+          RETURN_IMAGE: build/proof-host/return-sample/dev.exe
+          RETURN_BLOBS: compiler/backend/runtime_windows/src/blobs.rt
+          RETURN_ANTT: ../antt/target/debug/antt.exe
+        run: python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
+      - name: Stage the unproved preview for an independent Windows host
+        id: transfer
+        if: inputs.reseed || github.ref == 'refs/heads/windows/clean-install'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          if ($vm -eq [guid]::Empty) { throw 'Missing builder VM identity' }
+          $stage = Join-Path $env:RUNNER_TEMP 'preview-inputs'
+          New-Item -ItemType Directory $stage | Out-Null
+          Copy-Item -LiteralPath 'D:\rt\rattle\build\windows-native\rattle-x64-windows.zip','tools/windows/install-preview.ps1','tools/windows/accept-preview.ps1' -Destination $stage
+          $files = Get-ChildItem -LiteralPath $stage -File | Sort-Object Name
+          if ($files.Count -ne 3) { throw 'Expected three preview inputs' }
+          $hashes = (Get-FileHash -LiteralPath $files.FullName -Algorithm SHA256).Hash -join ','
+          "hashes=$hashes" >> $env:GITHUB_OUTPUT
+          "builder=$vm" >> $env:GITHUB_OUTPUT
+          "artifact=unproved-x64-preview-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+          Get-FileHash -LiteralPath $files.FullName -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.reseed || github.ref == 'refs/heads/windows/clean-install'
+        with:
+          name: ${{ steps.transfer.outputs.artifact }}
+          path: ${{ runner.temp }}/preview-inputs/
+          retention-days: 1
+          if-no-files-found: error
+  independent:
+    needs: bootstrap
+    if: github.ref == 'refs/heads/windows/clean-install'
+    runs-on: windows-2025
+    permissions: {}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.bootstrap.outputs.artifact }}
+          path: ${{ runner.temp }}/preview-inputs
+      - name: Verify the handoff and exercise the kit on a distinct offline Windows host
+        env:
+          BUILDER_VM: ${{ needs.bootstrap.outputs.builder }}
+          EXPECTED_HASHES: ${{ needs.bootstrap.outputs.hashes }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          $builder = [guid]$env:BUILDER_VM
+          if ($vm -eq [guid]::Empty -or $builder -eq [guid]::Empty -or $vm -eq $builder) {
+            throw 'A distinct Windows VM is required'
+          }
+          Write-Host 'Confirmed separate build and acceptance VMs'
+          $stage = Join-Path $env:RUNNER_TEMP 'preview-inputs'
+          $files = Get-ChildItem -LiteralPath $stage -Force | Sort-Object Name
+          if (($files.Name -join ',') -cne 'accept-preview.ps1,install-preview.ps1,rattle-x64-windows.zip') {
+            throw 'Unexpected preview inputs'
+          }
+          foreach ($file in $files) {
+            if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Expected regular preview files'
+            }
+          }
+          $hashes = (Get-FileHash -LiteralPath $files.FullName -Algorithm SHA256).Hash
+          if (($hashes -join ',') -cne $env:EXPECTED_HASHES) { throw 'Preview transfer mismatch' }
+          $sha = $hashes[2]
+          $image = 'mcr.microsoft.com/windows/servercore@sha256:cc15688f7b59064f06dbeeb79b065a5901bd995842606fd12c9ddf0a029f80ee'
+          docker pull $image
+          docker run --rm --user ContainerUser --isolation=process --network none --mount "type=bind,source=$stage,target=C:\input,readonly" $image powershell.exe -NoProfile -NonInteractive -File C:\input\accept-preview.ps1 -Sha256 $sha
+  rebuild:
+    needs: bootstrap
+    if: inputs.reseed
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.bootstrap.outputs.artifact }}
+          path: ${{ runner.temp }}/preview-inputs
+      - name: Verify the first kit before using it as a compiler seed
+        env:
+          BUILDER_VM: ${{ needs.bootstrap.outputs.builder }}
+          EXPECTED_HASHES: ${{ needs.bootstrap.outputs.hashes }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          $builder = [guid]$env:BUILDER_VM
+          if ($vm -eq [guid]::Empty -or $builder -eq [guid]::Empty -or $vm -eq $builder) {
+            throw 'A distinct Windows VM is required'
+          }
+          $hashes = $env:EXPECTED_HASHES.Split(',')
+          if ($hashes.Count -ne 3) { throw 'Missing preview inputs' }
+          $archive = Join-Path $env:RUNNER_TEMP 'preview-inputs/rattle-x64-windows.zip'
+          ./tools/windows/install-preview.ps1 -Archive $archive -Sha256 $hashes[2] -Destination D:/seed
+          if ([IO.File]::ReadAllLines('D:/seed/VERSION')[1] -cne "source $env:GITHUB_SHA") {
+            throw 'Preview revision mismatch'
+          }
+      - name: Prepare isolated pinned experimental compiler sources
+        run: ./tools/windows/prepare-x64.ps1
+      - name: Build the native checker
+        working-directory: D:/rt/antt
+        run: cargo build --locked -j 4 -p antt --bin antt
+      - name: Repeat all three stages and compare the compiler and entire archive
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -u D:/rt/tools/windows/bootstrap.py --antt D:/rt/antt/target/debug/antt.exe --seed D:/seed/rattle.exe
+          python -B -u D:/rt/tools/windows/package.py $env:GITHUB_SHA
+          $out = 'D:/rt/rattle/build/windows-native'
+          $archive = Join-Path $env:RUNNER_TEMP 'preview-inputs/rattle-x64-windows.zip'
+          function Assert-IdenticalFile([string]$Original, [string]$Rebuilt) {
+            if (![Linq.Enumerable]::SequenceEqual[byte]([IO.File]::ReadAllBytes($Original), [IO.File]::ReadAllBytes($Rebuilt))) {
+              throw "Rebuild differs at $Rebuilt"
+            }
+          }
+          Assert-IdenticalFile D:/seed/rattle.exe "$out/stage3.exe"
+          Assert-IdenticalFile $archive "$out/rattle-x64-windows.zip"
+          Get-FileHash -LiteralPath "$out/stage3.exe","$out/rattle-x64-windows.zip" | Format-List

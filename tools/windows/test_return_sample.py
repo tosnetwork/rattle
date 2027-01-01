@@ -1,0 +1,494 @@
+# Copyright 2026 TOS Network
+"""Replay against real Dev and Baseline images. Never execute modified files."""
+
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from struct import unpack_from
+from tempfile import TemporaryDirectory
+
+from acceptance import check_linked_runtime
+from build_runtime import read_routines
+
+
+@unittest.skipUnless(
+    all(os.getenv(name) for name in ("RETURN_IMAGE", "RETURN_BLOBS", "RETURN_ANTT")),
+    "requires Dev return image, generated runtime and AnTT",
+)
+class TestReturn(unittest.TestCase):
+    def test_linked_result(self):
+        image = Path(os.environ["RETURN_IMAGE"])
+        blobs = Path(os.environ["RETURN_BLOBS"])
+        data = image.read_bytes()
+        start, dispatch = check_linked_runtime(data, read_routines(blobs))
+        opt = unpack_from("<I", data, 60)[0] + 24
+        text = unpack_from("<I", data, opt + 292)[0]
+        call = start - 7 + 1543
+        cases = (
+            ("mov opcode", text, "TypeMismatch: in `returnBody0`"),
+            ("ret opcode", text + 5, "TypeMismatch: in `returnBody0`"),
+            ("result", text + 1, "TypeMismatch: in `returnBody0`"),
+            ("main", call + 1, "TacticRefused: in `returnCalls0`"),
+            ("dispatch", call + 19, "TacticRefused: in `returnCalls0`"),
+            ("selector", call + 9, "ValueError: unexpected main or exit call"),
+            (
+                "handler",
+                dispatch + 1594,
+                "ValueError: expected one linked dispatch routine",
+            ),
+        )
+        self.replay(image, "--return-sample", cases)
+
+    def test_wrong_specification(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+
+        original = Path(__file__).with_name("return_spec.antt").read_bytes()
+        self.assertEqual(original.count(b"expected = 3"), 1)
+        changed = original.replace(b"expected = 3", b"expected = 7")
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        dev = Path(os.environ["RETURN_IMAGE"])
+        for image, baseline in ((dev, False), (dev.with_name("baseline.exe"), True)):
+            with (
+                self.subTest(image=image),
+                patch("check_mapping.subprocess.run", capture),
+                self.assertRaises(subprocess.CalledProcessError) as raised,
+            ):
+                check(
+                    Path(os.environ["RETURN_ANTT"]).resolve(),
+                    [image],
+                    heap=Path(os.environ["RETURN_BLOBS"]),
+                    return_sample=not baseline,
+                    baseline_return=baseline,
+                    contract_spec=changed,
+                )
+            log = raised.exception.stdout + raised.exception.stderr
+            self.assertEqual(raised.exception.returncode, 1, log)
+            self.assertIn(b"TypeMismatch: in `exitRequest0`", log)
+            self.assertIn(b"1 rejected, 0 with holes", log)
+
+    def test_reversed_displacement(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from leaf_fetch import fetch_claim
+
+        def reverse(data, index, call, body, offset, value):
+            # Only the file premises change. The PE and decoded operand stay intact.
+            raw = bytearray(data)
+            raw[call + 1 : call + 5] = reversed(raw[call + 1 : call + 5])
+            return fetch_claim(raw, index, call, body, offset, value)
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("leaf_fetch.fetch_claim", reverse),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [Path(os.environ["RETURN_IMAGE"])],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                return_sample=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"TypeMismatch: in `leafFetch0`", log)
+        self.assertIn(b"was not checked: exitRequest0", log)
+        self.assertIn(b"2 rejected, 0 with holes", log)
+
+    def test_exit_dispatch(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from exit_route import route
+        from leaf_fetch import fetch_inputs
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        for offset, expected, changed, failure in (
+            # Change only the exit theorem's premise about the MOV immediate.
+            (None, 3, 7, b"exitRequest0"),
+            (288, 202, 231, b"exitChoice0"),
+            (1606, 176, 184, b"exitWord0"),
+        ):
+            with self.subTest(offset=offset):
+                # Mutate the model input after runtime digest validation.
+                def alter(
+                    data,
+                    index,
+                    call,
+                    dispatch,
+                    iat,
+                    main,
+                    back,
+                    baseline,
+                    pos=offset,
+                    old=expected,
+                    new=changed,
+                ):
+                    raw = bytearray(data)
+                    if pos is None:
+                        self.assertEqual(raw[main + 1], old)
+                        raw[main + 1] = new
+                        inputs = fetch_inputs(raw, index, call, main)
+                        with patch("exit_route.fetch_inputs", return_value=inputs):
+                            return route(
+                                data, index, call, dispatch, iat, main, back, baseline
+                            )
+                    self.assertEqual(raw[dispatch + pos], old)
+                    raw[dispatch + pos] = new
+                    return route(raw, index, call, dispatch, iat, main, back, baseline)
+
+                with (
+                    patch("return_sample.route", alter),
+                    patch("check_mapping.subprocess.run", capture),
+                    self.assertRaises(subprocess.CalledProcessError) as raised,
+                ):
+                    check(
+                        Path(os.environ["RETURN_ANTT"]).resolve(),
+                        [Path(os.environ["RETURN_IMAGE"])],
+                        heap=Path(os.environ["RETURN_BLOBS"]),
+                        return_sample=True,
+                    )
+                log = raised.exception.stdout + raised.exception.stderr
+                self.assertEqual(raised.exception.returncode, 1, log)
+                self.assertIn(b"in `" + failure + b"`", log)
+                if offset is None:
+                    self.assertIn(b"1 rejected, 0 with holes", log)
+                    continue
+                if offset == 288:
+                    self.assertIn(b"was not checked: exitRequest0", log)
+                else:
+                    self.assertIn(b"in `exitRequest0`", log)
+                self.assertIn(b"2 rejected, 0 with holes", log)
+
+    def test_wrong_frame_restore(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from leaf_step import leaf_source
+
+        # Change only the projected LEA that restores RSP, keeping the
+        # instruction bytes and the expected return address unchanged.
+        source = leaf_source(frames=True)
+        self.assertEqual(source.count("Lea Rsp (addr Rbp (pos 8))"), 1)
+        wrong = source.replace(
+            "Lea Rsp (addr Rbp (pos 8))", "Lea Rsp (addr Rbp (pos 0))"
+        )
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("leaf_step.leaf_source", return_value=wrong),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                baseline_return=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"in `finish_ok`", log)
+        self.assertIn(b"was not checked: frame_run", log)
+
+    def test_baseline_file_operand(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+
+        image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
+        data = image.read_bytes()
+        opt = unpack_from("<I", data, 60)[0] + 24
+        pc = unpack_from("<I", data, opt + 292)[0] + 96 + 27
+
+        def changed(raw, address):
+            # Only the first file byte of the inner call displacement changes.
+            # The PE, decoded operand and projected target remain unchanged.
+            return raw[address] ^ int(address == pc)
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("frame_fetch.file_byte", changed),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [image],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                baseline_return=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"TypeMismatch: in `frameFetch0`", log)
+        self.assertIn(b"was not checked: exitRequest0", log)
+        self.assertIn(b"2 rejected, 0 with holes", log)
+
+    def test_baseline_result(self):
+        image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
+        data = image.read_bytes()
+        opt = unpack_from("<I", data, 60)[0] + 24
+        text = unpack_from("<I", data, opt + 292)[0]
+        get, main = text + 16, text + 96
+        targets = "TacticRefused: in `baselineTargets0`"
+        cases = (
+            ("immediate", get + 27, "TypeMismatch: in `baselineValue0`"),
+            ("get target", main + 27, targets),
+            ("outer guard", main + 19, targets),
+            ("inner guard", get + 19, targets),
+            ("stack size", get + 13, "ValueError: unexpected Baseline prologue"),
+            ("spill", main + 37, "ValueError: unexpected Baseline epilogue"),
+            (
+                "zero extension",
+                main + 32,
+                "ValueError: unexpected Baseline call or conversion",
+            ),
+            ("trap", text + 1744, "ValueError: unexpected stack trap"),
+        )
+        self.replay(image, "--baseline-return", cases)
+
+    def replay(self, image, mode, cases):
+        data = image.read_bytes()
+        antt = Path(os.environ["RETURN_ANTT"]).resolve()
+        blobs = Path(os.environ["RETURN_BLOBS"])
+        command = [
+            sys.executable,
+            "-B",
+            str(Path(__file__).with_name("check_mapping.py")),
+            "--antt",
+            antt,
+            "--heap",
+            blobs,
+            mode,
+        ]
+        subprocess.run([*command, image], check=True, timeout=300)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "changed.bin"
+            for name, offset, diagnostic in cases:
+                with self.subTest(name=name):
+                    changed = bytearray(data)
+                    changed[offset] ^= 1
+                    path.write_bytes(changed)
+                    result = subprocess.run(
+                        [*command, path], check=False, capture_output=True, timeout=300
+                    )
+                    log = result.stdout + result.stderr
+                    self.assertEqual(result.returncode, 1, log)
+                    self.assertIn(diagnostic.encode(), log)
+                    if name in ("result", "main"):
+                        kind = "TypeMismatch" if name == "result" else "TacticRefused"
+                        self.assertIn(f"{kind}: in `leafExecution0`".encode(), log)
+                        self.assertIn(
+                            b"were not checked: leafFetch0, exitRequest0 (via leafFetch0)",
+                            log,
+                        )
+                        self.assertIn(b"4 rejected, 0 with holes", log)
+                    elif name in ("mov opcode", "ret opcode"):
+                        expected = 184 if name == "mov opcode" else 195
+                        self.assertIn(f"file {offset} ≡ {expected}".encode(), log)
+                        self.assertIn(b"(in `leafFetch0`)", log)
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"3 rejected, 0 with holes", log)
+                    elif name == "get target":
+                        self.assertIn(b"in `frameControl0`", log)
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"3 rejected, 0 with holes", log)
+                    elif name in ("outer guard", "inner guard"):
+                        lemma = (
+                            "outerTaken0" if name == "outer guard" else "innerTaken0"
+                        )
+                        self.assertIn(f"in `{lemma}`".encode(), log)
+                        self.assertIn(b"2 rejected, 0 with holes", log)
+                    elif name == "immediate":
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"2 rejected, 0 with holes", log)
+                    elif not diagnostic.startswith("ValueError"):
+                        self.assertIn(b"1 rejected, 0 with holes", log)
+
+
+class StackModel(unittest.TestCase):
+    def test_changed_semantics(self):
+        from unittest.mock import patch
+
+        import leaf_step
+
+        with TemporaryDirectory() as directory:
+            temp = Path(directory)
+            (temp / "specs").mkdir()
+            for file in ("Loaded.antt", "Machine.antt"):
+                rel = "specs/" + file
+                original = (leaf_step.ASSEMBLER / rel).read_bytes()
+                (temp / rel).write_bytes(b"\n" + original)
+                with (
+                    patch.object(leaf_step, "ASSEMBLER", temp),
+                    self.assertRaisesRegex(ValueError, file),
+                ):
+                    leaf_step.leaf_source()
+                (temp / rel).write_bytes(original)
+
+    def test_changed_assembler(self):
+        from unittest.mock import patch
+
+        import stack_memory
+
+        with TemporaryDirectory() as directory:
+            temp = Path(directory)
+            for rel in ("specs/Machine.antt", "lemmas/Bytes.antt"):
+                path = temp / rel
+                path.parent.mkdir()
+                original = (stack_memory.ASSEMBLER / rel).read_bytes()
+                path.write_bytes(b"\n" + original)
+                with (
+                    patch.object(stack_memory, "ASSEMBLER", temp),
+                    self.assertRaisesRegex(ValueError, rel),
+                ):
+                    stack_memory.stack_source()
+                path.write_bytes(original)
+
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_overlapping_spill(self):
+        # Alias both the spill and its reload with main's saved RBP.
+        self.reject_stack_change("(s - 32)", "(s - 8)", 5, b"stack_roundtrip")
+
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_import_overlaps_caller(self):
+        # Permit a one-byte overlap with the outer return address.
+        self.reject_stack_change("(s + 8 ≤ p)", "(s + 7 ≤ p)", 1, b"stack_keeps")
+
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_unsigned_stack_guard(self):
+        # A wrapped negative candidate compares above the limit as unsigned.
+        self.reject_stack_change(
+            "ltb (flip_sign (wrap (s + (2 ^ 64 - depth)))) (flip_sign limit)",
+            "ltb (wrap (s + (2 ^ 64 - depth))) limit",
+            1,
+            b"guard_trap",
+        )
+
+    def reject_stack_change(self, old, new, count, lemma):
+        from check_mapping import HERE, PROJECT
+        from stack_memory import stack_source
+
+        source = stack_source()
+        self.assertEqual(source.count(old), count)
+        with TemporaryDirectory(dir=HERE) as directory:
+            root = Path(directory)
+            (root / "antt-project.json").write_bytes(
+                (PROJECT / "antt-project.json").read_bytes()
+            )
+            src = root / "src"
+            src.mkdir()
+            (src / "Lib.antt").write_text(
+                source.replace(old, new), encoding="utf-8", newline="\n"
+            )
+            run = subprocess.run(
+                [
+                    Path(os.environ["RETURN_ANTT"]).resolve(),
+                    "check",
+                    "--no-cache",
+                    "-j",
+                    "4",
+                    src,
+                ],
+                capture_output=True,
+                check=False,
+                timeout=300,
+            )
+            log = run.stdout + run.stderr
+            self.assertEqual(run.returncode, 1, log)
+            self.assertIn(b"in `" + lemma + b"`", log)
+            self.assertIn(b"1 rejected, 0 with holes", log)
+
+
+class ExitReplay(unittest.TestCase):
+    def test_identity_and_dword(self):
+        import hashlib
+
+        from winuser_exit import observation
+
+        digest = hashlib.sha256(b"image").digest()
+        with self.assertRaisesRegex(ValueError, "different image"):
+            observation(b"modified", (digest, 3))
+        for status in (-1, 2**32, True, "3"):
+            with self.assertRaisesRegex(ValueError, "DWORD"):
+                observation(b"image", (digest, status))
+        for status in (0, 3, 2**32 - 1):
+            self.assertEqual(observation(b"image", (digest, status)), status)
+
+    @unittest.skipUnless(
+        all(
+            os.getenv(name)
+            for name in (
+                "WINUSER_REPOSITORY",
+                "RETURN_ANTT",
+                "RETURN_IMAGE",
+                "RETURN_BLOBS",
+            )
+        ),
+        "requires pinned WinUser checkout and linked return fixture",
+    )
+    def test_wrong_observed_exit(self):
+        import hashlib
+        from unittest.mock import patch
+
+        from check_mapping import check
+
+        image = Path(os.environ["RETURN_IMAGE"])
+        digest = hashlib.sha256(image.read_bytes()).digest()
+        repository = Path(os.environ["WINUSER_REPOSITORY"])
+        original = subprocess.run
+
+        def capture(command, **kwargs):
+            if command[1] == "check":
+                kwargs.update(capture_output=True, timeout=300)
+            return original(command, **kwargs)
+
+        with (
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [image],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                return_sample=True,
+                winuser_exit=(repository, {image: (digest, 2)}),
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"TypeMismatch: in `exitRequest0`", log)
+        self.assertIn(b"1 rejected, 0 with holes", log)
+
+
+class ContractInputs(unittest.TestCase):
+    def test_change_before_handoff(self):
+        from unittest.mock import Mock, patch
+
+        from prover import test_contracts
+
+        for name in ("sample.rt", "spec.antt"):
+            with self.subTest(name=name), TemporaryDirectory() as directory:
+                work = Path(directory)
+                consume = Mock()
+
+                def change(command, *, check, target=work / name):
+                    self.assertTrue(check)
+                    Path(command[command.index("--output") + 1]).write_bytes(b"output")
+                    if command[1] == "theorem":
+                        target.write_bytes(b"changed")
+
+                with (
+                    patch("prover.subprocess.run", change),
+                    self.assertRaisesRegex(ValueError, "changed during contract"),
+                ):
+                    test_contracts(Path("compiler"), work, [], on_checked=consume)
+                consume.assert_not_called()
