@@ -21,7 +21,13 @@ The image checker also requires the runtime entry prefix from
 [the emitter](https://github.com/anthropics/rattle/blob/5cb489f86809b923fb2d2fa3ad480b9d547190c9/rattle/compiler/backend/runtime_windows/src/lib.rt)
 and [the startup assembly](https://github.com/anthropics/rattle/blob/5cb489f86809b923fb2d2fa3ad480b9d547190c9/rattle/compiler/backend/runtime_windows/asm/prestart.S).
 Python recognizes exactly `48 8d 0d disp32` and `4c 8d 79 10` with a
-nonnegative little-endian signed displacement. Assume the first LEA
+nonnegative little-endian signed displacement. AnTT independently computes
+the eleven expected bytes from the same displacement used by the address
+equations. It requires equality with the supplied byte tuple. A regression
+changes the last byte from 16 to 24 while leaving both address equations
+alone and requires a type mismatch at the encoding declaration.
+
+Assume the first LEA
 computes the next instruction address plus that displacement in RCX,
 and the second adds 16 to RCX to produce R15.
 
@@ -59,7 +65,8 @@ input snapshot only on success.
 
 ## Trust boundary
 
-Trust the Python field extraction, prefix decoding and structural checks, the AnTT kernel
+Trust Python to extract the actual fields and bytes and check the PE
+structure. Trust the instruction encoding specification, the AnTT kernel
 and the native nat extension. The SHA-256 labels record inputs outside
 the theorem. The model assumes the specified copying, zero fill and
 confinement of import writes. It does not derive these facts from the

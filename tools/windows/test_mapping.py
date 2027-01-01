@@ -128,3 +128,41 @@ class MappingTests(unittest.TestCase):
             self.assertEqual(refused.returncode, 1)
             self.assertIn(b"address0", refused.stdout)
             self.assertIn(b"TypeMismatch", refused.stdout)
+
+    @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
+    def test_encoding_mismatch(self):
+        from check_mapping import HERE, PROJECT, instance
+
+        # Simulate an extractor that supplied a different LEA offset after
+        # Python validated the prefix. The address equations are unchanged.
+        data = fixture()
+        claim = instance(data, 0)
+        original = tuple(data[0x2000:0x200B])
+        changed = (*original[:-1], 24)
+        self.assertEqual(claim.count(str(original)), 1)
+        with TemporaryDirectory(dir=HERE) as folder:
+            root = Path(folder)
+            manifest = "antt-project.json"
+            (root / manifest).write_bytes((PROJECT / manifest).read_bytes())
+            (root / "src").mkdir()
+            model = (PROJECT / "src/Lib.antt").read_text(encoding="utf-8")
+            (root / "src/Lib.antt").write_text(
+                model + claim.replace(str(original), str(changed)),
+                encoding="utf-8",
+                newline="\n",
+            )
+            refused = subprocess.run(
+                [
+                    os.environ["MAPPING_ANTT"],
+                    "check",
+                    "--no-cache",
+                    "-j",
+                    "4",
+                    root / "src",
+                ],
+                check=False,
+                capture_output=True,
+            )
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(b"encoding0", refused.stdout)
+            self.assertIn(b"TypeMismatch", refused.stdout)
