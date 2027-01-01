@@ -365,19 +365,25 @@ The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware
 refinement, access permissions or absence of faults.
 
-The extracted comparisons form an ordered
-chain through the first 15 equality branches in dispatch. AnTT checks
-that 231 reaches the exit_group handler and that the low 32 bits of
-the projected result are 3. It checks the sign-extended process handle
+The exit theorem reads ten bytes from the post-return memory. These
+encode MOV RDI,RAX, MOV EAX,231 and the handler's MOV EDX,EDI. The
+projection saves the returned RAX in RDI before setting EAX from the
+four immediate bytes. The extracted comparisons form an ordered chain
+through the first 15 equality branches in dispatch. AnTT checks that
+the resulting EAX reaches exit_group and that EDX, the low 32 bits of
+the saved result, satisfies the shared specification. WinUser replay
+uses that EDX value. It checks the sign-extended process handle
 against all ones, the import offset against the TerminateProcess slot
 and the eight-byte read against the loader's replacement bytes at
-offset 448. Python checks the DLL and name, the register moves and
-the pinned runtime. The tests change only the model input after those
-checks to detect an earlier branch matching 231 and a shifted import.
+offset 448. Python independently checks the DLL, name, expected
+instructions and pinned runtime. Tests modify model inputs after those
+checks to detect an earlier branch matching 231, a handler that copies
+EAX instead of EDI, and a shifted import.
 
-This assumes the launch instructions preserve the returned value in RDI,
-the stack switch succeeds, the dispatch prologue preserves EAX and RDI,
-and the import remains bound as supplied by the loader. It does not prove
+This assumes that the intervening instructions preserve RDI and the
+handler text, that the stack switch succeeds, that dispatch preserves
+EAX until selection and that the import remains bound as supplied by
+the loader. It does not prove
 that the replacement pointer names the real API, that the API succeeds
 or that Windows reports this exit code. Native execution tests the last
 property separately.

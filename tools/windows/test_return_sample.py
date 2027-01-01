@@ -114,6 +114,7 @@ class TestReturn(unittest.TestCase):
         for offset, expected, changed, failure in (
             # Change only the exit theorem's premise about the MOV immediate.
             (None, 3, 7, b"exitRequest0"),
+            (1595, 250, 194, b"exitRequest0"),
             (288, 202, 231, b"exitChoice0"),
             (1606, 176, 184, b"exitWord0"),
         ):
@@ -159,7 +160,7 @@ class TestReturn(unittest.TestCase):
                 log = raised.exception.stdout + raised.exception.stderr
                 self.assertEqual(raised.exception.returncode, 1, log)
                 self.assertIn(b"in `" + failure + b"`", log)
-                if offset is None:
+                if offset in (None, 1595):
                     self.assertIn(b"1 rejected, 0 with holes", log)
                     continue
                 if offset == 288:
@@ -437,12 +438,19 @@ class StackModel(unittest.TestCase):
     @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
     def test_overlapping_spill(self):
         # Alias both the spill and its reload with main's saved RBP.
-        self.reject_stack_change("(s - 32)", "(s - 8)", 5, b"stack_roundtrip")
+        self.reject_stack_change("(s - 32)", "(s - 8)", 6, b"stack_roundtrip")
 
     @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
     def test_import_overlaps_caller(self):
         # Permit a one-byte overlap with the outer return address.
-        self.reject_stack_change("(s + 8 ≤ p)", "(s + 7 ≤ p)", 1, b"stack_keeps")
+        for start, lemma in (
+            ("p + 8 ≤ s - 184", b"stack_keeps"),
+            ("p < s - 184", b"stack_byte"),
+        ):
+            with self.subTest(lemma=lemma):
+                self.reject_stack_change(
+                    f"({start}) ⊎ (s + 8 ≤ p)", f"({start}) ⊎ (s + 7 ≤ p)", 1, lemma
+                )
 
     @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
     def test_unsigned_stack_guard(self):

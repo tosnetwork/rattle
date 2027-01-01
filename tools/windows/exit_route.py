@@ -57,6 +57,9 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
             f"ran, frame_returns {run} ran omega omega, "
         )
         args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
+        rax = f"frameAx {run}"
+        ax_proof = f"frame_ax {run} ran ∙ baselineValue{index}"
+        keep = f"stack_byte {args} (b + i) omega omega"
         parameters = "(m : ℕ → ℕ) (s bp ax limit : ℕ) (file replacement : ℕ → ℕ)"
         binders = "m s bp ax limit file replacement fits low room word separate bound mapped bytes"
         image = f"(load sample{index} file 0)"
@@ -95,6 +98,9 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         premise = f"""{inputs}
   → ((i : ℕ) → i < 8 → s.bytes (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))"""
         result = f"leaf_output {args}"
+        rax = result
+        ax_proof = "code"
+        keep = f"push_keeps s b {call} {back} i omega room"
         proof = f"fetched_output {args} (leafFetch{index} s b file replacement {names})"
         word_proof = f"load_cong 8 {iat + slot} {word_address} {resolved} {memory} same ∙ exitWord{index} {image} replacement"
         where = f"""
@@ -105,11 +111,39 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
       let addr : b + {iat + slot} + i ≡ b + ({iat + slot} + i) = omega in
       let kept = push_keeps s b {call} {back} ({iat + slot} + i) omega room in
       rw (addr, kept, bound i inside) refl"""
+    # The selector overwrites EAX after RDI has captured the return value.
+    # Project the two moves on the same post-return image. The intervening
+    # dispatcher must preserve RDI and the handler text.
+    sites = [*range(call + 5, call + 13), dispatch + 1594, dispatch + 1595]
+    for k, address in enumerate(sites):
+        premise += f"\n  → file {address} ≡ {data[address]}"
+        binders += f" x{k}"
+    reads = ",\n        ".join(
+        f"readExit {address} omega omega ∙ x{k}" for k, address in enumerate(sites)
+    )
+    where += f"""
+
+    readExit : (i : ℕ) → sample{index}.text ≤ i → i < sample{index}.writable
+      → {memory} (b + i) ≡ file i
+    readExit i lo hi =
+      {keep} ∙ mapped i lo hi ∙ resolved_text sample{index} file 0 replacement i lo hi"""
+    regs = f"exitRegs{index} {memory} b ({rax})"
     ending = evidence = ""
     if observed is not None:
-        ending = f"\n    × (permittedExit {handle} (({result}) % 4294967296) {observed} ≡ true)"
-        evidence = ", rw code observedExit"
+        ending = f"\n    × (permittedExit {handle} ({regs}).1.1 {observed} ≡ true)"
+        evidence = f", ap (λ r. permittedExit {handle} r.1.1 {observed}) transfer ∙ observedExit"
     return f"""
+abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
+exitRegs{index} mem b rax =
+  let valid = eqb (mem (b + {call + 5})) 72 && eqb (mem (b + {call + 6})) 139
+    && eqb (mem (b + {call + 7})) 248 && eqb (mem (b + {call + 8})) 184
+    && eqb (mem (b + {dispatch + 1594})) 137 && eqb (mem (b + {dispatch + 1595})) 250 in
+  let rdi = rax in
+  let eax = mem (b + {call + 9}) + 256 * (mem (b + {call + 10})
+    + 256 * (mem (b + {call + 11}) + 256 * mem (b + {call + 12}))) in
+  let edx = rdi % 4294967296 in
+  (valid, (eax, edx))
+
 abbrev exitBranch{index} : ℕ → ℕ
 exitBranch{index} eax = {branch}
 
@@ -130,7 +164,9 @@ exitWord{index} image replacement =
 
 exitRequest{index} : (b : ℕ) {parameters}
 {premise}
-  → {guard_claim}(exitBranch{index} {selector} ≡ {dispatch + 1594})
+  → {guard_claim}(({regs}).0 ≡ true)
+    × (exitBranch{index} ({regs}).1.0 ≡ {dispatch + 1594})
+    × (({regs}).1.1 ≡ contractExpected)
     × (b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
@@ -138,5 +174,11 @@ exitRequest{index} : (b : ℕ) {parameters}
     × (({result}) % 4294967296 ≡ contractExpected){ending}
 exitRequest{index} b {binders} =
   let code : {result} ≡ 3 = {proof} in
-{execution}  ({guard_proof}exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
+{execution}  let returned : {rax} ≡ 3 = {ax_proof} in
+  let transfer : {regs} ≡ (true, ({selector}, 3)) =
+    rw ({reads}, returned) refl in
+  ({guard_proof}ap (λ r. r.0) transfer,
+   ap (λ r. exitBranch{index} r.1.0) transfer ∙ exitChoice{index},
+   ap (λ r. r.1.1) transfer,
+   omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
 """
