@@ -1,0 +1,138 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The ledger changes, but the log stays in the frame. This certificate gives no
+-- callee ownership of the log. Every return must satisfy the IO clause at the old log.
+mod Io {𝓁} where
+from Prim.Native.Nat use ℕ
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleChecker.Contracts {𝓁} use receiver_left
+from RattleChecker.Function {𝓁} use check_keeping, received_values
+from RattleChecker.Function.Io {𝓁} use OwnIo, ftrace
+from RattleChecker.Function.Locking {𝓁} use
+    LockingCertificate, OwnTriple, giving_back, saved_resource
+from RattleChecker.Meaning {𝓁} use with_frame
+from RattleChecker.Proofs.Contracts {𝓁} use leaving_behind
+from RattleChecker.Proofs.Function.Starting {𝓁} use starting_with_ghost
+from RattleChecker.Proofs.Locking.Returning {𝓁} use Returns, Z, at_return, locking_laws
+from RattleChecker.Tests use find, refusal
+from RattleDenotation.Platform use Exchange
+from RattleDescriptions.Calls use as_a_value
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Formula {𝓁} use ◌⋆◌
+from RattleOwnership.Formula.Binders use fobservation, fsome
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSep.Obtaining use learn
+from RattleSpecs.Accounts use with_account
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use along, itself, mono, same, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, finish, have, held, update, ◌>>=◌, ◌>>◌
+from RattleSpecs.Steps {𝓁, 𝓁} use on_thread
+from RattleTypes.Observing use observed_mono, observed_possible
+from RattleTypes.Rules.Borrows {𝓁} use ghost as in_loan_world
+from RattleTypes.Rules.Loans {𝓁} use new_tracker
+from RattleTyping.Context {𝓁} use Context, foperands, going_on
+from RattleTyping.Entry {𝓁} use
+    Entry, Starts, Subject, base_others, first_context, first_locals, givens, own_clauses,
+    own_instance, passed_values, with_receiver
+from RattleTyping.Rules.Goals {𝓁} use by_result*, left_behind
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use none
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {subject : Subject} (e : Entry subject)
+    (io : OwnIo e) where
+  abbrev pub locked_io : OwnTriple e
+  locked_io = record (giving_back e) {
+    saved = (own_instance e).callable.starred;
+    Leaves = λ π result after.
+        (giving_back e).Leaves π result after × io.Ensures e.arguments.models result io.old π;
+  }
+
+  returns : Returns locked_io
+  returns tables types T now A r v after is_result _ ensures leaves = record {
+    it = λ ended. do
+      let a = e.arguments
+      let receiver = (own_instance e).callable.receiver
+      let left = left_behind receiver (own_clauses e).parameters a.values
+      let saved = saved_resource locked_io
+      let others = base_others (givens e) saved
+      let Δ : Context = record (at_return e saved tables types now T r v) {
+        others = ("receiver", left) ∷ others;
+      }
+      witness ← learn [ "facts" ] (observed_possible now.Facts)
+      have [ "thread" ] [ "thread" ] (
+          along (λ account. on_thread (with_account e.thread account))
+            (sym (leaves witness.0 witness.1).0.lower))
+      have [ "others" ] [ "others" ] (leaving_behind e tables types [] others)
+      going_on
+          (by_result* {Γ = Δ} {A = A} {r = r} {v = v} e
+            (λ i.
+              ([ record { type = is_result i; value = r; model = v } ], (e.token, [], []), left))
+            ensures
+            λ m _ _. by do
+              begin [ "alive", "facts", "rest" ]
+              let Says = λ (events : List Exchange). io.Ensures a.models m events
+              have [ "facts" ] [ "post" ] (
+                  observed_mono {P = λ π. now.Facts π × (v π ≡ m)} {Q = Says io.old}
+                    λ π h. subst (λ n. io.Ensures a.models n io.old π) h.1 (leaves π h.0).1)
+              have [ "rest" ] [ "log" ] (along mean λ i. (sym (io.is a.models a.values) i).0)
+              have [ "log", "post" ] [ "rest" ] (
+                  choosing _ io.old itself
+                  ⨾ same (mean (
+                      fsome (List Exchange)
+                        λ events. ftrace io.Allowed events ⋆ fobservation (Says events))))
+              finish [ "alive", "rest" ]
+                  (mono itself (along mean λ i. (io.is a.models a.values i).1 m r)))
+          ended itself;
+  }
+
+  pub by_locked_io_checker :
+      as_a_value ≡ (own_instance e).callable.receiver
+      → ((tracker : ℕ) → LockingCertificate locked_io tracker)
+      → Starts e
+  by_locked_io_checker receiver each = record {
+    it = λ ended. do
+      update [] [ "ledger" ] (in_loan_world _ (new_tracker locked_io.first))
+      γ ← obtain "ledger" itself
+      let it = each γ
+      let a = e.arguments
+      let scene = Z locked_io returns γ it
+      let laws = locking_laws locked_io returns γ it
+      let fits = sym (it.fits λ _. 0)
+      have [ "ledger" ] [ "ledger", "rest" ] itself
+      have [ "thread", "ledger" ] [ "thread" ]
+          (choosing _ locked_io.first itself ⨾ same scene.typing.carried)
+      have [ "rest" ] [ "rest" ] (along mean λ i. (it.starred i).3 locked_io.first)
+      have [ "operands" ] [ "operands" ] (
+          along (λ all. mean (foperands all))
+            λ i. passed_values (sym receiver i) (fits i).1.0 a.models a.values)
+      have [ "others" ] [ "others" ] (
+          along held
+            λ i. with_receiver (sym receiver i) (fits i).1.0 a.models a.values scene.others)
+      have [ "rest", "others" ] [ "others" ] (
+          mono itself
+            (along (λ how. held (with_frame (receiver_left e [] how) scene.others)) receiver))
+      let accepted =
+          subst
+            (λ how.
+              refusal 0 (
+                check_keeping it.openings.keep it.tables (λ label. (find it.cuts label).measured)
+                  how it.parameters it.steps)
+              ≡ none)
+            (sym receiver) it.accepted
+      going_on
+          (starting_with_ghost laws it.cuts it.steps it.openings it.parameters it.account_variable
+            it.account_type true locked_io.first (first_context e).Facts (first_locals e) a.models
+            a.values subject.mir.body (λ i. (sym it.starred i).1) (λ i. (it.starred i).2) accepted
+            it.is_its_code
+            ((λ i. (it.fits (λ _. 0) i).1.1) ∙ λ i.
+              received_values it.types (sym receiver i) it.parameters a.values)
+            it.start it.answers)
+          ended itself;
+  }

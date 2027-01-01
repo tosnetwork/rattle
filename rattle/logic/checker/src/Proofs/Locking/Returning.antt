@@ -1,13 +1,15 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- The laws of a whole function that takes locks.
 mod Returning {𝓁} where
 from Prim.Native.Nat use ℕ
-from RattleAssertions.Assertion {𝓁} use Resources
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources
 from RattleChecker.Contracts {𝓁} use scene_of, words_law
 from RattleChecker.Function.Locking {𝓁} use
-    LockingCertificate, OwnTriple, locking_scene, own_givens, own_typing
+    LockingCertificate, OwnTriple, locking_scene, own_givens, own_typing, saved_resource
 from RattleChecker.Generics.Openings {𝓁} use CallLaws
 from RattleChecker.Goals.Accounts {𝓁} use account_in
 from RattleChecker.Meaning {𝓁} use
@@ -37,15 +39,16 @@ from RattleTypes.Observing use observed_both, observed_possible
 from RattleTypes.Tracking {𝓁} use tracks_agree
 from RattleTyping.Context {𝓁} use Context, Derivation, Shows, atoms_of, going_on
 from RattleTyping.Entry {𝓁} use
-    Entry, Subject, own_call, own_clauses, own_instance, region_at, region_lasts
+    Entry, Subject, base_others, givens, own_call, own_clauses, own_instance, region_at,
+    region_lasts
 from RattleTyping.Rules.Calls.Changes {𝓁} use at_account
 from RattleTyping.Values {𝓁} use Later
 from std.List use List, [], ◌∷◌
-from std.Option use none
 from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
   abbrev pub at_return : {subject : Subject} (e : Entry subject)
+      → Assertion
       → Tables
       → List TypeMeaning
       → Moment
@@ -53,8 +56,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
       → Value
       → Later
       → Context
-  at_return e tables types now T r v =
-      let Z = scene_of e tables types [] in
+  at_return e saved tables types now T r v =
+      let Z = record (scene_of e tables types []) { others = base_others (givens e) saved } in
       context_at Z (record now {
         live = [];
         variables = [];
@@ -68,9 +71,9 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
   Returns {e} own =
       (tables : Tables) (types : List TypeMeaning) (T : Name) (now : Moment) (A : Assigned)
       (r : Value) (v : Later) (after : Account)
-      → let Γ = at_return e tables types now T r v in
+      → let Γ = at_return e (saved_resource own) tables types now T r v in
         T ≡ (own_clauses e).result
-        → none ≡ (own_instance e).callable.starred
+        → own.saved ≡ (own_instance e).callable.starred
         → Shows Γ (λ π. (own_clauses e).Ensures (own_call e π) e.arguments.models (v π))
         → Shows Γ (λ π. own.Leaves π (v π) after)
         → Derivation (at_account after (own_typing own)) Γ (A, about (to_return r) in_function)

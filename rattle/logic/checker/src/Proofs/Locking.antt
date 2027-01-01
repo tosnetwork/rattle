@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- A locking certificate proves its function's body.
 mod Locking {𝓁} where
@@ -13,6 +15,7 @@ pub mod Guards
 pub mod Debts
 pub mod Paying
 pub mod Swaps
+pub mod Io
 from Prim.Native.Nat use ℕ
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
 from RattleChecker.Function.Locking {𝓁} use
@@ -85,16 +88,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
           ended itself;
   }
 
-  starting_on_account : {subject : Subject} {e : Entry subject} (own : OwnTriple e)
-      → Returns own
-      → ((tracker : ℕ) → LockingCertificate own tracker)
-      → Past
-          (at_account (account_in own.base own.first) (own_typing own))
-          (first_context e)
-          (first_locals e)
-          (before_body subject.mir.body in_function)
-  starting_on_account {e} own returns each = record {
+  starting_on_account : {subject : Subject} {e : Entry subject} (plain : OwnTriple e)
+      → let own = record plain { saved = none } in
+        Returns own
+        → ((tracker : ℕ) → LockingCertificate own tracker)
+        → Past
+            (at_account (account_in own.base own.first) (own_typing own))
+            (first_context e)
+            (first_locals e)
+            (before_body subject.mir.body in_function)
+  starting_on_account {e} plain returns each = record {
     it = λ ended. do
+      let own = record plain { saved = none }
       update [] [ "ledger" ] (in_loan_world _ (new_tracker own.first))
       γ ← obtain "ledger" itself
       let it = each γ
@@ -138,7 +143,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
         let left =
             left_behind (own_instance e).callable.receiver (own_clauses e).parameters
               e.arguments.values
-        let Δ : Context = record (at_return e tables types now T r v) {
+        let Δ : Context = record (at_return e emp tables types now T r v) {
           others = ("receiver", left) ∷ others;
         }
         have [ "others" ] [ "others" ] (leaving_behind e tables types [] others)

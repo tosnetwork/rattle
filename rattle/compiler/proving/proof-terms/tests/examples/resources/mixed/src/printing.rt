@@ -1,9 +1,12 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Functions with clauses about IO.
 
 use crate::{Counter, make, spend};
+use std::sync::{Leveled, Mutex};
 
 #[total]
 fn quietly()
@@ -68,6 +71,22 @@ pub fn keep_a_ticket(mut again: bool)
         again = false;
     }
     spend();
+}
+
+/// Check both contracts, including the log at the early return and after the loop.
+#[unconfined]
+pub fn quiet_with_lock(mutex: &Mutex<u8, Leveled>, early: bool)
+    requires { mutex.now ≡ Some 0 }
+    ensures io { io.new ≡ io.old }
+{
+    for _ in 0..2u8 {
+        let guard = mutex.lock();
+        if early {
+            guard.unlock();
+            return;
+        }
+        guard.unlock();
+    }
 }
 
 /// These three also have a plain contract, and a proof of each.

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Calls.
 
@@ -251,6 +253,10 @@ impl<'a> Builder<'a> {
         let is_locking = called.function.summary().is_locking
             && !called.function.summary().is_plain;
 
+        // Even a callee with a second, plain contract must not borrow the framed log.
+        if self.takes_locks() && self.calls_with_io(called.function) {
+            return self.unsupported("a call with IO clauses in a function that tracks lock debts");
+        }
         let caller = self.written_function().summary();
         if called.function.summary().is_unconfined
             && !self.calls_with_io(called.function)

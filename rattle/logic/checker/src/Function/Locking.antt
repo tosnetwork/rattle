@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- A function that changes its thread's account, or calls one that does. The account is a ghost
 -- variable, which only `call_with`, `drop_with` and `replace_with` change.
@@ -35,7 +37,7 @@ from RattleContracts.Forms.Debts {𝓁} use SameAccount, Shares
 from RattleDescriptions.Callable {𝓁} use AllOutlive, Callable, Regions, passed_as
 from RattleDescriptions.Calls use Receiver, ThisCall, Wanted, alive_for, depth_for, needs_for
 from RattleDescriptions.Changing {𝓁} use ChangingContract, calls_changing, unchanging
-from RattleDescriptions.Clauses {𝓁} use Starred
+from RattleDescriptions.Clauses {𝓁} use Starred, frequires*
 from RattleDescriptions.Function {𝓁} use Constraint, callee_at
 from RattleDescriptions.Locking use owing_only
 from RattleDescriptions.Mode {𝓁} use DoesNoMore
@@ -47,6 +49,7 @@ from RattleOwnership.Builtin {𝓁} use HasBuiltins, concretes, field_names
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Formula {𝓁} use Formula, ftracks
 from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
+from RattleOwnership.Meaning {𝓁} use mean
 from RattleOwnership.Model use Model, left_of, nil, right_of
 from RattleOwnership.Name {𝓁} use Name
 from RattleOwnership.Observations.Tracking {𝓁} use tracks
@@ -581,6 +584,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
     pub offers : Offers (own_needs (givens e)) (with_account e.thread base)
     -- The ghost variable's first model.
     pub first : Model
+    -- An unchanged resource can stay outside the ledger for the whole body.
+    pub saved : Option (Starred (own_instance e).callable.Ghost)
     pub returned : Assertion
     pub post : Value → Formula
     pub Leaves : Ends → (result : Model) (after : Account) → Type 𝓁
@@ -594,6 +599,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
     base = account_of e.thread;
     offers = e.offers;
     first = nil;
+    saved = none;
     returned = (typing_of e).returned;
     post = (typing_of e).post;
     Leaves = λ _ _ after. Lift {0, 𝓁} (account_of e.thread ≡ after);
@@ -627,12 +633,16 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
           offers_when_free it.entry.budget.wanted (own_floor it.entry.budget) it.entry.thread
             (own_needs (givens it.entry)) it.entry.offers;
       first = first_model.0;
+      saved = none;
       returned = emp;
       post = fleaving it;
       Leaves = OwnEnsures it;
     }
 
   mod _ {subject : Subject} {e : Entry subject} (own : OwnTriple e) where
+    abbrev pub saved_resource : Assertion
+    saved_resource = mean (frequires* e.arguments own.saved)
+
     abbrev pub own_givens : Givens
     own_givens = record (givens e) {
       fold = own.fold;
@@ -670,6 +680,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
               Leaves = EndsAsStated restated;
             };
             typing = with_ledger own_givens tracker own_typing;
+            others = base_others (givens e) saved_resource;
           }
 
       -- A `Certificate` for a function that tracks its account.
@@ -713,7 +724,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
         pub starred :
             let c = (own_instance e).callable in
             ◌≡◌ {A = Option (Starred c.Ghost) × Option Starring × Bool × (Model → Formula)}
-              (none, some (debts_ghost account_variable account_type),
+              (own.saved, some (debts_ghost account_variable account_type),
                 (info tables account_type).has_mir, ftracks tracker)
               (c.starred, tables.starring, false, (meaning_of types account_type).resource λ _. [])
         pub hand_proofs :
