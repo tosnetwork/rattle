@@ -168,6 +168,40 @@ class TestReturn(unittest.TestCase):
                     self.assertIn(b"in `exitRequest0`", log)
                 self.assertIn(b"2 rejected, 0 with holes", log)
 
+    def test_baseline_file_operand(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+
+        image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
+        data = image.read_bytes()
+        opt = unpack_from("<I", data, 60)[0] + 24
+        pc = unpack_from("<I", data, opt + 292)[0] + 96 + 27
+
+        def changed(raw, address):
+            # Only the first file byte of the inner call displacement changes.
+            # The PE, decoded operand and projected target remain unchanged.
+            return raw[address] ^ int(address == pc)
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("frame_fetch.file_byte", changed),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [image],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                baseline_return=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"TypeMismatch: in `frameFetch0`", log)
+        self.assertIn(b"was not checked: exitRequest0", log)
+        self.assertIn(b"2 rejected, 0 with holes", log)
+
     def test_baseline_result(self):
         image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
         data = image.read_bytes()
