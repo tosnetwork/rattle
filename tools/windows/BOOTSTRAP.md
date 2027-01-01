@@ -365,13 +365,11 @@ The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware
 refinement, access permissions or absence of faults.
 
-The exit theorem checks 212 instruction bytes starting from post-return memory.
+The exit theorem checks 353 instruction bytes starting from post-return memory.
 The first ten encode MOV RDI,RAX, MOV EAX,231 and the handler's
 MOV EDX,EDI. The projection saves the returned RAX in RDI before setting EAX from the
-four immediate bytes. The extracted comparisons form an ordered chain
-through the first 15 equality branches in dispatch. AnTT checks that
-the resulting EAX reaches exit_group and that EDX, the low 32 bits of
-the saved result, satisfies the shared specification. WinUser replay
+four immediate bytes. AnTT checks that EAX is 231 and EDX, the low
+32 bits of the saved result, satisfies the shared specification. WinUser replay
 uses that EDX value and the decoded RCX handle. The next 16 bytes
 encode MOV RCX,-1, CALL [R15+432] and the fallback UD2. AnTT checks the
 opcodes and register operands, sign-extends both 32-bit fields and
@@ -394,7 +392,7 @@ the last byte of the chosen slot fits and the new RSP plus 448 recovers
 the top. Adding the decoded call displacement to the projected R15 must
 reach the same import slot used by the loader check.
 
-The remaining 146 bytes between SUB and LEA encode 13 eight-byte
+The 146 bytes between SUB and LEA encode 13 eight-byte
 register saves and six 16-byte MOVDQU stores. Python supplies the fixed
 register and offset schedule, including R11 for the saved stack pointer.
 AnTT checks each instruction against memory after all previous writes.
@@ -404,6 +402,16 @@ After the last store, text still agrees with the file and the eight-byte
 termination import still agrees with its pre-store value. Tests change
 the register, displacement and transfer direction. A separate test keeps
 the bytes unchanged and moves a projected store past the frame boundary.
+
+The 141 bytes after the import LEA contain 15 CMP EAX and JE pairs.
+AnTT checks the path both on the post-return snapshot and on the memory
+after the last register save. It sign-extends the first twelve imm8
+operands to 32 bits and reads the last three imm32 operands in little
+endian order. Each JE must use a forward rel32 displacement. The first
+fourteen comparisons must fall through to the next pair. Only the last
+one may branch to exit_group. The successor values are image offsets.
+A test makes the earlier 202 case match 231 and jump to the same handler.
+Checking just the final destination would accept that change.
 
 The projection assumes the store semantics for this schedule, successful
 control transfer, a valid GS base and TLS contents, accessible stack

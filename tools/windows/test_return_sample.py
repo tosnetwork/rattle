@@ -117,6 +117,20 @@ class TestReturn(unittest.TestCase):
             )
         )
 
+    def test_early_exit_alias(self):
+        # Redirect the earlier 202 case to the same handler and match 231.
+        # The final destination stays correct but the taken branch changes.
+        self.check_dispatch(
+            (
+                (
+                    288,
+                    bytes.fromhex("ca0000000f84b602"),
+                    bytes.fromhex("e70000000f841005"),
+                    b"exitChoice0",
+                ),
+            )
+        )
+
     def test_dispatch_setup(self):
         self.check_dispatch(
             (
@@ -152,7 +166,7 @@ class TestReturn(unittest.TestCase):
         # Keep the instruction bytes fixed. Move the last 16-byte write
         # across the end of the 448-byte frame in both the claim and proof.
         self.reject_projection_change(
-            dispatch_spills, "16 (sp + 288)", "16 (sp + 440)", 3, b"spillRun0"
+            dispatch_spills, "16 (sp + 288)", "16 (sp + 440)", 4, b"spillRun0"
         )
 
     def reject_projection_change(self, module, old, new, count, failure):
@@ -225,8 +239,15 @@ class TestReturn(unittest.TestCase):
                         return route(
                             raw, index, call, dispatch, iat, main, back, baseline
                         )
-                    self.assertEqual(raw[dispatch + pos], old)
-                    raw[dispatch + pos] = new
+                    width = len(old) if isinstance(old, bytes) else 1
+                    start = dispatch + pos
+                    if isinstance(old, bytes):
+                        self.assertEqual(raw[start : start + width], old)
+                        self.assertEqual(len(new), width)
+                        raw[start : start + width] = new
+                    else:
+                        self.assertEqual(raw[start], old)
+                        raw[start] = new
                     return route(raw, index, call, dispatch, iat, main, back, baseline)
 
                 with (
