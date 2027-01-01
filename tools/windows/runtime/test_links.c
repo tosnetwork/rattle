@@ -49,7 +49,7 @@ int main(void) {
   IMPORT(CreateDirectoryW);
   IMPORT(RemoveDirectoryW);
   cell[0] = (u64)&state;
-  char buf[1100];
+  char buf[4096];
   /* Synthetic records exercise the counted-name boundaries independently
    * of the filesystem. No malformed record may write to the destination. */
   u8 *raw = (u8 *)state.path_b;
@@ -73,6 +73,21 @@ int main(void) {
   EXPECT(1, link_target(iat, &state, 24, buf, 1));
   if (buf[0] != 'x')
     return 10;
+  /* External links can exceed std's final 4096-byte buffer. */
+  wr16(raw + 8, 0);
+  for (int i = 0; i < 1500; ++i)
+    wr16(raw + 20 + 2 * i, 0x4e00);
+  wr32(raw + 4, 3012);
+  wr16(raw + 10, 3000);
+  buf[0] = '!';
+  EXPECT(-ENAMETOOLONG, link_target(iat, &state, 3020, buf, 256));
+  EXPECT(-ENAMETOOLONG, link_target(iat, &state, 3020, buf, sizeof buf));
+  if (buf[0] != '!')
+    return 14;
+  wr32(raw + 4, 2742);
+  wr16(raw + 10, 2730);
+  EXPECT(4095, link_target(iat, &state, 2750, 0, 0));
+  EXPECT(256, link_target(iat, &state, 2750, buf, 256));
   char target[1024];
   for (int i = 0; i < 1023; i++)
     target[i] = 't';

@@ -856,6 +856,9 @@ static void *link_api(void **iat, struct state *st, const char *name) {
              : 0;
 }
 
+/* std/src/fs/system.rt PATH_BYTES includes a terminating zero. */
+#define LINK_PATH_BYTES 4096
+
 static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
                      const char *src, i64 dstfd, const char *dst) {
   i64 error;
@@ -868,6 +871,8 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
   dir = dir_base(st, srcfd, &error);
   if (error)
     return error;
+  if (symbolic && cstrlen(src) >= LINK_PATH_BYTES)
+    return -ENAMETOOLONG;
   i64 m = win_path(iat, src, dir, st->path_b);
   if (m < 0)
     return m;
@@ -954,7 +959,12 @@ static i64 link_target(void **iat, struct state *st, u32 bytes, char *buf,
     text[0] = '/';
   }
   if (!buf && !cap)
-    return count; /* symlink_metadata */
+    return count; /* symlink_metadata can report the full size even if
+                     unreadable */
+  /* std::fs::read_link treats its second buffer as final. Never let a
+   * prefix of an oversized external target masquerade as the full path. */
+  if (count >= LINK_PATH_BYTES)
+    return -ENAMETOOLONG;
   u64 used = (u64)count < cap ? (u64)count : cap;
   for (u64 i = 0; i < used; i++)
     buf[i] = text[i] == '\\' ? '/' : text[i];

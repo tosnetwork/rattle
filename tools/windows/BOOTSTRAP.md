@@ -245,7 +245,10 @@ A dangling file link cannot later become a directory link automatically.
 
 The read operation supports relative symlinks and drive-qualified targets
 in the runtime's /c/ form. It converts the counted target to UTF-8 before
-truncating, without adding a terminator. Junctions and UNC targets are
+truncating, without adding a terminator. The standard library reserves
+4096 bytes including the terminator. Creation and reads reject targets
+above 4095 UTF-8 bytes with ENAMETOOLONG. Link metadata can still
+report the full encoded length of an external target. Junctions and UNC targets are
 outside this model. Only zero flags are accepted for linkat. The native
 tests exercise real link operations in temporary directories. The runtime
 does not yet have a Windows filesystem theorem.
