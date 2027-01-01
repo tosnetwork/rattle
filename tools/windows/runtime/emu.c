@@ -841,6 +841,162 @@ static void fill_statx(u8 *out, struct meta *m) {
   wr32(out + 140, (u32)(m->dev & 0xff));
 }
 
+typedef u8(API *fn_CreateSymbolicLinkW)(const wchar *, const wchar *, u32);
+typedef i32(API *fn_CreateHardLinkW)(const wchar *, const wchar *, void *);
+typedef i32(API *fn_DeviceIoControl)(HANDLE, u32, void *, u32, void *, u32,
+                                     u32 *, void *);
+
+/* Resolve these optional APIs under the state lock. Keep just one module
+ * reference for the lifetime of the runtime, including on lookup failure. */
+static void *link_api(void **iat, struct state *st, const char *name) {
+  if (!st->link_kernel)
+    st->link_kernel = CALL(fn_LoadLibraryA, LoadLibraryA)("kernel32.dll");
+  return st->link_kernel
+             ? CALL(fn_GetProcAddress, GetProcAddress)(st->link_kernel, name)
+             : 0;
+}
+
+static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
+                     const char *src, i64 dstfd, const char *dst) {
+  i64 error;
+  const wchar *dir = dir_base(st, dstfd, &error);
+  if (error)
+    return error;
+  i64 n = win_path(iat, dst, dir, st->path_a);
+  if (n < 0)
+    return n;
+  dir = dir_base(st, srcfd, &error);
+  if (error)
+    return error;
+  i64 m = win_path(iat, src, dir, st->path_b);
+  if (m < 0)
+    return m;
+  if (!symbolic) {
+    fn_CreateHardLinkW hard =
+        (fn_CreateHardLinkW)link_api(iat, st, "CreateHardLinkW");
+    if (!hard)
+      return -ENOSYS;
+    if (hard(st->path_a, st->path_b, 0))
+      return 0;
+    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  }
+  fn_CreateSymbolicLinkW sym =
+      (fn_CreateSymbolicLinkW)link_api(iat, st, "CreateSymbolicLinkW");
+  if (!sym)
+    return -ENOSYS;
+
+  /* Windows needs the target kind at creation. Probe a relative target
+   * from the link's parent, but retain its original relative spelling. */
+  wchar *target = st->path_b;
+  if (target[0] != '\\' && target[1] != ':') {
+    while (n && st->path_a[n - 1] != '\\')
+      n--;
+    if (n + m >= PATH_UNITS)
+      return -ENAMETOOLONG;
+    for (i64 i = m; i >= 0; --i)
+      target[n + i] = target[i];
+    for (i64 i = 0; i < n; ++i)
+      target[i] = st->path_a[i];
+    target += n;
+  }
+  u32 attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
+  u32 flags =
+      attrs != 0xffffffffu && (attrs & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
+  /* Permit unprivileged creation on hosts with Developer Mode enabled. */
+  if (sym(st->path_a, target, flags | 2))
+    return 0;
+  u32 e = CALL(fn_GetLastError, GetLastError)();
+  if (e == 87) {
+    if (sym(st->path_a, target, flags))
+      return 0;
+    e = CALL(fn_GetLastError, GetLastError)();
+  }
+  return e == 1314 ? -EPERM : errno_of(e);
+}
+
+/* Interpret a counted UTF-16 symbolic-link substitute name. PrintName is
+ * display text and need not be the target followed by the OS. */
+static i64 link_target(void **iat, struct state *st, u32 bytes, char *buf,
+                       u64 cap) {
+  const u8 *raw = (const u8 *)st->path_b;
+  if (bytes < 8 || bytes > 16384)
+    return -EIO;
+  if (rd32(raw) != 0xa000000cu)
+    return -EINVAL;
+  u32 data = rd32(raw + 4) & 65535;
+  if (data < 12 || data > bytes - 8)
+    return -EIO;
+  u32 off = rd32(raw + 8) & 65535, len = rd32(raw + 8) >> 16;
+  if (!len || ((off | len) & 1) || off + len > data - 12)
+    return -EIO;
+  const wchar *name = st->path_b + 10 + off / 2;
+  u32 units = len / 2;
+  if (!(rd32(raw + 16) & 1)) {
+    if (units < 7 || name[0] != '\\' || name[1] != '?' || name[2] != '?' ||
+        name[3] != '\\' || (name[4] | 32) < 'a' || (name[4] | 32) > 'z' ||
+        name[5] != ':' || name[6] != '\\')
+      return -EINVAL;
+    name += 4;
+    units -= 4;
+  }
+  for (u32 i = 0; i < units; i++)
+    if (!name[i])
+      return -EIO;
+  /* Even three bytes per UTF-16 unit fit in the other scratch path.
+   * Convert before truncation: readlink can end inside a UTF-8 sequence. */
+  char *text = (char *)st->path_a;
+  i32 count = CALL(fn_WideCharToMultiByte, WideCharToMultiByte)(
+      65001, 0x80, name, (i32)units, text, sizeof st->path_a, 0, 0);
+  if (count <= 0)
+    return -EIO;
+  if (!(rd32(raw + 16) & 1)) {
+    text[1] = (char)(text[0] | 32);
+    text[0] = '/';
+  }
+  if (!buf && !cap)
+    return count; /* symlink_metadata */
+  u64 used = (u64)count < cap ? (u64)count : cap;
+  for (u64 i = 0; i < used; i++)
+    buf[i] = text[i] == '\\' ? '/' : text[i];
+  return (i64)used;
+}
+
+static i64 read_link_handle(void **iat, struct state *st, HANDLE h, char *buf,
+                            u64 cap) {
+  fn_DeviceIoControl ioctl =
+      (fn_DeviceIoControl)link_api(iat, st, "DeviceIoControl");
+  if (!ioctl)
+    return -ENOSYS;
+  u32 bytes = 0;
+  /* FSCTL_GET_REPARSE_POINT */
+  i32 ok = ioctl(h, 0x900a8, 0, 0, st->path_b, 16384, &bytes, 0);
+  u32 e = ok ? 0 : CALL(fn_GetLastError, GetLastError)();
+  if (!ok)
+    return e == 4390 ? -EINVAL : errno_of(e);
+  return link_target(iat, st, bytes, buf, cap);
+}
+
+static i64 read_link(void **iat, struct state *st, i64 dirfd, const char *path,
+                     char *buf, u64 cap) {
+  if (!cap)
+    return -EINVAL;
+  i64 error;
+  const wchar *dir = dir_base(st, dirfd, &error);
+  if (error)
+    return error;
+  i64 n = win_path(iat, path, dir, st->path_a);
+  if (n < 0)
+    return n;
+  HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
+      st->path_a, 0, FILE_SHARE_ALL, 0, 3,
+      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0);
+  if (h == INVALID_HANDLE)
+    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  i64 result = read_link_handle(iat, st, h, buf, cap);
+  CALL(fn_CloseHandle, CloseHandle)(h);
+  return result;
+}
+
 /* Metadata of a path, relative to dirfd; or of dirfd itself with an empty path.
  */
 static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
@@ -872,8 +1028,13 @@ static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
   tmp.handle = h;
   tmp.kind = K_FILE;
   i64 r = meta_of(iat, &tmp, m);
-  if (r == 0 && may_be_link && is_link(iat, h))
+  if (r == 0 && may_be_link && is_link(iat, h)) {
     m->mode = 0120777;
+    /* Windows reports zero for the file size of a symbolic link. */
+    i64 bytes = read_link_handle(iat, st, h, 0, 0);
+    if (bytes >= 0)
+      m->size = (u64)bytes;
+  }
   CALL(fn_CloseHandle, CloseHandle)(h);
   return r;
 }
@@ -1972,154 +2133,6 @@ static i64 win32(void **iat, struct state *st, i64 nr, struct args *a) {
 
 /* ------------------------------------------------------------------ the entry
  */
-
-typedef u8(API *fn_CreateSymbolicLinkW)(const wchar *, const wchar *, u32);
-typedef i32(API *fn_CreateHardLinkW)(const wchar *, const wchar *, void *);
-typedef i32(API *fn_DeviceIoControl)(HANDLE, u32, void *, u32, void *, u32,
-                                     u32 *, void *);
-
-/* Resolve these optional APIs under the state lock. Keep just one module
- * reference for the lifetime of the runtime, including on lookup failure. */
-static void *link_api(void **iat, struct state *st, const char *name) {
-  if (!st->link_kernel)
-    st->link_kernel = CALL(fn_LoadLibraryA, LoadLibraryA)("kernel32.dll");
-  return st->link_kernel
-             ? CALL(fn_GetProcAddress, GetProcAddress)(st->link_kernel, name)
-             : 0;
-}
-
-static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
-                     const char *src, i64 dstfd, const char *dst) {
-  i64 error;
-  const wchar *dir = dir_base(st, dstfd, &error);
-  if (error)
-    return error;
-  i64 n = win_path(iat, dst, dir, st->path_a);
-  if (n < 0)
-    return n;
-  dir = dir_base(st, srcfd, &error);
-  if (error)
-    return error;
-  i64 m = win_path(iat, src, dir, st->path_b);
-  if (m < 0)
-    return m;
-  if (!symbolic) {
-    fn_CreateHardLinkW hard =
-        (fn_CreateHardLinkW)link_api(iat, st, "CreateHardLinkW");
-    if (!hard)
-      return -ENOSYS;
-    if (hard(st->path_a, st->path_b, 0))
-      return 0;
-    return errno_of(CALL(fn_GetLastError, GetLastError)());
-  }
-  fn_CreateSymbolicLinkW sym =
-      (fn_CreateSymbolicLinkW)link_api(iat, st, "CreateSymbolicLinkW");
-  if (!sym)
-    return -ENOSYS;
-
-  /* Windows needs the target kind at creation. Probe a relative target
-   * from the link's parent, but retain its original relative spelling. */
-  wchar *target = st->path_b;
-  if (target[0] != '\\' && target[1] != ':') {
-    while (n && st->path_a[n - 1] != '\\')
-      n--;
-    if (n + m >= PATH_UNITS)
-      return -ENAMETOOLONG;
-    for (i64 i = m; i >= 0; --i)
-      target[n + i] = target[i];
-    for (i64 i = 0; i < n; ++i)
-      target[i] = st->path_a[i];
-    target += n;
-  }
-  u32 attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
-  u32 flags =
-      attrs != 0xffffffffu && (attrs & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
-  /* Permit unprivileged creation on hosts with Developer Mode enabled. */
-  if (sym(st->path_a, target, flags | 2))
-    return 0;
-  u32 e = CALL(fn_GetLastError, GetLastError)();
-  if (e == 87) {
-    if (sym(st->path_a, target, flags))
-      return 0;
-    e = CALL(fn_GetLastError, GetLastError)();
-  }
-  return e == 1314 ? -EPERM : errno_of(e);
-}
-
-/* Interpret a counted UTF-16 symbolic-link substitute name. PrintName is
- * display text and need not be the target followed by the OS. */
-static i64 link_target(void **iat, struct state *st, u32 bytes, char *buf,
-                       u64 cap) {
-  const u8 *raw = (const u8 *)st->path_b;
-  if (bytes < 8 || bytes > 16384)
-    return -EIO;
-  if (rd32(raw) != 0xa000000cu)
-    return -EINVAL;
-  u32 data = rd32(raw + 4) & 65535;
-  if (data < 12 || data > bytes - 8)
-    return -EIO;
-  u32 off = rd32(raw + 8) & 65535, len = rd32(raw + 8) >> 16;
-  if (!len || ((off | len) & 1) || off + len > data - 12)
-    return -EIO;
-  const wchar *name = st->path_b + 10 + off / 2;
-  u32 units = len / 2;
-  if (!(rd32(raw + 16) & 1)) {
-    if (units < 7 || name[0] != '\\' || name[1] != '?' || name[2] != '?' ||
-        name[3] != '\\' || (name[4] | 32) < 'a' || (name[4] | 32) > 'z' ||
-        name[5] != ':' || name[6] != '\\')
-      return -EINVAL;
-    name += 4;
-    units -= 4;
-  }
-  for (u32 i = 0; i < units; i++)
-    if (!name[i])
-      return -EIO;
-  /* Even three bytes per UTF-16 unit fit in the other scratch path.
-   * Convert before truncation: readlink can end inside a UTF-8 sequence. */
-  char *text = (char *)st->path_a;
-  i32 count = CALL(fn_WideCharToMultiByte, WideCharToMultiByte)(
-      65001, 0x80, name, (i32)units, text, sizeof st->path_a, 0, 0);
-  if (count <= 0)
-    return -EIO;
-  if (!(rd32(raw + 16) & 1)) {
-    text[1] = (char)(text[0] | 32);
-    text[0] = '/';
-  }
-  u64 used = (u64)count < cap ? (u64)count : cap;
-  for (u64 i = 0; i < used; i++)
-    buf[i] = text[i] == '\\' ? '/' : text[i];
-  return (i64)used;
-}
-
-static i64 read_link(void **iat, struct state *st, i64 dirfd, const char *path,
-                     char *buf, u64 cap) {
-  if (!cap)
-    return -EINVAL;
-  i64 error;
-  const wchar *dir = dir_base(st, dirfd, &error);
-  if (error)
-    return error;
-  i64 n = win_path(iat, path, dir, st->path_a);
-  if (n < 0)
-    return n;
-  fn_DeviceIoControl ioctl =
-      (fn_DeviceIoControl)link_api(iat, st, "DeviceIoControl");
-  if (!ioctl)
-    return -ENOSYS;
-  HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
-      st->path_a, 0, FILE_SHARE_ALL, 0, 3,
-      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0);
-  if (h == INVALID_HANDLE)
-    return errno_of(CALL(fn_GetLastError, GetLastError)());
-  u32 bytes = 0;
-  /* FSCTL_GET_REPARSE_POINT */
-  i32 ok = ioctl(h, 0x900a8, 0, 0, st->path_b, 16384, &bytes, 0);
-  u32 e = ok ? 0 : CALL(fn_GetLastError, GetLastError)();
-  CALL(fn_CloseHandle, CloseHandle)(h);
-  if (!ok)
-    return e == 4390 ? -EINVAL : errno_of(e);
-  return link_target(iat, st, bytes, buf, cap);
-}
 
 static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a);
 

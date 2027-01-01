@@ -7,6 +7,8 @@
 extern int printf(const char *, ...);
 __declspec(dllimport) HANDLE API LoadLibraryA(const char *);
 __declspec(dllimport) void *API GetProcAddress(HANDLE, const char *);
+__declspec(dllimport) i32 API GetProcessHandleCount(HANDLE, u32 *);
+__declspec(dllimport) HANDLE API GetCurrentProcess(void);
 void window_procedure_entry(void) {}
 
 static struct state state;
@@ -48,6 +50,29 @@ int main(void) {
   IMPORT(RemoveDirectoryW);
   cell[0] = (u64)&state;
   char buf[1100];
+  /* Synthetic records exercise the counted-name boundaries independently
+   * of the filesystem. No malformed record may write to the destination. */
+  u8 *raw = (u8 *)state.path_b;
+  buf[0] = '!';
+  EXPECT(-EIO, link_target(iat, &state, 7, buf, 1));
+  EXPECT(-EINVAL, link_target(iat, &state, 24, buf, 1));
+  wr32(raw, 0xa000000c);
+  wr32(raw + 4, 16);
+  wr32(raw + 16, 1);
+  EXPECT(-EIO, link_target(iat, &state, 23, buf, 1));
+  wr16(raw + 8, 1);
+  wr16(raw + 10, 2);
+  EXPECT(-EIO, link_target(iat, &state, 24, buf, 1));
+  wr16(raw + 8, 4);
+  EXPECT(-EIO, link_target(iat, &state, 24, buf, 1));
+  wr16(raw + 8, 2);
+  EXPECT(-EIO, link_target(iat, &state, 24, buf, 1));
+  if (buf[0] != '!')
+    return 9;
+  wr16(raw + 22, 'x');
+  EXPECT(1, link_target(iat, &state, 24, buf, 1));
+  if (buf[0] != 'x')
+    return 10;
   char target[1024];
   for (int i = 0; i < 1023; i++)
     target[i] = 't';
@@ -78,10 +103,23 @@ int main(void) {
   EXPECT(0, REQUEST(87, (i64) "broken"));
   EXPECT(-ENOENT, REQUEST(89, (i64) "broken", (i64)buf, sizeof buf));
   EXPECT(0, REQUEST(88, (i64) "a/\xc3\xa9", (i64) "unicode"));
+  buf[3] = '!';
+  EXPECT(3, REQUEST(89, (i64) "unicode", (i64)buf, 3));
+  if ((u8)buf[2] != 0xc3 || buf[3] != '!')
+    return 11;
   EXPECT(4, REQUEST(89, (i64) "unicode", (i64)buf, sizeof buf));
   buf[4] = 0;
   if (!same_text(buf, "a/\xc3\xa9"))
     return 7;
+  u32 before, after;
+  if (!GetProcessHandleCount(GetCurrentProcess(), &before))
+    return 12;
+  for (int i = 0; i < 512; i++) {
+    EXPECT(4, REQUEST(89, (i64) "unicode", (i64)buf, sizeof buf));
+    EXPECT(-ENOENT, REQUEST(89, (i64) "absent", (i64)buf, sizeof buf));
+  }
+  if (!GetProcessHandleCount(GetCurrentProcess(), &after) || after > before)
+    return 13;
   EXPECT(0, REQUEST(87, (i64) "unicode"));
   HANDLE h = CALL(fn_CreateFileW, CreateFileW)((const wchar *)L"file",
                                                GENERIC_WRITE, 7, 0, 1, 0, 0);

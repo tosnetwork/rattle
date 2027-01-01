@@ -232,3 +232,20 @@ The native bootstrap compares the complete output of
 `tests/library/pointers/heap/rebuild.rt` against `rebuild.stdout` in
 all three modes. This includes the adjacency threshold, concurrent
 allocation and reclamation, and a large allocation across rebuilds.
+
+## Native x64 file links
+
+The experimental dispatcher uses CreateSymbolicLinkW, CreateHardLinkW
+and FSCTL_GET_REPARSE_POINT. Creating symbolic links needs the Windows
+privilege or [Developer Mode](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createsymboliclinkw).
+The runtime returns a permission error if the host denies creation.
+It chooses directory links for targets that are already directories
+relative to the link's parent, and file links for missing targets.
+A dangling file link cannot later become a directory link automatically.
+
+The read operation supports relative symlinks and drive-qualified targets
+in the runtime's /c/ form. It converts the counted target to UTF-8 before
+truncating, without adding a terminator. Junctions and UNC targets are
+outside this model. Only zero flags are accepted for linkat. The native
+tests exercise real link operations in temporary directories. The runtime
+does not yet have a Windows filesystem theorem.
