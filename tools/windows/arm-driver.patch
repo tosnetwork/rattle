@@ -23,3 +23,16 @@
 -        let id = last?;
 @@ -205,0 +206 @@
 +    }
+--- a/rattle/windows-arm64/stage0/compiler_text.rt
++++ b/rattle/windows-arm64/stage0/compiler_text.rt
+@@ -159,0 +160,10 @@
++    pub fn trim_start_matches(self, pattern: char) -> &'a str {
++        let mut chars = self.chars();
++        let mut rest = self;
++        while let Some(c) = chars.read_char() {
++            if c != pattern { break; }
++            rest = chars.rest;
++        }
++        rest
++    }
++

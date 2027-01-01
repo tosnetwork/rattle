@@ -14,6 +14,13 @@ if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
 }
 $win = (Resolve-Path -LiteralPath "$Root/rattle/windows-arm64").Path
 $checkerPath = (Resolve-Path -LiteralPath $Checker).Path
+# Exercise the same core text methods before spending hours staging the compiler.
+$probe = & "$win/Stage0.ps1" "$PSScriptRoot/arm_trim.rt" -Backend LLVM -Runtime -Collections `
+    -Checker $checkerPath -MemoryGiB 8 -ArenaNodes 48000000 -MirOnly -Directory "$win/build/trim-probe"
+if (@($probe).Count -ne 1 -or $probe.Target -cne 'aarch64-windows' -or
+    !(Test-Path -LiteralPath $probe.Mir -PathType Leaf)) {
+    throw 'Expected an ARM64 Windows trim probe'
+}
 Push-Location -LiteralPath $win
 try {
     $result = & ./stage0/TestCompilerCrate.ps1 driver -MirOnly -Checker $checkerPath `

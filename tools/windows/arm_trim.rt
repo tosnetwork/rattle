@@ -1,0 +1,11 @@
+// Copyright 2026 TOS Network
+#![targets("aarch64-windows")]
+
+fn main() -> u8 {
+    let s = "___ff_".trim_start_matches('_');
+    if s == "ff_" && "___".trim_start_matches('_') == "" &&
+        "éé字é".trim_start_matches('é') == "字é" &&
+        "ok".trim_start_matches('_') == "ok" && "".trim_start_matches('_') == "" {
+        42
+    } else { 0 }
+}

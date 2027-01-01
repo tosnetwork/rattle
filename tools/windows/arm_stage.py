@@ -82,7 +82,7 @@ def prototype(destination, *, driver=False):
                     ("compiler", "98d52cb975dc9996b4fc7d48974a728959f91814"),
                     (
                         "windows-arm64/stage0",
-                        "259c187fa47578f503752c1ba63f4882c69fa213",
+                        "6f1719d9e12a18b4dd517511552a7cbefd8428f1",
                     ),
                 ]
             )
