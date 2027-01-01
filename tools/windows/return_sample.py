@@ -54,8 +54,10 @@ def claims(data, routines, index, *, baseline=False, observed=None):
     imports = unpack_from("<I", data, dispatch - 4)[0]
     if baseline:
         from baseline_return import frames
+        from frame_fetch import frame_fetch
 
         main, model = frames(data, text, start - 7, call, dispatch, index)
+        model += frame_fetch(data, index, call, main, text + 16)
     else:
         from leaf_fetch import fetch_claim
 

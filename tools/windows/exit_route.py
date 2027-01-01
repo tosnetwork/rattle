@@ -41,11 +41,11 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     slot = unpack_from("<i", data, dispatch + 1606)[0]
     guard_claim = guard_proof = ""
     if baseline:
-        guard_claim = f"guardsPassed{index} b s limit × "
-        guard_proof = f"bothPass{index} b s limit low room, "
+        guard_claim = f"frameFetched{index} m b s bp × guardsPassed{index} b s limit × "
+        guard_proof = f"frameFetch{index} m file replacement b s bp omega separate mapped bytes, bothPass{index} b s limit low room, "
         args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
         parameters = "(m : ℕ → ℕ) (s bp limit : ℕ) (file replacement : ℕ → ℕ)"
-        binders = "m s bp limit file replacement fits low room word separate bound"
+        binders = "m s bp limit file replacement fits low room word separate bound mapped bytes"
         image = f"(load sample{index} file 0)"
         resolved = f"(resolve sample{index} {image} replacement)"
         word_address = f"(b + {iat + slot})"
@@ -53,7 +53,10 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         premise = f"""  → b + sample{index}.size ≤ 18446744073709551616
   → s + 8 ≤ 9223372036854775808 → limit + 184 ≤ s → bp < 18446744073709551616
   → (b + sample{index}.size ≤ s - 184) ⊎ (s + 8 ≤ b)
-  → ((i : ℕ) → i < 8 → m (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))"""
+  → ((i : ℕ) → i < 8 → m (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))
+  → ((i : ℕ) → sample{index}.text ≤ i → i < sample{index}.writable
+     → m (b + i) ≡ {resolved} i)
+  → frameFile{index} file"""
         result = f"stack_output {args}"
         proof = f"stack_read_result {args} (baselineMemory{index} m b s bp limit fits low room word) ∙ baselineValue{index}"
         word_proof = f"""stack_keeps {args} {word_address} omega omega

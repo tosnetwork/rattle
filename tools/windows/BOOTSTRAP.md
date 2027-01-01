@@ -281,8 +281,20 @@ from the frame interval [s − 184, s + 8), where s is the incoming stack
 pointer. The result and import word are read from the same memory after
 all six writes. The `stack_keeps` regression permits a one-byte overlap
 with the outer return address and requires AnTT to reject the claim.
-This checks the projected stores and loads. Instruction fetch and
-execution for the Baseline frames remain open.
+The normal Baseline exit proof requires the initial text mapping and
+104 file bytes. The projected reads cover the five-byte call, 51 bytes
+of main and 48 of its callee, through each RET. The unused UD2 suffixes
+and the trap are outside this path. Each store splits the reads into
+a new memory state. Returning from the callee does not write memory,
+so its final instructions and the caller's conversion and spill share
+one state. The last state must equal the memory used for the result
+and import reads.
+
+AnTT checks the fixed encodings and little-endian operand bytes at
+these addresses. Changing only one file premise for the nested call
+must fail `frameFetch` and prevent checking `exitRequest`. The path
+and write order are supplied by the projection. This does not prove
+a decoder or execution of all Baseline instructions.
 
 The extracted comparisons form an ordered
 chain through the first 15 equality branches in dispatch. AnTT checks
