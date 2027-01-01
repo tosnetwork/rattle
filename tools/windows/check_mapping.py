@@ -216,7 +216,18 @@ heapText{index} file blank replacement i bound =
 """
 
 
-def check(antt, images, ffi=False, *, tls_result=False, cpu_start=False, heap=None):
+def check(
+    antt,
+    images,
+    ffi=False,
+    *,
+    tls_result=False,
+    cpu_start=False,
+    heap=None,
+    return_sample=False,
+):
+    if return_sample and heap is None:
+        raise ValueError("return sample requires linked runtime bytes")
     if heap is not None:
         from build_runtime import read_routines
 
@@ -240,6 +251,10 @@ def check(antt, images, ffi=False, *, tls_result=False, cpu_start=False, heap=No
             )
             if heap is not None:
                 model += heap_claims(data, routines, index)
+            if return_sample:
+                from return_sample import claims
+
+                model += claims(data, routines, index)
             digests.append((image, hashlib.sha256(data).hexdigest()))
         (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
         subprocess.run(
@@ -271,6 +286,11 @@ if __name__ == "__main__":
         metavar="BLOBS",
         help="include --cpu-start and check sys_mmap against the generated blobs.rt",
     )
+    parser.add_argument(
+        "--return-sample",
+        action="store_true",
+        help="require the Dev/O3 constant return fixture and --heap",
+    )
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
     try:
@@ -281,6 +301,7 @@ if __name__ == "__main__":
             tls_result=args.tls_result,
             cpu_start=args.cpu_start,
             heap=args.heap,
+            return_sample=args.return_sample,
         )
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.returncode) from error

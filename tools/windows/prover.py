@@ -166,7 +166,7 @@ def build_host():
     return output, libraries
 
 
-def test_contracts(compiler, work, arguments):
+def test_contracts(compiler, work, arguments, *, on_checked=None):
     source = work / "sample.rt"
     spec = work / "spec.antt"
     proof = work / "proof.antt"
@@ -223,6 +223,8 @@ get-returns known = grind_qf
     program(3)
     step("contracts", contracts, specs)
     step("theorem", theorem, proofs)
+    if on_checked is not None:
+        on_checked(source)
     proof.write_bytes(good.replace("grind_qf", "?missing").encode())
     step("theorem", theorem, proofs, "hole")
     proof.write_bytes(good.encode())
@@ -262,7 +264,9 @@ def main():
         ],
         check=True,
     )
-    test_contracts(compiler.resolve(), work, arguments)
+    from return_sample import exercise
+
+    test_contracts(compiler.resolve(), work, arguments, on_checked=exercise)
     output = work / "unsupported.contracts"
     reject(
         compiler.resolve(),
