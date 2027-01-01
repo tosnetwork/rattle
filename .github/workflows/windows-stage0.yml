@@ -3,12 +3,16 @@ name: Experimental ARM64 Windows reference build
 on:
   workflow_dispatch:
     inputs:
+      link:
+        type: boolean
+        description: Link and run the LLVM sample and ARM64 compiler driver
+        default: false
       driver:
         type: boolean
         description: Generate ARM64 driver MIR with the reference front end
         default: false
   push:
-    branches: [windows/arm-stage0, windows/arm-output, windows/arm-driver]
+    branches: [windows/arm-stage0, windows/arm-output, windows/arm-driver, windows/arm-llvm]
 permissions:
   contents: read
 env:
@@ -18,9 +22,10 @@ env:
 jobs:
   proof:
     runs-on: windows-11-arm
-    timeout-minutes: ${{ (inputs.driver || github.ref == 'refs/heads/windows/arm-driver') && 360 || 120 }}
+    timeout-minutes: ${{ (inputs.driver || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm') && 360 || 120 }}
     env:
-      DRIVER: ${{ inputs.driver || github.ref == 'refs/heads/windows/arm-driver' }}
+      LINK_DRIVER: ${{ inputs.link || github.ref == 'refs/heads/windows/arm-llvm' }}
+      DRIVER: ${{ inputs.driver || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -65,7 +70,12 @@ jobs:
       - name: Check ARM64 WriteFile outcomes and compare normal output with Windows
         shell: pwsh
         run: ./tools/windows/arm_output.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Native
+      - name: Build the native LLVM emitter and run a linked ARM64 sample
+        if: env.LINK_DRIVER == 'true'
+        shell: pwsh
+        run: ./tools/windows/arm_llvm.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
       - name: Generate Windows ARM64 compiler driver MIR
         if: env.DRIVER == 'true'
         shell: pwsh
-        run: ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
+        run: |
+          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true')

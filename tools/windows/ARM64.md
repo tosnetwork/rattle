@@ -108,7 +108,8 @@ a small example with repeated, absent and multibyte prefixes to MIR.
 The probe uses `-Staged` to process core and std in separate checker
 processes. This limits peak memory while preserving the full runtime
 and collections used by the driver.
-This check exercises method resolution only.
+In MIR-only mode this checks method resolution. Link mode also runs
+the resulting ARM64 executable and requires exit 42.
 
 The reference front end processes the compiler crates and the
 `rattle-build` driver using the proposal's bootstrap library and shims.
@@ -116,3 +117,33 @@ The workflow checks the target and list ending of the resulting MIR
 and records the file size and SHA256. The native sample checks run
 separately. This step stops before LLVM code generation, executing a
 self-hosted compiler, or proving the driver.
+
+## Link the LLVM sample and run the native driver
+
+Select the `link` input or push to `windows/arm-llvm` for the complete
+experiment. For a local run, follow the driver preparation above through
+the release build. Replace the final command with these two commands in
+the same PowerShell session.
+
+```powershell
+./tools/windows/arm_llvm.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+./tools/windows/arm_driver.ps1 -Root C:/driver -Checker antt/target/release/antt.exe -Link
+```
+
+The first command downloads the ARM64 UCRT archive from
+[LLVM MinGW 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215),
+checks its pinned SHA256 before extraction and adds its tools to the
+session PATH. It builds the proposal's MIR emitter with ARM64 MSVC Rust,
+then compiles and runs the scalar example with LLVM. Expect exit 42.
+
+The second command switches the driver session to Arm64Windows in the
+fresh export, without extending Linux-only declarations to Windows.
+It checks the resolved interface before emitting units. A Linux-only
+copy of the sample must fail with a target diagnostic and no MIR.
+The command retains the MIR checks and uses the proposal's
+24-part LLVM build at O1 with a 32 MiB stack reserve. The new driver
+must compile the sample from a manifest and emit a nonempty sequence of
+length-prefixed units. This check covers the framing only. The LLVM
+path trusts the emitter, native toolchain and runtime. The direct
+sample's model result does not cover these binaries. Self-compilation
+and a final executable theorem remain outstanding.
