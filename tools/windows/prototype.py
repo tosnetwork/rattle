@@ -52,7 +52,7 @@ def prototype(destination):
             )
         tree = git("write-tree").decode().strip()
         for folder, expected in [
-            ("compiler", "c3507b91b2c20901dcc6b0169d9785f51c36cf25"),
+            ("compiler", "1888b3b7f2f0891e788268bfaa588304570d0dd2"),
             ("library", "94716a815b3d08def9a8badefef6b9a463b7af6b"),
         ]:
             actual = git("rev-parse", f"{tree}:rattle/{folder}").decode().strip()

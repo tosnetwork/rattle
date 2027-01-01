@@ -19,9 +19,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 5cb489f86809b923fb2d2fa3ad480b9d547190c9
 python -B tools/windows/prototype.py C:\rt
-git fetch --no-tags origin 3c6230b8b65aa30367d4402e4f8bd3ec59248e0b
-git worktree add --detach C:\checker 3c6230b8b65aa30367d4402e4f8bd3ec59248e0b
-Push-Location C:\checker\antt
+Push-Location C:\rt\antt
 cargo build --locked -j 4 -p antt --bin antt
 Pop-Location
 ```
@@ -43,7 +41,7 @@ if ((Get-FileHash seed.zip).Hash -ne '8fa15a19fe473f6f234dd23e46c33d49f3a655a7ca
 python -m zipfile -e seed.zip kit
 $seed = 'kit/rattle-for-windows/rattle.exe'
 if ((Get-FileHash $seed).Hash -ne '0543ee166f075e6d86b83c170cc39b531bdd58cfa0136192eedf43c7090c671c') { throw 'Seed mismatch' }
-python -u C:\rt\tools\windows\bootstrap.py --antt C:\checker\antt\target\debug\antt.exe --seed $seed
+python -u C:\rt\tools\windows\bootstrap.py --antt C:\rt\antt\target\debug\antt.exe --seed $seed
 ```
 
 Use a new output tree for each run. The script intentionally fails if
@@ -85,7 +83,7 @@ layout. See [its trust boundary](mapping/README.md).
 ```powershell
 Set-Location C:\rt
 $out = 'rattle\build\windows-native'
-python -B tools/windows/check_mapping.py --antt C:\checker\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-base.exe" "$out\bank-3-O3.exe"
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-base.exe" "$out\bank-3-O3.exe"
 python -B tools/windows/check_abi.py
 ```
 

@@ -13,11 +13,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: 3c6230b8b65aa30367d4402e4f8bd3ec59248e0b
-          path: checker
-          persist-credentials: false
       - name: Prepare isolated pinned experimental compiler sources
         run: |
           git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 5cb489f86809b923fb2d2fa3ad480b9d547190c9
@@ -32,15 +27,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ((Get-FileHash kit/rattle-for-windows/rattle.exe).Hash -ne '0543ee166f075e6d86b83c170cc39b531bdd58cfa0136192eedf43c7090c671c') { throw 'Seed mismatch' }
       - name: Build the native checker
-        working-directory: checker/antt
+        working-directory: D:/rt/antt
         run: cargo build --locked -j 4 -p antt --bin antt
+      - name: Check mapping and overflow fixtures
+        working-directory: D:/rt
+        env:
+          MAPPING_ANTT: D:/rt/antt/target/debug/antt.exe
+        run: python -B -m unittest discover -s tools/windows -p test_mapping.py -v
       - name: Self-compile and compare optimized stages on Windows
         run: |
-          python -u D:\rt\tools\windows\bootstrap.py --antt checker/antt/target/debug/antt.exe --seed kit/rattle-for-windows/rattle.exe
+          python -u D:\rt\tools\windows\bootstrap.py --antt D:/rt/antt/target/debug/antt.exe --seed kit/rattle-for-windows/rattle.exe
       - name: Check PE mapping assumptions on the native images
         run: |
           $out = 'D:\rt\rattle\build\windows-native'
-          python -B D:\rt\tools\windows\check_mapping.py --antt checker/antt/target/debug/antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-base.exe" "$out\bank-3-O3.exe"
+          python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-base.exe" "$out\bank-3-O3.exe"
       - name: Exercise MSVC x64 C and C++ calls and callbacks
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
