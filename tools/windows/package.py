@@ -27,7 +27,7 @@ def contents(revision, work):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected the full Git commit")
     compiler = (work / "stage3.exe").read_bytes()
-    check_image(compiler)
+    check_image(compiler, require_manifest=True)
     if compiler != (work / "stage2.exe").read_bytes():
         raise ValueError("optimized compiler stages differ")
     entries = {
@@ -137,7 +137,7 @@ def exercise(entries):
                     timeout=300,
                 )
                 image = output.read_bytes()
-                check_image(image)
+                check_image(image, require_manifest=True)
                 if (
                     prefix == "moved"
                     and image != (client / f"initial-{name}.exe").read_bytes()

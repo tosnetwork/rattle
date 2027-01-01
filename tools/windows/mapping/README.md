@@ -1,4 +1,4 @@
-# Four-section Windows x64 image mapping
+# Windows x64 image mapping
 
 Copyright 2026 TOS Network
 
@@ -53,6 +53,20 @@ reach the two-word runtime area and the import address table respectively.
 The table fits in the 64-bit address space. The eleven instruction bytes
 are in text and survive import resolution in the model. There is no claim
 that the processor executes them or that a particular address is mapped.
+
+## Application manifest
+
+The seed can emit four sections. The new linker appends a read-only
+resource page after the imports. Both move by the same distance across
+the zero-filled region. The image-specific resource claim checks the raw
+file offset and loaded value of every byte in the resource page,
+including the XML and padding. The PE checker requires the fixed manifest and rejects
+unexpected entries, payloads and nonzero padding. Import references must
+still stay within the import section. The broad replacement model allows
+changes throughout the tail. For a loader that confines its writes to
+.idata, `bound_resource` proves the same file correspondence after binding,
+using the end of .idata computed independently of the start of .rsrc.
+These assumptions do not establish how Windows interprets the XML.
 
 ## First call to TlsAlloc
 

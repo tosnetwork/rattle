@@ -1,5 +1,5 @@
 # Copyright 2026 TOS Network
-"""Check the four-section layout assumptions of experimental x64 images in AnTT."""
+"""Check the console layout assumptions of experimental x64 images in AnTT."""
 
 import argparse
 import hashlib
@@ -130,6 +130,29 @@ after{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ 
   → resolve sample{index} (load sample{index} file blank) replacement {entry} ≡ file {entry}
 after{index} file blank replacement =
   resolved_text sample{index} file blank replacement {entry} omega omega
+"""
+
+    resource, extent = unpack_from("<II", data, opt + 112 + 2 * 8)
+    if extent:
+        end = imports + unpack_from("<I", data, sections + 120 + 8)[0]
+        page = unpack_from("<I", data, sections + 160 + 8)[0]
+        raw = unpack_from("<I", data, sections + 160 + 20)[0]
+        model += f"""
+resource{index} : {{A : Type 0}} (file : ℕ → A) (blank : A)
+  → (i : ℕ) → i < {page}
+  → ({raw} + i < {len(data)}) × (load sample{index} file blank ({resource} + i) ≡ file ({raw} + i))
+resource{index} file blank i small =
+    let copy = import_copy sample{index} file blank ({resource} + i) omega omega in
+    let offset : {raw} + i ≡ {zeros} + ({resource} + i - {imports}) = omega in
+    (omega, rw offset copy.1)
+
+boundResource{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → i < {page}
+  → bind_imports sample{index} (load sample{index} file blank) replacement {end} ({resource} + i)
+      ≡ file ({raw} + i)
+boundResource{index} file blank replacement i small =
+    let offset : {raw} + i ≡ {zeros} + ({resource} + i - {imports}) = omega in
+    rw offset (bound_resource sample{index} file blank replacement {end} ({resource} + i) omega omega omega)
 """
 
     if tls_result or cpu_start:
