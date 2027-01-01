@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "mapping"
 
 
-def instance(data, index, ffi=False, *, tls_result=False):
+def instance(data, index, ffi=False, *, tls_result=False, cpu_start=False):
     slots = check_image(data)
     pe = unpack_from("<I", data, 60)[0]
     opt = pe + 24
@@ -125,10 +125,14 @@ after{index} file blank replacement =
   resolved_text sample{index} file blank replacement {entry} omega omega
 """
 
-    if tls_result:
+    if tls_result or cpu_start:
         from tls_result import result_claims
 
         model += result_claims(data, slots, entry, writable, iat, size, index)
+    if cpu_start:
+        from cpu_start import cpu_claims
+
+        model += cpu_claims(data, slots, entry, writable, iat, size, index)
     if ffi:
         from ffi_frame import frames
 
@@ -136,7 +140,7 @@ after{index} file blank replacement =
     return model
 
 
-def check(antt, images, ffi=False, *, tls_result=False):
+def check(antt, images, ffi=False, *, tls_result=False, cpu_start=False):
     # Keep the same relative mounts as the checked-in project.
     with TemporaryDirectory(dir=HERE) as directory:
         root = Path(directory)
@@ -146,7 +150,9 @@ def check(antt, images, ffi=False, *, tls_result=False):
         digests = []
         for index, image in enumerate(images):
             data = image.read_bytes()
-            model += instance(data, index, ffi, tls_result=tls_result)
+            model += instance(
+                data, index, ffi, tls_result=tls_result, cpu_start=cpu_start
+            )
             digests.append((image, hashlib.sha256(data).hexdigest()))
         (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
         subprocess.run(
@@ -167,6 +173,11 @@ if __name__ == "__main__":
         action="store_true",
         help="require local DWORD normalization and TLS failure path",
     )
+    parser.add_argument(
+        "--cpu-start",
+        action="store_true",
+        help="include --tls-result and require x64 processor checks",
+    )
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
     try:
@@ -175,6 +186,7 @@ if __name__ == "__main__":
             args.images,
             args.ffi,
             tls_result=args.tls_result,
+            cpu_start=args.cpu_start,
         )
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.returncode) from error

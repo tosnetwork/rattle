@@ -3,10 +3,10 @@
 
 -- Four-section console layout before the loader resolves imports.
 -- Positions are byte offsets. Only the import section moves in memory.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from std.Bool use cond
-from std.Logic use inl, inr, ◌⊎◌
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.Logic use ◌↔◌, inl, inr, ◌⊎◌
 from std.Path use refl, ◌≡◌
 
 pub record Layout : Type 0 where
@@ -347,3 +347,107 @@ tls_image_frame s mem base gs raw rbx i sep small hi (inl before) =
 tls_image_frame s mem base gs raw rbx i sep small hi (inr after) =
     tls_frame little mem (base + s.imports + 16) gs raw rbx (base + i) small
       (inr omega) (outside_teb s base gs raw (base + i) sep small omega omega)
+
+-- Inputs are the observed CPUID.0:EAX, CPUID.1:ECX, XGETBV(0):EAX,
+-- CPUID.7.0:EBX and CPUID.80000001H:ECX. Assume each reached query
+-- completes. No claim about support for an unavailable extended leaf.
+abbrev pub feature1 : ℕ
+feature1 = 952111104
+
+abbrev pub feature7 : ℕ
+feature7 = 296
+
+abbrev pub cpu_ok : ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+cpu_ok top one state seven ext =
+    leb 7 top && (eqb (bit_and one feature1) feature1 &&
+    (eqb (bit_and state 6) 6 && (eqb (bit_and seven feature7) feature7 &&
+    eqb (bit_and ext 32) 32)))
+
+abbrev pub cpu_pc : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+cpu_pc entry top one state seven ext =
+    cond (cpu_ok top one state seven ext) (entry + 188) (entry + 659)
+
+pub cpu_masks : (top one state seven ext : ℕ) →
+    (cpu_ok top one state seven ext ≡ true) ↔
+    ((7 ≤ top) × (bit_and one feature1 ≡ feature1) × (bit_and state 6 ≡ 6)
+     × (bit_and seven feature7 ≡ feature7) × (bit_and ext 32 ≡ 32))
+cpu_masks top one state seven ext =
+    (λ h.
+      let a = (and-eq-true_iff _ _).0 h in
+      let b = (and-eq-true_iff _ _).0 a.1 in
+      let c = (and-eq-true_iff _ _).0 b.1 in
+      let d = (and-eq-true_iff _ _).0 c.1 in
+      ((leb-eq-true_iff 7 top).0 a.0,
+       (eqb-eq-true_iff _ _).0 b.0, (eqb-eq-true_iff _ _).0 c.0,
+       (eqb-eq-true_iff _ _).0 d.0, (eqb-eq-true_iff _ _).0 d.1),
+     λ h. rw ((leb-eq-true_iff 7 top).1 h.0, h.1, h.2, h.3, h.4) refl)
+
+pub cpu_pass : (entry top one state seven ext : ℕ)
+    → 7 ≤ top → bit_and one feature1 ≡ feature1 → bit_and state 6 ≡ 6
+    → bit_and seven feature7 ≡ feature7 → bit_and ext 32 ≡ 32
+    → cpu_pc entry top one state seven ext ≡ entry + 188
+cpu_pass entry top one state seven ext a b c d e =
+    rw ((cpu_masks top one state seven ext).1 (a, b, c, d, e)) refl
+
+pub cpu_fail : (entry top one state seven ext : ℕ)
+    → cpu_ok top one state seven ext ≡ false
+    → cpu_pc entry top one state seven ext ≡ entry + 659
+cpu_fail entry top one state seven ext failed = rw failed refl
+
+-- Each near conditional branch is relative to the next instruction.
+-- The shared destination is the first instruction of old_processor.
+abbrev pub cpu_word : ℕ → ℕ × ℕ × ℕ × ℕ
+cpu_word n = (little n 0, little n 1, little n 2, little n 3)
+
+abbrev pub cpu_top :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_top =
+    ((72, 137, 221, 49, 192, 15, 162, 131, 248, 7, 15, 130),
+     cpu_word (659 - 97))
+
+abbrev pub cpu_one :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_one =
+    ((184, 1, 0, 0, 0, 15, 162, 129, 225),
+     cpu_word feature1,
+     (129, 249),
+     cpu_word feature1,
+     (15, 133),
+     cpu_word (659 - 122))
+
+abbrev pub cpu_state :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_state =
+    ((49, 201, 15, 1, 208, 131, 224, 6, 131, 248, 6, 15, 133),
+     cpu_word (659 - 139))
+
+abbrev pub cpu_seven :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_seven =
+    ((184, 7, 0, 0, 0, 49, 201, 15, 162, 129, 227),
+     cpu_word feature7,
+     (129, 251),
+     cpu_word feature7,
+     (15, 133),
+     cpu_word (659 - 166))
+
+abbrev pub cpu_ext :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_ext =
+    ((184, 1, 0, 0, 128, 15, 162, 247, 193),
+     cpu_word 32,
+     (15, 132),
+     cpu_word (659 - 185))
+
+abbrev pub cpu_ready :
+    (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+cpu_ready =
+    ((72, 137, 235),
+     (185, 3, 128, 0, 0),
+     (65, 255, 151, 144, 0, 0, 0))
+
+abbrev pub cpu_old :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_old =
+    ((185, 244, 255, 255, 255),
+     (65, 255, 87, 80))
