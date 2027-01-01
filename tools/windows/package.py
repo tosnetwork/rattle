@@ -111,32 +111,43 @@ def exercise(entries):
         for name, data in entries.items():
             if (kit / name).read_bytes() != data:
                 raise ValueError(f"changed after installation: {name}")
-        for name, mode in (
-            ("dev", []),
-            ("baseline", ["-Baseline"]),
-            ("O3", ["-Optimize"]),
-        ):
-            output = client / f"{name}.exe"
-            subprocess.run(
-                [
-                    shell,
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-File",
-                    kit / "build.ps1",
-                    kit / "example/src/main.rt",
-                    output,
-                    *mode,
-                ],
-                cwd=client,
-                check=True,
-                env=dict(os.environ, PATH=str(system)),
-                timeout=300,
-            )
-            check_image(output.read_bytes())
-            result = subprocess.check_output([output], cwd=client, timeout=30)
-            if result != entries["example/expected.txt"]:
-                raise ValueError(f"unexpected example output {result!r}")
+        for prefix in ("initial", "moved"):
+            if prefix == "moved":
+                kit = kit.rename(folder / "另一份 Rattle kit")
+            for name, mode in (
+                ("dev", []),
+                ("baseline", ["-Baseline"]),
+                ("O3", ["-Optimize"]),
+            ):
+                output = client / f"{prefix}-{name}.exe"
+                subprocess.run(
+                    [
+                        shell,
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-File",
+                        kit / "build.ps1",
+                        kit / "example/src/main.rt",
+                        output,
+                        *mode,
+                    ],
+                    cwd=client,
+                    check=True,
+                    env=dict(os.environ, PATH=str(system)),
+                    timeout=300,
+                )
+                image = output.read_bytes()
+                check_image(image)
+                if (
+                    prefix == "moved"
+                    and image != (client / f"initial-{name}.exe").read_bytes()
+                ):
+                    raise ValueError(
+                        f"relocating the kit changed the {name} executable"
+                    )
+                result = subprocess.check_output([output], cwd=client, timeout=30)
+                if result != entries["example/expected.txt"]:
+                    raise ValueError(f"unexpected example output {result!r}")
         invalid = client / "wrong.rt"
         invalid.write_bytes(
             b'#![targets("x86_64-windows")]\nfn main() { let x: i32 = "bad"; }\n'
