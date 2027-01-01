@@ -88,6 +88,14 @@ interpreter. The stage library lacks reverse map iteration, so the
 adaptation scans each map up to the exclusive upper bound, keeping
 the original choice between the two predecessors.
 
+The fork also accepts separators just after an integer radix prefix.
+Its expansion crate calls the character form of `trim_start_matches`.
+The bootstrap text library implements that form by advancing over
+complete characters. Before the driver build, the workflow compiles
+a small example with repeated, absent and multibyte prefixes to MIR.
+In MIR-only mode this checks method resolution. Link mode also runs
+the resulting ARM64 executable and requires exit 42.
+
 The reference front end processes the compiler crates and the
 `rattle-build` driver using the proposal's bootstrap library and shims.
 The workflow checks the target and list ending of the resulting MIR
