@@ -430,7 +430,7 @@ const SOURCE_STAMP_CRATES: &str = env!("ANTT_SOURCE_STAMP_CRATES");
 const SOURCE_STAMP_CRATES: &str = antt_source_stamp::SOURCE_STAMP_CRATES;
 
 /// Which build this process is, for the cache, and why it could not be told if it could not: a
-/// hash of the sources this crate was compiled from (`build.rs`) joined with the LINKER'S BUILD ID
+/// hash of the sources this crate was compiled from (`build.rs`) joined with the binary identity
 /// of the running executable ([`linker_build_id`]), so that no program linked
 /// from other code shares it, and every copy of one executable does. When there is no build id
 /// to read, a stamp of this one process. Computed once per process.
@@ -451,11 +451,40 @@ fn build_stamp() -> &'static (String, Option<String>) {
     })
 }
 
+/// Windows has no ELF build-id note. Hash the whole executable once, in
+/// bounded space, with the same SHA-256 as the source stamp. As with the
+/// installed libraries, its path must stay trusted and stable from launch.
+/// Deny writes and deletes through the read. Failure disables the cache.
+#[cfg(windows)]
+fn linker_build_id() -> Result<String, String> {
+    use std::io::Read;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    fn image_hash() -> std::io::Result<String> {
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1) // FILE_SHARE_READ
+            .open(std::env::current_exe()?)?;
+        let mut h = antt_text::hash::Sha256::new();
+        let mut buf = vec![0; 65536];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                return Ok(h.finish().to_hex());
+            }
+            // The file is one byte stream, independent of read boundaries.
+            h.update(&buf[..n]);
+        }
+    }
+
+    image_hash().map_err(|e| format!("it cannot read its own Windows executable: {e}"))
+}
+
 /// The running executable's build id, in hex: the linker's own hash of the file it wrote, kept in
 /// a note inside the file ([`build_id_of`]). Read from the file the process was started from:
 /// `/proc/self/exe` opens that file even after a rebuild has put another at its path. `Err`: why
 /// there is none to read, and what to do about it.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn linker_build_id() -> Result<String, String> {
     let mut exe = std::fs::File::open("/proc/self/exe").map_err(|e| {
         format!("it cannot open its own executable to read the build id (/proc/self/exe: {e}). antt finds its executable through /proc, as on Linux: on a system without it there is no cache")
@@ -513,7 +542,7 @@ fn uuid_among(commands: &[u8]) -> Option<String> {
 /// linked without a build id, and for one whose headers do not hold together. It is the note
 /// named `GNU` of type 3 in a `PT_NOTE` segment. Three reads where the first such segment holds it:
 /// the file header, the table of program headers, the segment.
-#[cfg(any(not(target_os = "macos"), test))]
+#[cfg(any(not(any(windows, target_os = "macos")), test))]
 fn build_id_of(file: &mut (impl std::io::Read + std::io::Seek)) -> Option<String> {
     use std::io::SeekFrom;
     let u16_at =
@@ -568,7 +597,7 @@ fn build_id_of(file: &mut (impl std::io::Read + std::io::Seek)) -> Option<String
 
 /// The build id among `notes`. Each note has the lengths of its name and its contents and its type, four bytes each,
 /// then the name and the contents, each followed by padding up to an offset that is a multiple of `to`.
-#[cfg(any(not(target_os = "macos"), test))]
+#[cfg(any(not(any(windows, target_os = "macos")), test))]
 fn build_id_among(notes: &[u8], to: usize) -> Option<String> {
     const NT_GNU_BUILD_ID: usize = 3;
     let u32_at =
