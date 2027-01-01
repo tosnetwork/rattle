@@ -108,3 +108,41 @@ class ArmPackageTests(unittest.TestCase):
         result = verify(altered, digest(altered.read_bytes()))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"Changed library/core/lib.rt", result.stderr)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_consumer_status(self):
+        # Stand in for the ARM host and two native calls only. A child pwsh
+        # returns the Vec status so the Actions wrapper sees the real exit code.
+        kit = self.root / "preview.zip"
+        archive(kit, contents(self.root, "a" * 40), root=NAME)
+        source = Path(__file__).with_name("accept-arm-preview.ps1").read_text()
+        lines = []
+        for line in source.splitlines():
+            if line.startswith("if (!$VerifyOnly -and"):
+                line = line.replace("!$VerifyOnly", "$false")
+            if line.strip().startswith('& "$kit/rattle.exe" build'):
+                line = 'Copy-Item -LiteralPath "$kit/rattle.exe" -Destination "$name.exe"; $global:LASTEXITCODE = 0'
+            if line.strip() == '& "$client/$name.exe"':
+                line = "& (Get-Process -Id $PID).Path -NoProfile -Command 'exit 42'"
+            lines.append(line)
+        script = self.root / "consumer.ps1"
+        script.write_text("\n".join(lines), encoding="utf-8")
+        wrapper = self.root / "wrapper.ps1"
+        wrapper.write_text(
+            "$ErrorActionPreference = 'Stop'\n"
+            "& ./consumer.ps1 -Archive ./preview.zip -Revision "
+            + "a" * 40
+            + " -Digest "
+            + digest(kit.read_bytes())
+            + "\nexit $LASTEXITCODE\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-File", wrapper],
+            cwd=self.root,
+            capture_output=True,
+            check=False,
+            timeout=45,
+        )
+        self.assertIn(b"Both returned 42", result.stdout, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)

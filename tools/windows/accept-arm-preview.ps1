@@ -66,3 +66,6 @@ try {
     $env:PATH = $oldPath
     [IO.Directory]::Delete($folder, $true)
 }
+
+# The Actions shell must not propagate the expected Vec exit code.
+exit 0
