@@ -1,0 +1,47 @@
+# Copyright 2026 TOS Network
+name: Experimental ARM64 Windows reference build
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows/arm-stage0]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  proof:
+    runs-on: windows-11-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Require ARM64 Windows and a native Rust compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
+          if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') { throw 'ARM64 Windows required' }
+          $pin = (Select-String -Path antt/rust-toolchain.toml -Pattern '^channel = "(nightly-\d{4}-\d{2}-\d{2})"$').Matches.Groups[1].Value
+          if (!$pin) { throw 'Rust channel missing' }
+          $env:RUSTUP_TOOLCHAIN = "${pin}-aarch64-pc-windows-msvc"
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          "RUSTUP_TOOLCHAIN=$env:RUSTUP_TOOLCHAIN" >> $env:GITHUB_ENV
+          $version = rustc -vV
+          $version
+          if ($version -notcontains 'host: aarch64-pc-windows-msvc') { throw 'Wrong Rust host' }
+      - name: Build AnTT on ARM64
+        working-directory: antt
+        run: cargo build --locked -j 4 -p antt --bin antt
+
+      - name: Export pinned reference front end and ARM64 model
+        run: |
+          git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 8d3ca7598c8f52c4f62c582980a54bc3986d15f9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/windows/arm_stage.py "$env:RUNNER_TEMP/rt"
+      - name: Compile, check linked ARM64 bytes, reject a changed entry and compare with Windows
+        shell: pwsh
+        run: ./tools/windows/arm_sample.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker antt/target/debug/antt.exe -Native

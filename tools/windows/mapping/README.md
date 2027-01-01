@@ -15,6 +15,22 @@ inequalities in [Layout](src/Lib.antt).
   address fits and reads the linked entry cell.
 - Replacing any or all import cells leaves all text cells unchanged.
 
+## Entry address calculations
+
+The image checker also requires the runtime entry prefix from
+[the emitter](https://github.com/anthropics/rattle/blob/5cb489f86809b923fb2d2fa3ad480b9d547190c9/rattle/compiler/backend/runtime_windows/src/lib.rt)
+and [the startup assembly](https://github.com/anthropics/rattle/blob/5cb489f86809b923fb2d2fa3ad480b9d547190c9/rattle/compiler/backend/runtime_windows/asm/prestart.S).
+Python recognizes exactly `48 8d 0d disp32` and `4c 8d 79 10` with a
+nonnegative little-endian signed displacement. Assume the first LEA
+computes the next instruction address plus that displacement in RCX,
+and the second adds 16 to RCX to produce R15.
+
+For any load base where the image fits, AnTT checks that these expressions
+reach the two-word runtime area and the import address table respectively.
+The table fits in the 64-bit address space. The eleven instruction bytes
+are in text and survive import resolution in the model. There is no claim
+that the processor executes them or that a particular address is mapped.
+
 ## Checking
 
 Use an exported tree with regular files or a checkout with working symlinks.
@@ -31,7 +47,8 @@ python tools/windows/check_mapping.py --antt $env:MAPPING_ANTT bank.exe rattle.e
 The tests use a synthetic, non-executable layout. The proof pair runs only
 when MAPPING_ANTT is set. Changing the preferred base so that the image
 would cross the address limit must fail in AnTT even when structural
-checks pass.
+checks pass. Flipping a low displacement bit must fail the generated
+address equality even though both opcodes and the PE layout still match.
 
 The optional last command reads local images without executing them.
 It checks the expected PE profile, then generates decimal instances
@@ -42,7 +59,7 @@ input snapshot only on success.
 
 ## Trust boundary
 
-Trust the Python field extraction and structural checks, the AnTT kernel
+Trust the Python field extraction, prefix decoding and structural checks, the AnTT kernel
 and the native nat extension. The SHA-256 labels record inputs outside
 the theorem. The model assumes the specified copying, zero fill and
 confinement of import writes. It does not derive these facts from the

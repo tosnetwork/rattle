@@ -1,0 +1,119 @@
+# Copyright 2026 TOS Network
+"""Materialize the experimental ARM64 reference compiler in a separate source tree."""
+
+import argparse
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+from export import materialize
+
+HERE = Path(__file__).resolve().parent
+BASE = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+PROPOSAL = "8d3ca7598c8f52c4f62c582980a54bc3986d15f9"
+
+
+def prototype(destination):
+    if destination.exists():
+        raise FileExistsError(destination)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
+
+        def git(*args, data=None):
+            return subprocess.check_output(
+                ["git", "-c", "core.autocrlf=false", *args],
+                env=env,
+                input=data,
+                cwd=HERE.parents[1],
+            )
+
+        git("read-tree", "HEAD")
+        patch = git(
+            "diff",
+            "--binary",
+            BASE,
+            PROPOSAL,
+            "--",
+            "rattle/reference/src",
+            "rattle/third_party/minirust/logic/semantics/language/src/Target.antt",
+            "rattle/windows-arm64/examples/stage0.rt",
+            "rattle/windows-arm64/stage0/Emit.ps1",
+            "rattle/windows-arm64/stage0/src",
+            "rattle/windows-arm64/stage0/antt-project.json",
+            "arm64-model/arm64",
+            "arm64-model/arm64-user/src",
+            "arm64-model/arm64-user/antt-project.json",
+            "arm64-model/arm64-run/Image.ps1",
+        )
+        git("apply", "--cached", "--3way", data=patch)
+        tree = git("write-tree").decode().strip()
+        for folder, expected in [
+            ("reference", "78f2beea78d12abdb031384e859922038929ab8c"),
+            (
+                "third_party/minirust/logic/semantics/language/src/Target.antt",
+                "2af513446d49c01565748a2d839f6ff5dc4165c0",
+            ),
+        ]:
+            actual = git("rev-parse", f"{tree}:rattle/{folder}").decode().strip()
+            if actual != expected:
+                raise ValueError(f"unexpected {folder} sources {actual}")
+        print("Prototype source tree", tree)
+        snapshot = Path(tmp) / "source.zip"
+        git("archive", "--format=zip", "-0", "-o", snapshot, tree)
+        source = Path(tmp) / "src"
+        with ZipFile(snapshot) as archive:
+            materialize(archive, source)
+        prepare(source / "rattle/windows-arm64")
+        source.rename(destination)
+
+
+def prepare(root):
+    # The fixture is fixed by PROPOSAL. Encode data numerically, including
+    # newlines and quotes, so the source cannot become AnTT declarations.
+    # The export expands rattle/antt into a separate directory. Use the
+    # same std identity as RattleReference throughout the front end.
+    config = root / "stage0/antt-project.json"
+    manifest = json.loads(config.read_bytes())
+    if manifest["mounts"]["std"] != "../../../antt/lib":
+        raise ValueError("unexpected stage0 std mount")
+    manifest["mounts"]["std"] = "../../antt/lib"
+    config.write_bytes(json.dumps(manifest).encode())
+    demo = root / "build/demo"
+    (demo / "src").mkdir(parents=True)
+    mounts = {
+        "WinStage0": "stage0",
+        "RattleReference": "../reference",
+        "RattleLanguage": "../logic/semantics/language",
+        "RattleIeee": "../logic/semantics/ieee",
+    }
+    project = {
+        "name": "StageInput",
+        "mounts": {k: "../../" + v for k, v in mounts.items()},
+        "native-extensions": ["nat", "char", "string"],
+    }
+    (demo / "antt-project.json").write_bytes(json.dumps(project).encode())
+
+    def literal(data):
+        return "(" + " ∷ ".join([*map(str, data), "[]"]) + ")"
+
+    core = literal(b'#[lang = "copy"] pub trait Copy {}')
+    app = literal((root / "examples/stage0.rt").read_bytes())
+    module = f"""from WinStage0 use compile, Output
+from RattleIeee.Float use binary32, binary64
+from RattleReference.Prelude use [], flat_map, text, ◌∷◌
+use RattleLanguage.Syntax as M
+from RattleLanguage.Target use arm64_windows
+
+pub result : Output
+result = compile arm64_windows {core} ([]) ([]) ([ ([], {app}) ])
+"""
+    (demo / "src/Lib.antt").write_bytes(module.encode())
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    prototype(parser.parse_args().destination.resolve())

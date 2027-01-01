@@ -28,6 +28,16 @@ def instance(data, index):
     entry = unpack_from("<I", data, opt + 16)[0]
     base = unpack_from("<Q", data, opt + 24)[0]
     iat, width = unpack_from("<II", data, opt + 112 + 12 * 8)
+    # This runtime profile uses a forward RIP-relative LEA into RCX, then
+    # LEA R15,[RCX+16]. Check the displacement against the layout in AnTT.
+    prefix = data[entry : entry + 11]
+    if (
+        prefix[:3] != bytes.fromhex("488d0d")
+        or prefix[7:] != bytes.fromhex("4c8d7910")
+        or prefix[6] >= 128
+    ):
+        raise ValueError("unexpected x64 entry prefix")
+    disp = unpack_from("<i", prefix, 3)[0]
     # Only decimal numerals from validated, fixed-width fields enter source.
     return f"""
 abbrev sample{index} : Layout
@@ -58,6 +68,20 @@ first{index} : {{A : Type 0}} (file : ℕ → A) (blank : A)
     × ({entry} < {len(data)})
     × (load sample{index} file blank (({base} + {entry}) - {base}) ≡ file {entry})
 first{index} file blank = entry_at_base sample{index} file blank {base} omega
+
+address{index} : (b : ℕ) → b + {size} ≤ 18446744073709551616
+  → (b + {entry} + 7 + {disp} ≡ b + {imports})
+    × (b + {entry} + 7 + {disp} + 16 ≡ b + {iat})
+    × (b + {iat} < 18446744073709551616)
+    × (b + {iat} + {width} ≤ 18446744073709551616)
+address{index} = entry_imports sample{index} {disp} {iat} {width}
+    omega omega refl refl omega omega
+
+prefix{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → i < 11
+  → resolve sample{index} (load sample{index} file blank) replacement ({entry} + i) ≡ file ({entry} + i)
+prefix{index} file blank replacement =
+  prefix_preserved sample{index} file blank replacement omega
 
 after{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
   → resolve sample{index} (load sample{index} file blank) replacement {entry} ≡ file {entry}

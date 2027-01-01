@@ -88,3 +88,30 @@ pub import_slot : (s : Layout) (offset width : ℕ)
       × (s.imports + offset + width ≤ s.size)
       × (s.zeros + offset + width ≤ file_size s)
 import_slot s offset width positive fits = (omega, omega, omega)
+
+-- The entry starts with two address calculations. Assume the decoder
+-- established the opcodes and extracted the nonnegative signed disp32.
+-- The first LEA reads RIP after its seven bytes, the second adds 16.
+pub entry_imports : (s : Layout) (disp iat width : ℕ)
+    → s.entry + 11 ≤ s.writable
+    → disp < 2147483648
+    → s.entry + 7 + disp ≡ s.imports
+    → s.imports + 16 ≡ iat
+    → 0 < width
+    → iat + width ≤ s.size
+    → (base : ℕ)
+    → base + s.size ≤ 18446744073709551616
+    → (base + s.entry + 7 + disp ≡ base + s.imports)
+      × (base + s.entry + 7 + disp + 16 ≡ base + iat)
+      × (base + iat < 18446744073709551616)
+      × (base + iat + width ≤ 18446744073709551616)
+entry_imports s disp iat width code signed cell table positive bounded base fits =
+    (omega, omega, omega, omega)
+
+pub prefix_preserved :
+    {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    → s.entry + 11 ≤ s.writable
+    → (offset : ℕ) → offset < 11
+    → resolve s (load s file blank) replacement (s.entry + offset) ≡ file (s.entry + offset)
+prefix_preserved s file blank replacement code offset small =
+    resolved_text s file blank replacement (s.entry + offset) omega omega
