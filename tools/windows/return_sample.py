@@ -56,6 +56,7 @@ def claims(data, routines, index, *, baseline=False):
         main, model = frames(data, text, start - 7, call, dispatch, index)
     else:
         main = text
+        immediate = unpack_from("<I", data, text + 1)[0]
         body = tuple(data[text : text + 6])
         model = f"""
 abbrev contractLeafBytes{index} : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
@@ -63,6 +64,14 @@ contractLeafBytes{index} = ({body[0]}, {body[1]}, {body[2]}, {body[3]}, {body[4]
 
 returnBody{index} : contractLeafBytes{index} ≡ (184, 3, 0, 0, 0, 195)
 returnBody{index} = refl
+
+leafExecution{index} : (s : Core) (b : ℕ) → 8 ≤ s.register Rsp
+  → b + sample{index}.size ≤ 140737488355328
+  → LeafResult s (b + {call + 5}) {back} (b + {main}) {immediate}
+unfolding WindowsMapping.Leaf.sign_extend
+leafExecution{index} s b room fits =
+  leaf_run s (b + {call + 5}) {back} (b + {main}) {immediate}
+    room omega omega omega refl
 
 """
     return (

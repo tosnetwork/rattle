@@ -246,7 +246,7 @@ def check(
             from heap_cases import selector_checks
 
             model += selector_checks()
-        if baseline_return:
+        if baseline_return or return_sample:
             from stack_memory import stack_source
 
             model = (
@@ -255,6 +255,16 @@ def check(
             )
             (root / "src/Stack.antt").write_text(
                 stack_source(), encoding="utf-8", newline="\n"
+            )
+        if return_sample:
+            from leaf_step import leaf_source
+
+            model = (
+                "mod Leaf\nfrom WindowsMapping.Leaf use Core, Rsp, LeafResult, leaf_run\n"
+                + model
+            )
+            (root / "src/Leaf.antt").write_text(
+                leaf_source(), encoding="utf-8", newline="\n"
             )
         digests = []
         for index, image in enumerate(images):

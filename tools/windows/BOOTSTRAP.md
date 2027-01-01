@@ -184,6 +184,19 @@ The check trusts the extraction, runtime bytes and x64 interpretation.
 It does not prove the intervening execution, Windows process semantics
 or preservation of the Linux contract by Windows code generation.
 
+For Dev and O3, `leafExecution` checks the relative call, constant move and
+return in a projection of the assembler's `Machine.antt` and `Loaded.antt`.
+The projection retains RAX, RSP and memory. It reuses the selected clauses
+for register updates, sign extension, calls, execution, destinations and
+instruction preconditions. The image must fit below the model's 47-bit
+user address limit. With eight accessible bytes below RSP, the return
+target is the instruction after the call, RSP is restored and RAX is 3.
+Only the pushed word may change in memory. This assumes disjoint writable
+stack and code, valid instruction fetch, no interference and the translation
+of the pinned bytes to these three instructions. It omits other registers,
+flags, fault handling and the system exit path. The projection has no
+general equivalence proof to the full assembler semantics.
+
 In Baseline, let `s` denote RSP on entry to main and `limit` denote R15.
 The checked prologues save RBP and subtract 80 bytes from the new frame
 pointer. The outer candidate is `s - 88`. A return address and the second
