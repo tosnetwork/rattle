@@ -234,6 +234,21 @@ of all other bytes by this store. It stops before GetCommandLineW.
 The imports, their side effects and register preservation are assumed.
 The argument and environment copies still need separate proofs.
 
+## Heap allocation flags
+
+Pass `--heap rattle/compiler/backend/runtime_windows/src/blobs.rt` on the
+exported tree. This includes the CPU profile and its VirtualAlloc slot
+check. The checker locates the unique digest-pinned dispatch routine in
+text. AnTT compares all 49 bytes at dispatch offset 564 with the expected
+selector and proves that loading and replacing imports preserve those bytes.
+
+Given entry to sys_mmap with a 64-bit length in RSI and flags in R10,
+the model uses wrapping subtraction and an unsigned comparison. Exactly
+flags 0x22 and lengths from 2,097,136 through 4,194,303 select 0x103000.
+All other inputs select 0x3000. The model assumes the instruction meanings,
+the IAT base in R15 and the import binding. It does not prove reachability,
+allocation success, placement or WinUser support for MEM_TOP_DOWN.
+
 ## Direct import and stack argument audit
 
 The optional WinUser experiment checks the 60 direct import slots of
