@@ -4,7 +4,7 @@
 -- Four-section console layout before the loader resolves imports.
 -- Positions are byte offsets. Only the import section moves in memory.
 from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
 from std.Logic use ◌↔◌, inl, inr, ◌⊎◌
 from std.Path use refl, ◌≡◌
@@ -451,3 +451,66 @@ abbrev pub cpu_old :
 cpu_old =
     ((185, 244, 255, 255, 255),
      (65, 255, 87, 80))
+
+-- After SetErrorMode returns, request a fresh 64 MiB main stack.
+-- Model the return value of VirtualAlloc as an input, and memory
+-- immediately after the call, including any effects of the import.
+abbrev pub stack_size : ℕ
+stack_size = 67108864
+
+abbrev pub string_start : ℕ
+string_start = stack_size - 1048576
+
+abbrev pub string_limit : ℕ
+string_limit = stack_size - 17408
+
+abbrev pub cpu_allocate :
+    (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_allocate =
+    ((49, 201, 186), cpu_word stack_size,
+     (65, 184, 0, 48, 0, 0), (65, 185, 4, 0, 0, 0), (65, 255, 87, 8))
+
+abbrev pub cpu_allocated :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_allocated = ((72, 133, 192, 15, 132), cpu_word (936 - 232))
+
+abbrev pub cpu_limits :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ)
+cpu_limits =
+    ((73, 137, 196, 76, 141, 168), cpu_word string_start,
+     (73, 141, 132, 36), cpu_word string_limit, (72, 137, 68, 36, 88))
+
+abbrev pub stack_next : ℕ → ℕ → ℕ
+stack_next entry ptr = cond (eqb ptr 0) (entry + 936) (entry + 255)
+
+abbrev pub stack_mem : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+stack_mem mem sp ptr =
+    cond (eqb ptr 0) mem (put8 mem (sp + 88) (little (ptr + string_limit)))
+
+pub stack_failed : (mem : ℕ → ℕ) (entry sp : ℕ)
+    → (stack_next entry 0 ≡ entry + 936) × (stack_mem mem sp 0 ≡ mem)
+stack_failed mem entry sp = (refl, refl)
+
+pub stack_bounds : (ptr sp : ℕ)
+    → ptr + stack_size ≤ 18446744073709551616
+    → sp + 128 ≤ 18446744073709551616
+    → (ptr < ptr + string_start)
+      × (ptr + string_start + 1031168 ≡ ptr + string_limit)
+      × (ptr + string_limit + 17408 ≡ ptr + stack_size)
+      × (ptr + string_limit < 18446744073709551616)
+      × (sp + 32 ≤ sp + 88) × (sp + 88 + 8 ≤ sp + 128)
+      × (sp + 95 < 18446744073709551616)
+stack_bounds ptr sp fits frame = (omega, omega, omega, omega, omega, omega, omega)
+
+pub stack_commit : (mem : ℕ → ℕ) (entry sp ptr k : ℕ) → 0 < ptr → k < 8
+    → (stack_next entry ptr ≡ entry + 255)
+      × (stack_mem mem sp ptr (sp + 88 + k) ≡ little (ptr + string_limit) k)
+stack_commit mem entry sp ptr k ok byte =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega))
+       (refl, put8_inside mem (sp + 88) (little (ptr + string_limit)) k byte)
+
+pub stack_frame : (mem : ℕ → ℕ) (sp ptr i : ℕ) → 0 < ptr → outside8 i (sp + 88)
+    → stack_mem mem sp ptr i ≡ mem i
+stack_frame mem sp ptr i ok outside =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega))
+       (put8_outside mem (sp + 88) (little (ptr + string_limit)) i outside)

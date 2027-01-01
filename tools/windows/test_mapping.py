@@ -207,6 +207,14 @@ class MappingTests(unittest.TestCase):
                 rows.append(
                     (f"tls_mem little untouched 10000 0 {raw} 4660 {addr}", value)
                 )
+        rows.extend([("stack_next 8192 0", 9128), ("stack_next 8192 65536", 8447)])
+        # The limit at 0x0400bc00 goes to the 8 bytes beginning at sp + 88.
+        for ptr, values in (
+            (0, [170] * 10),
+            (65536, [170, 0, 188, 0, 4, 0, 0, 0, 0, 170]),
+        ):
+            for addr, value in enumerate(values, 1087):
+                rows.append((f"stack_mem untouched 1000 {ptr} {addr}", value))
         # Each missing capability must divert execution to old_processor.
         minimal = [7, 0x38C01000, 6, 296, 32]
         for regs in (minimal, [8, *minimal[1:]], [0xFFFFFFFF] * 5):
@@ -299,8 +307,10 @@ class MappingTests(unittest.TestCase):
     def test_cpu_start(self):
         data = startup_fixture()
         for table in (0x4010, 0x40E8):
+            pack_into("<Q", data, table + 8, 0x101F0)
             pack_into("<Q", data, table + 80, 0x101D0)
             pack_into("<Q", data, table + 144, 0x101E0)
+        data[0x41F2:0x41FE] = b"VirtualAlloc"
         data[0x41D2:0x41DE] = b"GetStdHandle"
         data[0x41E2:0x41EE] = b"SetErrorMode"
         entry = 0x2000
@@ -311,6 +321,10 @@ class MappingTests(unittest.TestCase):
             "b80700000031c90fa281e32801000081fb280100000f85ed010000"
             "b8010000800fa2f7c1200000000f84da010000"
             "4889ebb90380000041ff9790000000"
+        )
+        data[entry + 200 : entry + 255] = bytes.fromhex(
+            "31c9ba0000000441b80030000041b90400000041ff5708"
+            "4885c00f84c00200004989c44c8da80000f003498d842400bcff034889442458"
         )
         data[entry + 659 : entry + 668] = bytes.fromhex("b9f4ffffff41ff5750")
         with TemporaryDirectory() as folder:
@@ -334,14 +348,29 @@ class MappingTests(unittest.TestCase):
                 (162, "cpuBytes_seven"),
                 (180, "cpuBytes_ext"),
                 (196, "cpuBytes_ready"),
+                (206, "cpuBytes_allocate"),
+                (210, "cpuBytes_allocate"),
+                (215, "cpuBytes_allocate"),
+                (222, "cpuBytes_allocate"),
+                (227, "cpuBytes_allocated"),
+                (228, "cpuBytes_allocated"),
+                (240, "cpuBytes_limits"),
+                (248, "cpuBytes_limits"),
+                (254, "cpuBytes_limits"),
                 (667, "cpuBytes_old"),
                 (None, "cpuSlotSetErrorMode"),
+                (None, "cpuSlotVirtualAlloc"),
             ]:
-                with self.subTest(offset=offset):
+                with self.subTest(offset=offset, claim=name):
                     altered = data.copy()
                     if offset is None:
+                        pos, symbol = (
+                            (8, 0x101F0)
+                            if name == "cpuSlotVirtualAlloc"
+                            else (144, 0x101E0)
+                        )
                         for table in (0x4010, 0x40E8):
-                            pack_into("<QQ", altered, table + 144, 0x10198, 0x101E0)
+                            pack_into("<QQ", altered, table + pos, 0x10198, symbol)
                     else:
                         altered[entry + offset] ^= 1
                     check_image(altered)
