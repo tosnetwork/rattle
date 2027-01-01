@@ -177,6 +177,16 @@ class TestReturn(unittest.TestCase):
             b"frame_run",
         )
 
+    def test_wrong_guard_register(self):
+        # The saved frame base is higher than the candidate stack pointer.
+        # Both would pass on this path, but only RAX is the CMP operand.
+        self.reject_frame_change(
+            "flip_sign (candidate.register Rax)",
+            "flip_sign (candidate.register Rbp)",
+            b"candidateBelow_ok",
+            b"frameFetch0, exitRequest0 (via frameFetch0)",
+        )
+
     def test_wrong_frame_pc(self):
         # Keep the bytes, decoder and stack model intact. Shift only the
         # instruction pointer used by the projected destination rule.
@@ -222,7 +232,7 @@ class TestReturn(unittest.TestCase):
         log = raised.exception.stdout + raised.exception.stderr
         self.assertEqual(raised.exception.returncode, 1, log)
         self.assertIn(b"in `" + failure + b"`", log)
-        self.assertIn(b"was not checked: " + dependent, log)
+        self.assertIn(b"not checked: " + dependent, log)
 
     def test_baseline_file_operand(self):
         from functools import partial

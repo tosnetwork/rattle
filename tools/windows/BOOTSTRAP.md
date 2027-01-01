@@ -325,6 +325,15 @@ limit comparison for that frame. The comparison tag falls through.
 Shifting the destination rule's next PC by one must break the fetch
 theorem and block the exit claim.
 
+Each JL uses RAX from the two projected LEAs starting at the post-CALL
+stack pointer. For both frames the checker equates the signed comparison
+of that register against the supplied R15 limit with the wrapped depth
+test. This equality also covers a candidate below zero when the stack
+pointer after CALL is small. Substituting RBP must fail the equality
+even when both registers would allow the normal path to continue.
+The R15 value and the post-CALL stack pointers are still inputs to
+this projection. The checker does not model individual CPU flags.
+
 The decoder covers only these encodings given byte-valued inputs.
 The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware
