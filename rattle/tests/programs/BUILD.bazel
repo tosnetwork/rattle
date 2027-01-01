@@ -1,4 +1,6 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# Modified by TOS Network in 2026.
 # SPDX-License-Identifier: Apache-2.0
 
 load("//bazel:logic.bzl", "logic_test")
@@ -113,6 +115,7 @@ logic_test(
             "queue/tree",
             "replace",
             "replace/durable",
+            "replace/worker",
             "separate/a",
             "separate/b",
             "separate/c",

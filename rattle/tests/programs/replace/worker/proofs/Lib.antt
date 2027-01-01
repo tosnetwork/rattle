@@ -1,0 +1,97 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- Modified by TOS Network in 2026.
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+mod Transfer
+pub from Rattle.worker.crate.proofs.Transfer use main-io-by_hand, execute-by_hand
+mod Guarantee
+from Prim.Native.Nat use suc, ℕ
+use Rattle.worker.crate.needs as needs
+from Rattle.worker.specs use
+    AllExpected, IsExpected, IsFinished, closes, opens, draft, renames
+from Rattle.std.specs.System.Files use AreFiles
+from Rattle.std.specs.System.Fs.Clauses use IsOpen, MayDo, MayStart, next, progress
+from Rattle.std.specs.Lemmas.Files use is_whole
+from Rattle.std.specs.Lemmas.Fs use
+    counted, did_open, ghost_for, may_do, may_start, means_it, neither_panics, was_ok, within_claim
+from RattleDenotation.Platform use Exchange
+from RattleDescriptions.Io.Known use MayBe, Session, after
+from RattleDescriptions.Io.Sessions use Log, history
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev errno : ℕ → ℕ
+errno code = code
+
+expected {𝓁} : {id : ℕ} (file : Session) (Is : Exchange → Type 0)
+    → file.id ≡ id
+    → ((call : Exchange) (now : Log)
+        → Is call
+        → MayBe file.run now
+        → AreFiles now
+        → IsExpected now call id)
+    → MayDo (ghost_for {𝓁} AllExpected) file Is
+expected file Is is each =
+    may_do (ghost_for AllExpected) AllExpected (means_it AllExpected) file Is
+      λ call it now is_now kept _.
+        (kept.1, subst (IsExpected now call) (sym is) (each call now it is_now kept.0))
+
+starts {𝓁} : MayStart (ghost_for {𝓁} AllExpected)
+starts =
+    may_start (ghost_for AllExpected) AllExpected (means_it AllExpected) tt
+      λ _ file descriptor _ kept _ is. (kept.1, closes file descriptor (sym is))
+
+pub replace {𝓁} : needs.replace-needs {𝓁}
+replace = record {
+  open-file-requires = λ known.
+      let file = next (progress known.this-call.ends known.io.old) in
+      record {
+        plain = tt;
+        io = ((refl, omega), (starts,
+            expected file _ (ap suc known.requires.io) λ _ _ is _ _. opens is));
+      };
+  open-file-always = λ _. within_claim (ghost_for AllExpected) AllExpected (means_it AllExpected);
+  open-file-allowed = λ _. neither_panics;
+  rename-requires = λ known.
+      let ends = known.this-call.ends in
+      let file = known.in_ok-file.field-0 in
+      let created = known.open-file.ensures.io in
+      let counts = counted ends known.io.old known.open-file.io _ created.1 in
+      let opened =
+        did_open errno (progress ends known.io.old) (IsOpen draft) created.0
+          known.in_ok-file.is in
+      let (close, is_close, is_over, ended) = known.close-_closed.ensures.value in
+      let finished : IsFinished (file.session.calls ++ [ close ]) = record {
+        opening = file.session.calls;
+        close = close;
+        are_all = refl;
+        closed = (file.descriptor, _, is_close,
+            was_ok errno close.result ended known.in_ok-_closed.is);
+      } in
+      let one_run : file.session.run ≡ ends = λ i. (sym opened i).run in
+      let is_first : file.session.id ≡ 1 = (λ i. (sym opened i).id) ∙ ap suc known.requires.io in
+      record {
+        plain = tt;
+        io = ((refl, omega), (refl, omega), (starts,
+            expected (next (progress ends known.open-file.io)) _
+              ((λ i. suc (counts i).opened) ∙ λ i. suc (suc (known.requires.io i)))
+              λ _ now is is_now tidy.
+                let whole =
+                  is_whole {𝓁} (after file.session close) now is_over.0 is_over.1
+                    (subst (λ run. MayBe run now) (sym one_run) is_now) tidy in
+                renames is
+                  (subst IsFinished (sym whole ∙ ap (λ id. history id now) is_first) finished)));
+      };
+  rename-always = λ _. within_claim (ghost_for AllExpected) AllExpected (means_it AllExpected);
+  rename-allowed =
+      λ _. elim [ inl panics ↦ neither_panics panics | inr panics ↦ neither_panics panics ];
+  returns-in_err-file = λ _. record { plain = tt; io = tt };
+  returns-in_err-_closed = λ _. record { plain = tt; io = tt };
+  returns-in_err-rename = λ _. record { plain = tt; io = tt };
+  returns = λ _. record { plain = tt; io = tt };
+}

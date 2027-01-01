@@ -1,0 +1,59 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- Modified by TOS Network in 2026.
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Files use Kept
+from Rattle.std.specs.System.Fs.Clauses use IsClose, IsOpen
+from Rattle.std.specs.System.Fs.Paths use IsRename
+from RattleDenotation.Platform use Exchange
+from RattleDescriptions.Io.Sessions use HoldsAfter, Log, Step, history, no_calls, then_call
+from RattleIntegers.Integer use pos
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+from RattleDescriptions.Io.Tokens use fown_calls
+from RattleOwnership.Formula use Definition, ftrue
+from RattleOwnership.Formula.Binders use fsome
+from std.Logic use Lift
+from std.Option use none
+
+abbrev pub draft : List ℕ
+draft = [ 110, 101, 119, 0 ]
+
+abbrev pub target : List ℕ
+target = [ 111, 117, 116, 0 ]
+
+pub record IsFinished (calls : List Exchange) : Type 0 where
+  pub opening : List Exchange
+  pub close : Exchange
+  pub are_all : opening ++ [ close ] ≡ calls
+  pub closed : (descriptor code : ℕ) × IsClose descriptor close × (close.result ≡ pos code)
+
+pub data IsExpected (earlier : Log) (call : Exchange) : (session : ℕ) → Type 0 where
+  opens : IsOpen draft call → IsExpected earlier call 1
+  closes : (file descriptor : ℕ) → IsClose descriptor call → IsExpected earlier call file
+  renames : IsRename draft target call → IsFinished (history 1 earlier) → IsExpected earlier call 2
+
+abbrev pub AllExpected : Log → Type 0
+AllExpected no_calls = Unit {0}
+AllExpected (then_call earlier session call) = AllExpected earlier × IsExpected earlier call session
+
+-- Both ends use the parent policy. A worker has no second log on which to start calls.
+abbrev pub Allowed {𝓁} : Step → Type 𝓁
+Allowed step = Lift {0, 𝓁} (HoldsAfter (Kept AllExpected) step)
+
+abbrev pub start {𝓁} : Definition {𝓁}
+start = record {
+  owned = λ _ _. fown_calls Allowed [];
+  lent = λ _ _ _. ftrue;
+  pinned = none;
+}
+
+abbrev pub done {𝓁} : Definition {𝓁}
+done = record {
+  owned = λ _ _. fsome (List Exchange) (fown_calls Allowed);
+  lent = λ _ _ _. ftrue;
+  pinned = none;
+}
