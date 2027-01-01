@@ -115,7 +115,10 @@ class ArmPackageTests(unittest.TestCase):
         # returns the Vec status so the Actions wrapper sees the real exit code.
         kit = self.root / "preview.zip"
         archive(kit, contents(self.root, "a" * 40), root=NAME)
-        source = Path(__file__).with_name("accept-arm-preview.ps1").read_text()
+        consumer = Path(__file__).with_name("accept-arm-preview.ps1")
+        source = consumer.read_text(encoding="utf-8")
+        self.assertIn("client 文件", source)
+        self.assertIn("移动 Rattle ARM64", source)
         lines = []
         for line in source.splitlines():
             if line.startswith("if (!$VerifyOnly -and"):
@@ -131,7 +134,8 @@ class ArmPackageTests(unittest.TestCase):
                 line = "& (Get-Process -Id $PID).Path -NoProfile -Command 'exit 42'"
             lines.append(line)
         script = self.root / "consumer.ps1"
-        script.write_text("\n".join(lines), encoding="utf-8")
+        probe = "\n".join(lines)
+        script.write_text(probe, encoding="utf-8")
         wrapper = self.root / "wrapper.ps1"
         wrapper.write_text(
             "$ErrorActionPreference = 'Stop'\n"
@@ -162,7 +166,7 @@ class ArmPackageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         # Change just one byte past the inert header in the last image.
         script.write_text(
-            script.read_text().replace(
+            probe.replace(
                 "$global:LASTEXITCODE = 0",
                 """if ($name -eq 'relocated-O3') {
                     $bytes = [IO.File]::ReadAllBytes("$client/$name.exe")
