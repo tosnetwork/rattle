@@ -3,7 +3,7 @@
 
 -- Four-section console layout before the loader resolves imports.
 -- Positions are byte offsets. Only the import section moves in memory.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use cond
 from std.Path use refl, ◌≡◌
@@ -123,3 +123,27 @@ abbrev pub entry_bytes : (disp : ℕ) → disp < 2147483648 →
 entry_bytes disp fits =
     (72, 141, 13, disp % 256, (disp / 256) % 256, (disp / 65536) % 256,
      disp / 16777216, 76, 141, 121, 16)
+
+-- Outgoing Windows x64 adapter. The caller provides an aligned stack top
+-- with room below for all eight-byte slots and the CALL return address.
+abbrev pub call_sp : ℕ → ℕ → ℕ
+call_sp blocks words = 16 * blocks - 8 * words
+
+abbrev pub Frame : ℕ → ℕ → Type 0
+Frame words pairs =
+    (blocks : ℕ) → pairs < blocks → 16 * blocks < 18446744073709551616 →
+    let sp = call_sp blocks words in
+    (sp ≡ 16 * (blocks - pairs))
+    × (sp - 8 + 8 ≡ sp)
+    × (sp - 8 + 40 ≤ 16 * blocks)
+    × (sp + 8 * words ≡ 16 * blocks)
+    × ((i : ℕ) → i < words →
+        (sp + 8 * (i + 1) - 8 ≡ sp + 8 * i)
+        × (sp + 8 * i + 8 ≤ 16 * blocks)
+        × (sp + 8 * i + 8 < 18446744073709551616))
+    × ((i : ℕ) → 4 ≤ i → i < words →
+        (sp - 8 + 40 + 8 * (i - 4) ≡ sp + 8 * i))
+
+pub call_frame : (words pairs : ℕ) → 4 ≤ words → words ≡ 2 * pairs → Frame words pairs
+call_frame words pairs home even blocks room bound =
+    (omega, omega, omega, omega, λ i small. (omega, omega, omega), λ i lo hi. omega)

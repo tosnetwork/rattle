@@ -166,3 +166,55 @@ class MappingTests(unittest.TestCase):
             self.assertEqual(refused.returncode, 1)
             self.assertIn(b"encoding0", refused.stdout)
             self.assertIn(b"TypeMismatch", refused.stdout)
+
+    def test_ffi_import_table(self):
+        from check_mapping import instance
+
+        data = fixture()
+        self.assertEqual(check_image(data), {0x10010: ("a.dll", "Func")})
+        with self.assertRaisesRegex(ValueError, "missing ABI calls"):
+            instance(data, 0, ffi=True)
+
+    @unittest.skipUnless(
+        os.environ.get("MAPPING_ANTT") and os.environ.get("MAPPING_ABI_IMAGE"),
+        "set MAPPING_ABI_IMAGE and MAPPING_ANTT for the MSVC fixture",
+    )
+    def test_ffi_frames(self):
+        from check_mapping import instance
+        from ffi_frame import CALL
+
+        data = bytearray(Path(os.environ["MAPPING_ABI_IMAGE"]).read_bytes())
+        instance(data, 0, ffi=True)
+        match = next(m for m in CALL.finditer(data) if data[m.start() + 11] == 6)
+        at = match.start()
+        for offset, diagnostic in (
+            (0, "missing ABI calls"),
+            (3, "import thunk"),
+            (16, "foreign call adapter"),
+        ):
+            with self.subTest(offset=offset):
+                broken = data.copy()
+                broken[at + offset] ^= 1
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    instance(broken, 0, ffi=True)
+
+        with TemporaryDirectory() as folder:
+            image = Path(folder) / "abi.exe"
+            cmd = [
+                sys.executable,
+                "-B",
+                Path(__file__).with_name("check_mapping.py"),
+                "--antt",
+                os.environ["MAPPING_ANTT"],
+                "--ffi",
+                image,
+            ]
+            image.write_bytes(data)
+            subprocess.run(cmd, check=True)
+            # Four still covers the home area, but loses two stack words.
+            data[at + 11] = 4
+            image.write_bytes(data)
+            result = subprocess.run(cmd, check=False, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"TypeMismatch", result.stdout)
+            self.assertRegex(result.stdout, rb"frame_(mixed|transform)0")
