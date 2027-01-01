@@ -17,16 +17,21 @@ first failing native command in PowerShell 7.3 and later.
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 5cb489f86809b923fb2d2fa3ad480b9d547190c9
 python -B tools/windows/prototype.py C:\rt
 Push-Location C:\rt\antt
 cargo build --locked -j 4 -p antt --bin antt
 Pop-Location
 ```
 
-The script applies the compiler and library parts of
-[proposal 1704](https://github.com/anthropics/rattle/pull/1704) in a
-temporary index and checks the resulting Git trees. It preserves the local
+The script needs only the current commit, including in a shallow clone.
+It reads new files from `tools/windows/port` and edits to shared sources
+from `tools/windows/port.patch`. These come from the compiler and library parts of
+[proposal 1704](https://github.com/anthropics/rattle/pull/1704)
+at `5cb489f86809b923fb2d2fa3ad480b9d547190c9`, with local notice and
+driver changes. The Windows driver uses bootstrap.py instead of the Linux
+make.sh. The port includes preassembled runtime bytes. See the pinned
+proposal for their assembly sources. The exporter uses a temporary Git
+index and checks both resulting source tree hashes before extraction. It preserves the local
 driver's failure reporting and output collision checks. It exports a clean
 tree with symlink contents materialized. The checkout remains unchanged.
 

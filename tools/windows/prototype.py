@@ -11,8 +11,6 @@ from zipfile import ZipFile
 from export import materialize
 
 HERE = Path(__file__).resolve().parent
-BASE = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
-PROPOSAL = "5cb489f86809b923fb2d2fa3ad480b9d547190c9"
 
 
 def prototype(destination):
@@ -30,30 +28,27 @@ def prototype(destination):
             )
 
         git("read-tree", "HEAD")
-        patch = git(
-            "diff",
-            "--binary",
-            BASE,
-            PROPOSAL,
-            "--",
-            "NOTICE",
-            "rattle/compiler",
-            "rattle/library",
-            ":(exclude)rattle/compiler/cli/src/arguments.rt",
-            ":(exclude)rattle/compiler/backend/**/asm/**",
+        # Read committed blobs so checkout line endings cannot alter the port.
+        git(
+            "apply",
+            "--cached",
+            "--unidiff-zero",
+            data=git("show", "HEAD:tools/windows/port.patch"),
         )
-        git("apply", "--cached", "--3way", data=patch)
-        for path in ["arguments.patch", "command.patch"]:
-            git(
-                "apply",
-                "--cached",
-                "--unidiff-zero",
-                data=git("show", f"HEAD:tools/windows/{path}"),
-            )
+        additions = git("ls-tree", "-rz", "HEAD:tools/windows/port")
+        for entry in additions.rstrip(b"\0").split(b"\0"):
+            metadata, path = entry.split(b"\t", 1)
+            if not metadata.startswith(b"100644 blob ") or not path.startswith(
+                (b"rattle/compiler/", b"rattle/library/")
+            ):
+                raise ValueError(f"unexpected port entry {entry!r}")
+            if git("ls-files", "-z", "--", path.decode("ascii")):
+                raise ValueError(f"port would replace {path!r}")
+        git("update-index", "-z", "--index-info", data=additions)
         tree = git("write-tree").decode().strip()
         for folder, expected in [
-            ("compiler", "92ecabb947182b32b4ba3bc2821e2e323524a5b1"),
-            ("library", "94716a815b3d08def9a8badefef6b9a463b7af6b"),
+            ("compiler", "cf7201d211849e83a33079a43545c3ef997639ab"),
+            ("library", "9f82d224020db9bc65a0cae4225c4d5d786cb7d4"),
         ]:
             actual = git("rev-parse", f"{tree}:rattle/{folder}").decode().strip()
             if actual != expected:
