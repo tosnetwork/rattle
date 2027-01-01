@@ -215,9 +215,10 @@ E8 and its four little-endian displacement bytes before the push, B8
 and its four immediate bytes after the push, and C3 after the move.
 Changing either body opcode must fail both the original byte check and
 this fetch check. A bad value or call target prevents the execution
-lemma from being proved, so the dependent fetch lemma cannot be checked.
+lemma from being proved, so both the fetch and exit lemmas remain unchecked.
 A separate test reverses only the four file bytes for the relative displacement,
-leaving the decoded operand unchanged. Only the fetch lemma must fail.
+leaving the decoded operand unchanged. The fetch lemma must fail and the
+exit request must remain unchecked.
 
 These three encodings follow the assembler's `specs/Encoding.antt`.
 The model assumes x64 mode, executable text, valid writable stack access

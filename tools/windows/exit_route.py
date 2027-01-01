@@ -4,6 +4,8 @@
 
 from struct import unpack_from
 
+from leaf_fetch import fetch_inputs
+
 
 def comparisons(data, dispatch):
     pos = dispatch + 179
@@ -53,8 +55,6 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     else:
         value = unpack_from("<I", data, main + 1)[0]
         args = f"s b {call} {back} {main} {value}"
-        from leaf_fetch import fetch_inputs
-
         _, inputs, names = fetch_inputs(data, index, call, main)
         parameters = "(s : Core) (file replacement : ℕ → ℕ)"
         binders = f"s file replacement {names} bound"
