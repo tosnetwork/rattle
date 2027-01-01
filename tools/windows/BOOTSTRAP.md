@@ -139,11 +139,13 @@ published by the workflow.
 ## Runtime smoke tests
 
 Run `python -B tools/windows/check_runtime.py` in the exported tree
-after bootstrap. The script uses the pinned everyday and soak programs
-from proposal 1704, compiled with target checks in Dev, explicit `--baseline` and `-O3` modes.
+after bootstrap. The script uses the everyday and soak programs in `rattle/tests/windows`
+from Qubitpage’s proposal #1704 (`5cb489f86`), compiled with target checks in Dev, explicit `--baseline` and `-O3` modes.
 Each runs in a fresh temporary directory. The first checks 17 results
 including accented arguments and filenames, filesystem errors, clocks,
-mutexes and 200 MiB of allocation. The second runs six workers for five
+mutexes and 200 MiB of allocation. The harness compares all 17 lines in order, then
+runs the program again with `panic`. Windows must exit 101 with empty
+stdout and the requested panic message on stderr. The second runs six workers for five
 seconds with repeated allocations, files, channels and local TCP echo.
 It must report a positive number of completed rounds with zero failures.
 This short test does not measure memory growth or cover allocation

@@ -39,8 +39,6 @@ def prototype(destination):
             "NOTICE",
             "rattle/compiler",
             "rattle/library",
-            "rattle/tests/windows/everyday",
-            "rattle/tests/windows/soak",
             ":(exclude)rattle/compiler/cli/src/arguments.rt",
             ":(exclude)rattle/compiler/backend/**/asm/**",
         )

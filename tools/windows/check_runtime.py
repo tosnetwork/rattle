@@ -27,9 +27,29 @@ def exercise(program, fixture):
         if run.returncode or run.stderr:
             raise ValueError(f"{program}: {run!r}")
         if fixture == "everyday":
-            if len(lines) != 17 or not all(line.startswith("ok   ") for line in lines):
+            expected = (
+                (ROOT / "tests/windows/everyday/expected.txt")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            )
+            if len(expected) != 17 or lines != expected:
                 raise ValueError(lines)
-            print(program, "17 checks passed", flush=True)
+            panic = subprocess.run(
+                [program.resolve(), "panic"],
+                cwd=directory,
+                env=env,
+                timeout=30,
+                capture_output=True,
+                check=False,
+            )
+            if (
+                panic.returncode != 101
+                or panic.stdout
+                or not panic.stderr.splitlines()
+                or panic.stderr.splitlines()[-1] != b"asked to panic"
+            ):
+                raise ValueError(f"{program}: {panic!r}")
+            print(program, "17 checks passed, panic exited 101", flush=True)
         elif len(lines) != 1 or not re.fullmatch(
             r"[1-9][0-9]* rounds in [0-9]+ s, 0 failures", lines[0]
         ):
