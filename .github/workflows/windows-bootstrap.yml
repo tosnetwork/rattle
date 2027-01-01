@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair]
 permissions:
   contents: read
 jobs:
@@ -32,6 +32,7 @@ jobs:
           if ((Get-FileHash llvm.zip).Hash -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') { throw 'LLVM archive mismatch' }
           tar.exe -xf llvm.zip -C D:/
           $env:PATH = "D:/$package/bin;$env:PATH"
+          $env:STREAM_PAIR_CC = "x86_64-w64-mingw32-clang"
           python -B -m unittest discover -s tools/windows -p test_build_runtime.py -v
           python -B tools/windows/prototype.py D:\rt
       - name: Download and check the Qubitpage 0.3.0 experimental seed
@@ -67,7 +68,7 @@ jobs:
           if (!$install) { throw 'Visual Studio x64 tools missing' }
           & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           python -B -u D:\rt\tools\windows\check_abi.py --antt D:/rt/antt/target/debug/antt.exe
-      - name: Check standard library, threads and TCP loopback
+      - name: Check standard library, stream pairs, threads and TCP loopback
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\check_runtime.py
       - name: Build and exercise a relocated Windows x64 preview package

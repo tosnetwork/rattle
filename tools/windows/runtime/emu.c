@@ -175,6 +175,7 @@ struct fd {
   u32 dir_used, dir_at;
   u32 dir_done;
   u32 datagrams; /* a socket of datagrams */
+  u64 endpoint;  /* 0 ordinary, 1 peer closed, otherwise a stream pair ID */
 };
 
 #define EVENTS 1024
@@ -198,6 +199,7 @@ struct state {
   u8 typed[4096];
   void *
       net[NET_FUNCTIONS]; /* Winsock's functions, in the order of the N_ enum */
+  u64 next_pair;
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
   wchar path_b[PATH_UNITS];
@@ -547,11 +549,24 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
 typedef i32(API *fn_closesocket)(HANDLE);
 static void close_socket(struct state *st, HANDLE s);
 
+/* Called with the descriptor lock held. TCP alone may accept a write
+ * after the peer closed. Report EPIPE once its last descriptor is gone. */
+static void close_endpoint(struct state *st, struct fd *f) {
+  for (u32 i = 0; i < MAX_FDS; i++)
+    if (&st->fds[i] != f && st->fds[i].endpoint == f->endpoint)
+      return;
+  for (u32 i = 0; i < MAX_FDS; i++)
+    if (st->fds[i].endpoint == (f->endpoint ^ 1))
+      st->fds[i].endpoint = 1;
+}
+
 static i64 do_close(void **iat, struct state *st, i64 fd) {
   fd = (i32)fd;
   struct fd *f = fd_of(st, fd);
   if (!f)
     return -EBADF;
+  if (f->endpoint > 1)
+    close_endpoint(st, f);
   if (f->kind == K_SOCKET)
     close_socket(st, f->handle);
   else if (fd > 2 && f->handle)
@@ -1351,6 +1366,118 @@ struct wsapoll {
   u16 events, revents;
 };
 
+/* Build an unnamed stream over two private loopback sockets. No user bytes
+ * are sent before we have matched the accepted peer to our own local port.
+ * Never wait for Winsock while holding the process descriptor lock. */
+static i64 stream_pair(void **iat, struct state *st, i32 family, i32 kind,
+                       i32 protocol, u8 *out) {
+  if (family != 1 || (kind & ~(SOCK_NONBLOCK | 0x80000)) != 1 || protocol)
+    return -97;
+  if (!out)
+    return -14;
+  CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
+  i64 r = net_start(iat, st);
+  CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+  if (r < 0)
+    return r;
+
+  HANDLE invalid = (HANDLE)(i64)-1;
+  HANDLE listener = invalid, client = invalid, server = invalid;
+  u8 local[16] = {2, 0, 0, 0, 127, 0, 0, 1};
+  u8 remote[16], bound[16];
+  u32 on = 1, mode = !!(kind & SOCK_NONBLOCK);
+  i32 size = sizeof remote;
+  listener = NET(fn_WSASocketW, WSASocketW)(2, 1, 0, 0, 0, 0x81);
+  if (listener == invalid)
+    return net_failed(st);
+  client = NET(fn_WSASocketW, WSASocketW)(2, 1, 0, 0, 0, 0x81);
+  if (client == invalid)
+    goto failed;
+  /* SO_EXCLUSIVEADDRUSE on both ends, ephemeral ports, no wildcard bind. */
+  if (NET(fn_setsockopt, setsockopt)(listener, 0xffff, -5, &on, 4) ||
+      NET(fn_setsockopt, setsockopt)(client, 0xffff, -5, &on, 4) ||
+      NET(fn_with_address, bind)(listener, local, sizeof local) ||
+      NET(fn_with_address, bind)(client, local, sizeof local) ||
+      NET(fn_name, getsockname)(listener, remote, &size) ||
+      NET(fn_listen, listen)(listener, 1) ||
+      NET(fn_ioctlsocket, ioctlsocket)(listener, (i32)0x8004667e, &on) ||
+      NET(fn_ioctlsocket, ioctlsocket)(client, (i32)0x8004667e, &on))
+    goto failed;
+  if (NET(fn_with_address, connect)(client, remote, size)) {
+    r = net_failed(st);
+    if (r != -EAGAIN)
+      goto cleanup;
+  }
+  /* A writable client need not have reached the accept queue. Wait for
+   * the listener even when connect completed immediately. */
+  struct wsapoll poll = {listener, 0x100, 0};
+  i32 n = NET(fn_WSAPoll, WSAPoll)(&poll, 1, 5000);
+  if (n < 0)
+    goto failed;
+  if (!n || !(poll.revents & 0x100)) {
+    r = n ? -EIO : -110;
+    goto cleanup;
+  }
+  size = sizeof bound;
+  if (NET(fn_name, getpeername)(client, bound, &size))
+    goto failed;
+  r = -EIO;
+  if (size != 16)
+    goto cleanup;
+  for (u32 i = 0; i < 8; i++)
+    if (bound[i] != remote[i])
+      goto cleanup;
+  size = sizeof bound;
+  if (NET(fn_name, getsockname)(client, bound, &size))
+    goto failed;
+  i32 peer_size = sizeof remote;
+  server = NET(fn_accept, accept)(listener, remote, &peer_size);
+  if (server == invalid)
+    goto failed;
+  r = -EIO;
+  if (size != 16 || peer_size != 16)
+    goto cleanup;
+  for (u32 i = 0; i < 8; i++)
+    if (bound[i] != remote[i])
+      goto cleanup;
+  if (!NET(fn_SetHandleInformation, SetHandleInformation)(server, 1, 0))
+    goto cleanup;
+  if (NET(fn_ioctlsocket, ioctlsocket)(client, (i32)0x8004667e, &mode) ||
+      NET(fn_ioctlsocket, ioctlsocket)(server, (i32)0x8004667e, &mode))
+    goto failed;
+
+  CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
+  u32 flags = O_RDWR | (kind & O_NONBLOCK);
+  i64 first =
+      st->next_pair == (u64)-2 ? -EMFILE : new_fd(st, client, K_SOCKET, flags);
+  i64 second = first < 0 ? first : new_fd(st, server, K_SOCKET, flags);
+  if (second < 0) {
+    if (first >= 0)
+      zero(&st->fds[first], sizeof(struct fd));
+    r = second;
+  } else {
+    /* Endpoint IDs differ only in bit zero. Duplicates keep the same ID. */
+    st->next_pair += 2;
+    st->fds[first].endpoint = st->next_pair;
+    st->fds[second].endpoint = st->next_pair | 1;
+    wr32(out, (u32)first);
+    wr32(out + 4, (u32)second);
+    client = server = invalid;
+    r = 0;
+  }
+  CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+  goto cleanup;
+failed:
+  r = net_failed(st);
+cleanup:
+  if (server != invalid)
+    close_socket(st, server);
+  if (client != invalid)
+    close_socket(st, client);
+  close_socket(st, listener);
+  return r;
+}
+
 static i64 do_poll(void **iat, struct state *st, u8 *entries, u64 count,
                    i64 timeout) {
   timeout = (i32)timeout;
@@ -1520,6 +1647,13 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
     return NET(fn_listen, listen)(s, (i32)a[1]) ? net_failed(st) : 0;
   case 51:
   case 52: /* getsockname, getpeername */
+    if (f->endpoint) {
+      if (!a[1] || !a[2])
+        return -14;
+      address[0] = 1;
+      address_out(address, 2, (u8 *)a[1], (i32 *)a[2]);
+      return 0;
+    }
     if (nr == 51 ? NET(fn_name, getsockname)(s, address, &size)
                  : NET(fn_name, getpeername)(s, address, &size))
       return net_failed(st);
@@ -1576,8 +1710,10 @@ static i64 dup_socket(void **iat, struct state *st, struct fd *f) {
   i64 r = new_fd(st, s, K_SOCKET, f->flags);
   if (r < 0)
     NET(fn_CloseHandle, closesocket)(s);
-  else
+  else {
     st->fds[r].datagrams = datagrams;
+    st->fds[r].endpoint = f->endpoint;
+  }
   return r;
 }
 
@@ -1853,6 +1989,8 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
    * no lock. */
   if (nr >= 0x7000 && nr < 0x7100)
     return win32(iat, st, nr, a);
+  if (nr == 53)
+    return stream_pair(iat, st, (i32)A0, (i32)A1, (i32)A2, (u8 *)A3);
   if (nr == 7)
     return do_poll(iat, st, (u8 *)A0, (u64)A1, A2);
   if (nr == 271) { /* ppoll: its time is a timespec */
@@ -1880,6 +2018,8 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
     if (!f)
       return -EBADF;
     if (copy.kind == K_SOCKET) {
+      if (copy.endpoint == 1 && (writes || nr == 44))
+        return -EPIPE;
       if (nr != 0 && nr != 1 && !sockets)
         return socket_vector(iat, st, &copy, (struct iovec *)A1, A2, writes);
       return socket_call(iat, st, nr, a->a, &copy);
@@ -1936,8 +2076,6 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     return do_vector(iat, f, (struct iovec *)A1, A2, A3 < 0 ? -1 : A3, 0);
   case 41: /* socket */
     return do_socket(iat, st, A0, A1, A2);
-  case 53: /* socketpair: only of Unix sockets, which are not here */
-    return -97;
   case 1: /* write */
     if (!(f = fd_of(st, A0)))
       return -EBADF;

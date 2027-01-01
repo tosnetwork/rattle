@@ -1,5 +1,7 @@
 # Copyright 2026 TOS Network
+import os
 import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +21,35 @@ def image():
 
 
 class RuntimeTests(unittest.TestCase):
+    @unittest.skipUnless(
+        os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
+    )
+    def test_pair_failures(self):
+        here = Path(__file__).resolve().parent
+        source = here / "port/rattle/compiler/backend/object/src/windows.rt"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            offsets(source.read_text(encoding="utf-8"), root)
+            exe = root / "test-pair.exe"
+            subprocess.run(
+                [
+                    os.environ["STREAM_PAIR_CC"],
+                    "-masm=intel",
+                    "-O2",
+                    "-Wall",
+                    "-Werror",
+                    "-fno-builtin",
+                    "-I",
+                    root,
+                    here / "runtime/test_stream_pair.c",
+                    "-o",
+                    exe,
+                ],
+                check=True,
+                timeout=120,
+            )
+            subprocess.run([exe], check=True, timeout=30)
+
     def test_slot_after_null(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
