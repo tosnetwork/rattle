@@ -3,11 +3,23 @@
 """Bind the projected instruction states to eleven bytes of the mapped PE."""
 
 
-def fetch_claim(data, index, call, body, offset, value):
+def fetch_inputs(data, index, call, body):
     layout = f"sample{index}"
     addresses = [*range(call, call + 5), *range(body, body + 6)]
     fields = "\n".join(f"  → file {a} ≡ {data[a]}" for a in addresses)
     args = " ".join(f"h{i}" for i in range(11))
+
+    premises = f"""  → 8 ≤ s.register Rsp → b + {layout}.size ≤ 140737488355328
+  → (b + {layout}.size ≤ s.register Rsp - 8) ⊎ (s.register Rsp ≤ b)
+  → ((i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
+     → s.bytes (b + i) ≡ resolve {layout} (load {layout} file 0) replacement i)
+{fields}"""
+    return addresses, premises, f"room fits separate mapped {args}"
+
+
+def fetch_claim(data, index, call, body, offset, value):
+    layout = f"sample{index}"
+    addresses, premises, args = fetch_inputs(data, index, call, body)
 
     def word(start, read):
         parts = [
@@ -17,13 +29,9 @@ def fetch_claim(data, index, call, body, offset, value):
 
     return f"""
 leafFetch{index} : (s : Core) (b : ℕ) (file replacement : ℕ → ℕ)
-  → 8 ≤ s.register Rsp → b + {layout}.size ≤ 140737488355328
-  → (b + {layout}.size ≤ s.register Rsp - 8) ⊎ (s.register Rsp ≤ b)
-  → ((i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
-     → s.bytes (b + i) ≡ resolve {layout} (load {layout} file 0) replacement i)
-{fields}
+{premises}
   → Fetched s b {call} {offset} {body} {value}
-leafFetch{index} s b file replacement room fits separate mapped {args} =
+leafFetch{index} s b file replacement {args} =
   (before {call} omega omega ∙ h0,
    {word(1, "before")},
    after {body} omega omega ∙ h5,

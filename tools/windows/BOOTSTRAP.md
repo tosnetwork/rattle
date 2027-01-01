@@ -255,8 +255,15 @@ trace from the entry point or a Windows executable theorem.
 
 ### Exit request in the return fixture
 
-For each image, `exitRequest` starts with the fetched Dev/O3 result or
-the Baseline stack result. The extracted comparisons form an ordered
+For Dev and O3, `exitRequest` derives the result by applying `leafFetch`
+to the same file, base, initial core and import replacements used for
+the exit check. It assumes the initial eight import bytes at the
+absolute slot agree with the resolved image. It proves that pushing
+the return address preserves them and reads the word from the resulting
+memory. The projected move and return do not change memory. Changing
+only the exit theorem's immediate-byte premise from 3 to 7 must fail.
+Baseline still takes the stack result and checks the resolved image
+separately. The extracted comparisons form an ordered
 chain through the first 15 equality branches in dispatch. AnTT checks
 that 231 reaches the exit_group handler and that the low 32 bits of
 the projected result are 3. It checks the sign-extended process handle

@@ -38,18 +38,43 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     handle = unpack_from("<i", data, dispatch + 1599)[0] % (1 << 64)
     slot = unpack_from("<i", data, dispatch + 1606)[0]
     if baseline:
+        binders = "m s bp image replacement ran fits"
+        word_address = str(iat + slot)
+        memory = f"(resolve sample{index} image replacement)"
+        word_proof = f"exitWord{index} image replacement"
+        where = ""
         args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
-        parameters = "(m : ℕ → ℕ) (s bp : ℕ)"
-        premise = f"StackResult {args}"
+        parameters = "(m : ℕ → ℕ) (s bp : ℕ) (image replacement : ℕ → ℕ)"
+        premise = (
+            f"  → StackResult {args}\n  → b + sample{index}.size ≤ 18446744073709551616"
+        )
         result = f"stack_output {args}"
         proof = f"stack_read_result {args} ran ∙ baselineValue{index}"
     else:
         value = unpack_from("<I", data, main + 1)[0]
         args = f"s b {call} {back} {main} {value}"
-        parameters = "(s : Core)"
-        premise = f"Fetched {args}"
+        from leaf_fetch import fetch_inputs
+
+        _, inputs, names = fetch_inputs(data, index, call, main)
+        parameters = "(s : Core) (file replacement : ℕ → ℕ)"
+        binders = f"s file replacement {names} bound"
+        image = f"(load sample{index} file 0)"
+        resolved = f"(resolve sample{index} {image} replacement)"
+        word_address = f"(b + {iat + slot})"
+        memory = f"(pushed s b {call} {back}).bytes"
+        premise = f"""{inputs}
+  → ((i : ℕ) → i < 8 → s.bytes (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))"""
         result = f"leaf_output {args}"
-        proof = f"fetched_output {args} ran"
+        proof = f"fetched_output {args} (leafFetch{index} s b file replacement {names})"
+        word_proof = f"load_cong 8 {iat + slot} {word_address} {resolved} {memory} same ∙ exitWord{index} {image} replacement"
+        where = f"""
+  where
+    same : (i : ℕ) → i < 8
+      → {memory} (b + {iat + slot} + i) % 256 ≡ {resolved} ({iat + slot} + i) % 256
+    same i inside =
+      let addr : b + {iat + slot} + i ≡ b + ({iat + slot} + i) = omega in
+      let kept = push_keeps s b {call} {back} ({iat + slot} + i) omega room in
+      rw (addr, kept, bound i inside) refl"""
     ending = evidence = ""
     if observed is not None:
         ending = f"\n    × (permittedExit {handle} (({result}) % 4294967296) {observed} ≡ true)"
@@ -73,16 +98,15 @@ exitWord{index} image replacement =
       let off : {iat + slot} + i - sample{index}.imports ≡ 448 + i = omega in
       rw ((ltb-eq-false_iff ({iat + slot} + i) sample{index}.imports).1 omega, off) refl
 
-exitRequest{index} : (b : ℕ) {parameters} (image replacement : ℕ → ℕ)
-  → {premise}
-  → b + sample{index}.size ≤ 18446744073709551616
+exitRequest{index} : (b : ℕ) {parameters}
+{premise}
   → (exitBranch{index} {selector} ≡ {dispatch + 1594})
     × (b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
-    × (readWord 8 {iat + slot} (resolve sample{index} image replacement) ≡ readWord 8 448 replacement)
+    × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
     × ({handle} + 1 ≡ 18446744073709551616)
     × (({result}) % 4294967296 ≡ contractExpected){ending}
-exitRequest{index} b {"m s bp" if baseline else "s"} image replacement ran fits =
+exitRequest{index} b {binders} =
   let code : {result} ≡ 3 = {proof} in
-  (exitChoice{index}, omega, omega, exitWord{index} image replacement, omega, rw code refl{evidence})
+  (exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
 """

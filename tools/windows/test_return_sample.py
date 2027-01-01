@@ -110,6 +110,8 @@ class TestReturn(unittest.TestCase):
 
         capture = partial(subprocess.run, capture_output=True, timeout=300)
         for offset, expected, changed, failure in (
+            # Change only the exit theorem's premise about the MOV immediate.
+            (None, 3, 7, b"exitRequest0"),
             (288, 202, 231, b"exitChoice0"),
             (1606, 176, 184, b"exitWord0"),
         ):
@@ -129,8 +131,9 @@ class TestReturn(unittest.TestCase):
                     new=changed,
                 ):
                     raw = bytearray(data)
-                    self.assertEqual(raw[dispatch + pos], old)
-                    raw[dispatch + pos] = new
+                    address = main + 1 if pos is None else dispatch + pos
+                    self.assertEqual(raw[address], old)
+                    raw[address] = new
                     return route(raw, index, call, dispatch, iat, main, back, baseline)
 
                 with (
@@ -147,6 +150,9 @@ class TestReturn(unittest.TestCase):
                 log = raised.exception.stdout + raised.exception.stderr
                 self.assertEqual(raised.exception.returncode, 1, log)
                 self.assertIn(b"in `" + failure + b"`", log)
+                if offset is None:
+                    self.assertIn(b"1 rejected, 0 with holes", log)
+                    continue
                 if offset == 288:
                     self.assertIn(b"was not checked: exitRequest0", log)
                 else:
