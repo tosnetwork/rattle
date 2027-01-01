@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Bind a constant-result contract example to its Windows x64 linked bytes."""
 
+import hashlib
 import subprocess
 from pathlib import Path
 from struct import unpack_from
@@ -12,7 +13,7 @@ from exit_route import route
 from pe import check_image
 
 
-def claims(data, routines, index, *, baseline=False):
+def claims(data, routines, index, *, baseline=False, observed=None):
     start, dispatch = check_linked_runtime(data, routines)
     slots = check_image(data)
     opt = unpack_from("<I", data, 60)[0] + 24
@@ -78,7 +79,8 @@ leafExecution{index} s b room fits =
 
 """
         model += fetch_claim(data, index, call, main, back, immediate)
-    model += route(data, index, call, dispatch, iat, main, back, baseline)
+    inputs = (data, index, call, dispatch, iat, main, back, baseline)
+    model += route(*inputs) if observed is None else route(*inputs, observed=observed)
     return (
         model
         + f"""
@@ -139,25 +141,45 @@ def build_images(source, compiler):
     return images
 
 
-def exercise(source):
+def exercise(source, *, repository=None):
     from check_mapping import check
 
     images = build_images(source, Path("build/windows-native/stage3.exe").resolve())
-    check(
-        Path("../antt/target/debug/antt.exe").resolve(),
-        [images["dev"], images["O3"]],
-        heap=Path("compiler/backend/runtime_windows/src/blobs.rt"),
-        return_sample=True,
-    )
-    check(
-        Path("../antt/target/debug/antt.exe").resolve(),
-        [images["baseline"]],
-        heap=Path("compiler/backend/runtime_windows/src/blobs.rt"),
-        baseline_return=True,
-    )
+
+    def verify(replay=None):
+        antt = Path("../antt/target/debug/antt.exe").resolve()
+        blobs = Path("compiler/backend/runtime_windows/src/blobs.rt")
+        check(
+            antt,
+            [images["dev"], images["O3"]],
+            heap=blobs,
+            return_sample=True,
+            winuser_exit=replay,
+        )
+        check(
+            antt,
+            [images["baseline"]],
+            heap=blobs,
+            baseline_return=True,
+            winuser_exit=replay,
+        )
+
+    identities = {
+        image: hashlib.sha256(image.read_bytes()).digest() for image in images.values()
+    }
+    verify()
+    records = {}
     for image in images.values():
+        digest = identities[image]
+        if hashlib.sha256(image.read_bytes()).digest() != digest:
+            raise ValueError("return fixture changed before execution")
         run = subprocess.run(
             [image.resolve()], check=False, capture_output=True, timeout=60
         )
         if run.returncode != 3 or run.stdout or run.stderr:
             raise ValueError(f"unexpected contract sample result {run!r}")
+        records[image] = (digest, run.returncode)
+    if repository is not None:
+        verify((repository, records))
+        for image, (digest, status) in records.items():
+            print("WinUser permitted exit", status, digest.hex(), image, flush=True)
