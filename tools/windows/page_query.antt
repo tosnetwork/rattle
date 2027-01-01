@@ -1,0 +1,41 @@
+-- Copyright 2026 TOS Network
+-- Conditional semantics for a single successful VirtualQuery snapshot.
+-- Unknown addresses outside the observed interval have no claim.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≤◌, ◌<◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.Path use refl, ◌≡◌
+
+-- Projection used by allocation_of in runtime/dispatch.S. MEM_FREE has
+-- no meaningful AllocationBase. A failed query also yields zero.
+abbrev owner : ℕ → ℕ → ℕ → ℕ
+owner written state allocation =
+    cond (eqb written 0) 0 (cond (eqb state 65536) 0 allocation)
+
+failed : (state allocation : ℕ) → owner 0 state allocation ≡ 0
+failed state allocation = refl
+
+-- The query begins at the aligned allocation base. The free region can
+-- extend beyond the former allocation. Nothing assumes a particular
+-- placement policy, nor that a later allocation cannot reuse the range.
+record Transition : Type 0 where
+  base : ℕ
+  request : ℕ
+  length : ℕ
+  available : ℕ
+  positive : 0 < base
+  aligned : base % 65536 ≡ 0
+  nonempty : 0 < request
+  rounded : length ≡ ((request + 4095) / 4096) * 4096
+  covers : request ≤ length
+  released : length ≤ available
+  fits : base + available ≤ 18446744073709551616
+
+-- For every requested byte the same address is covered by the committed
+-- region before release and by the free region afterwards.
+covered : (t : Transition) (i : ℕ) → i < t.request
+    → (t.base + i < t.base + t.length) × (t.base + i < t.base + t.available)
+covered t i bound =
+    let h = t.covers in
+    let k = t.released in
+    (omega, omega)

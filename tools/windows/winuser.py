@@ -67,14 +67,19 @@ def inventory():
     }
 
 
-def extract(data):
+def extract(data, *, heap_api=False):
     slots = check_image(data)
     # check_image fixes the PE offset at 64 and the optional header at 88.
     entry = unpack_from("<I", data, 88 + 16)[0]
     writable = unpack_from("<I", data, 88 + 240 + 80 + 12)[0]
     iat = unpack_from("<I", data, 88 + 112 + 12 * 8)[0]
+    expected = inventory()
+    if heap_api:
+        # The fixture has a separate import descriptor after the runtime.
+        expected[512] = ("kernel32.dll", "VirtualAlloc")
+        expected[520] = ("kernel32.dll", "VirtualFree")
     require(
-        {rva - iat: pair for rva, pair in slots.items()} == inventory(),
+        {rva - iat: pair for rva, pair in slots.items()} == expected,
         "unexpected import slots",
     )
     require(entry + 223 <= writable, "allocation outside text")

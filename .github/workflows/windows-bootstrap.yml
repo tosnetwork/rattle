@@ -43,6 +43,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check preview relocation with a held Windows directory handle
+        run: python -B -m unittest discover -s tools/windows -p test_relocation.py -v
       - name: Prepare isolated pinned experimental compiler sources
         run: |
           $ErrorActionPreference = 'Stop'
@@ -70,7 +72,10 @@ jobs:
         working-directory: D:/rt
         env:
           MAPPING_ANTT: D:/rt/antt/target/debug/antt.exe
-        run: python -B -m unittest discover -s tools/windows -p test_mapping.py -v
+        run: |
+          python -B -m unittest discover -s tools/windows -p test_mapping.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tools/windows -p test_page_observation.py -v
       - name: Self-compile and compare optimized stages on Windows
         id: selfhost
         run: |
@@ -92,6 +97,8 @@ jobs:
           $env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
           python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
           python -B D:/rt/tools/windows/winuser.py --native-stack --native-heap --antt D:/rt/antt/target/debug/antt.exe "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+          python -B -m unittest discover -s D:/rt/tools/windows -p test_heap_api.py -v
+          python -B D:/rt/tools/windows/heap_api.py $env:WINUSER_ANTT
       - name: Exercise MSVC x64 calls and check the outgoing stack frames
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -101,7 +108,7 @@ jobs:
           python -B -u D:\rt\tools\windows\check_abi.py --antt D:/rt/antt/target/debug/antt.exe
       - name: Check standard library, heap density, stream pairs, threads and TCP loopback
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
-        run: python -B -u D:\rt\tools\windows\check_runtime.py
+        run: python -B -u D:\rt\tools\windows\check_runtime.py --antt D:/rt/antt/target/debug/antt.exe
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA

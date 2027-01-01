@@ -177,7 +177,7 @@ published by the workflow.
 
 ## Runtime smoke tests
 
-Run `python -B tools/windows/check_runtime.py` in the exported tree
+Run `python -B tools/windows/check_runtime.py --antt D:/rt/antt/target/debug/antt.exe` in the exported tree
 after bootstrap. The script uses the everyday and soak programs in `rattle/tests/windows`
 from Qubitpage’s proposal #1704 (`5cb489f86`), compiled with target checks in Dev, explicit `--baseline` and `-O3` modes.
 Each runs in a fresh temporary directory. The first checks 17 results
@@ -298,3 +298,38 @@ report the full encoded length of an external target. Junctions and UNC targets 
 outside this model. Only zero flags are accepted for linkat. The native
 tests exercise real link operations in temporary directories. The runtime
 does not yet have a Windows filesystem theorem.
+
+### Observe x64 mappings in a Rattle process
+
+The native runtime check compiles `page_observation.rt` with stage 3 in
+Dev, baseline and O3. The fixture calls the core page operations with
+lengths just below and at each heap selector boundary. It calls
+`kernel32.dll:VirtualQuery` on its own mapping to check the reservation
+base, committed private read/write pages and rounded length. Immediately
+after returning the whole mapping it checks for MEM_FREE. A decommitted
+reservation would fail that check. The single-threaded fixture assumes
+no intervening reuse of the address before the query. Sequential probes
+may reuse a released address.
+
+These snapshots exercise the linked runtime. They do not observe the
+VirtualAlloc flags or individual intermediate API calls, model
+VirtualQuery in WinUser or prove the executable.
+
+The runtime check requires the native AnTT checker. It checks the three
+images against the linked heap selector before execution. The fixture
+reports ten decimal fields per pair of queries. They give the requested
+size and address, committed extent, region base, allocation base, packed
+state and protection, type, then the free region base, extent and state.
+The checker validates four rows per image in order. It passes only parsed
+integers to a separate AnTT project using the local mapping mounts.
+
+`page_query.antt` models the owner lookup in `allocation_of` for these
+snapshots. A failed query yields zero. For a free region the owner is
+zero for every possible value of the undefined allocation base. For
+each observed pair AnTT checks the committed owner and attributes,
+the page-rounded length and the free interval. The coverage lemma
+applies to every byte of the request. These are conditional statements
+about the reported records. They trust the fixture, successful 48-byte
+queries, field decoding, native nat extension and OS observations.
+They leave concurrent reuse, partial unmaps, other addresses and
+instruction-level correctness of the query routine open.

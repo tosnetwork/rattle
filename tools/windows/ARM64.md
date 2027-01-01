@@ -64,3 +64,91 @@ As a negative control the check changes only the last message byte from
 LF to an exclamation mark in memory. AnTT must reject the original success
 claim. The native check runs only the unchanged image after matching its
 digest again.
+
+## Generate the compiler driver's MIR
+
+Use a fresh checkout prepared with the same two pinned commits and
+ARM64 Rust toolchain as above. The driver experiment is opt-in via the
+`driver` workflow input or the `windows/arm-driver` branch. It can take
+hours. Run the following from the repository root with the same
+PowerShell error settings. Use a disposable short path and allow room
+for the stage and module caches. Do not reuse untrusted cache entries.
+
+```powershell
+python -B tools/windows/arm_stage.py C:/driver --driver
+Push-Location antt
+cargo build --locked --release -j 4 -p antt --bin antt
+Pop-Location
+./tools/windows/arm_driver.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+```
+
+The exporter applies the proposal's compiler changes only to the
+temporary tree. This fork tracks both local and retained blocks in its
+interpreter. The stage library lacks reverse map iteration, so the
+adaptation scans each map up to the exclusive upper bound, keeping
+the original choice between the two predecessors.
+
+The reference front end does not accept the test attribute. For the
+driver export only, the exporter checks the exact digest of the ten
+trailing unit tests in interpreter/src/machine/memory.rt before omitting
+them from the temporary copy. A change to that suffix stops the export.
+The original interpreter source and its test suite remain intact.
+
+The driver maps unreachable match arms back to their source spans in
+reverse order until the item changes. Stage 0 has no reverse iterator for
+mutable slices. The temporary driver iterates over the same indices in
+descending order and takes one mutable tuple reference per iteration.
+The exporter requires the expected loop header exactly once.
+
+The fork also accepts separators just after an integer radix prefix.
+Its expansion crate calls the character form of `trim_start_matches`.
+The bootstrap text library implements that form by advancing over
+complete characters. Before the driver build, the workflow compiles
+a small example with repeated, absent and multibyte prefixes to MIR.
+The probe uses `-Staged` to process core and std in separate checker
+processes. This limits peak memory while preserving the full runtime
+and collections used by the driver.
+In MIR-only mode this checks method resolution. Link mode also runs
+the resulting ARM64 executable and requires exit 42.
+
+The reference front end processes the compiler crates and the
+`rattle-build` driver using the proposal's bootstrap library and shims.
+The workflow checks the target and list ending of the resulting MIR
+and records the file size and SHA256. The native sample checks run
+separately. This step stops before LLVM code generation, executing a
+self-hosted compiler, or proving the driver.
+
+## Link the LLVM sample and run the native driver
+
+Select the `link` input or push to `windows/arm-llvm` for the complete
+experiment. For a local run, follow the driver preparation above through
+the release build. Replace the final command with these two commands in
+the same PowerShell session.
+
+```powershell
+./tools/windows/arm_llvm.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+./tools/windows/arm_driver.ps1 -Root C:/driver -Checker antt/target/release/antt.exe -Link
+```
+
+The first command downloads the ARM64 UCRT archive from
+[LLVM MinGW 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215),
+checks its pinned SHA256 before extraction and adds its tools to the
+session PATH. It builds the proposal's MIR emitter with ARM64 MSVC Rust,
+then compiles and runs the scalar example with LLVM. Expect exit 42.
+
+The second command switches the driver session to Arm64Windows in the
+fresh export, without extending Linux-only declarations to Windows.
+It checks the resolved interface before emitting units. A Linux-only
+copy of the sample must fail with a target diagnostic and no MIR.
+The command retains the MIR checks and uses the proposal's
+24-part LLVM build at O1 with a 32 MiB stack reserve. The new driver
+must compile the sample from a manifest and emit a nonempty sequence of
+length-prefixed units. It must then decode its own MIR and interpret
+the sample to 42. Changing the final comparison from 21 to 22 must
+produce a silent return of zero. The bootstrap interpreter reports a
+nonzero return as a diagnostic, so the first case also requires the
+exact message and no output file. These checks exercise the interpreter
+and leave native code generation from the driver's MIR open. The LLVM
+path trusts the emitter, native toolchain and runtime. The direct
+sample's model result does not cover these binaries. Self-compilation
+and a final executable theorem remain outstanding.
