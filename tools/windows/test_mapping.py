@@ -209,7 +209,7 @@ class MappingTests(unittest.TestCase):
                 )
         # Each missing capability must divert execution to old_processor.
         minimal = [7, 0x38C01000, 6, 296, 32]
-        for regs in (minimal, [0xFFFFFFFF] * 5):
+        for regs in (minimal, [8, *minimal[1:]], [0xFFFFFFFF] * 5):
             rows.append(("cpu_pc 8192 " + " ".join(map(str, regs)), 8380))
         for register, mask in enumerate(minimal):
             for bit in range(32):
