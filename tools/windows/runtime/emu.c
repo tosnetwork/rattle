@@ -199,6 +199,8 @@ struct state {
   u8 typed[4096];
   void *
       net[NET_FUNCTIONS]; /* Winsock's functions, in the order of the N_ enum */
+  void *multicast_lock;   /* serialize default interface selection with explicit
+                             changes */
   u64 next_pair;
   HANDLE link_kernel;
   struct fd fds[MAX_FDS];
@@ -1733,6 +1735,34 @@ static i64 do_poll(void **iat, struct state *st, u8 *entries, u64 count,
   return r < 0 ? r : ready;
 }
 
+/* On a cold Windows host an IPv4 loopback multicast send can fail with
+ * WSAENETUNREACH until the first group membership on that interface.
+ * Join and leave on a private socket before a single retry. Do not change
+ * the sender's TTL, membership, binding or explicitly selected interface. */
+static int loopback_route(struct state *st, HANDLE s, const u8 *address) {
+  if (address[0] != 2 || address[1] || (address[4] & 0xf0) != 0xe0)
+    return 0;
+  u8 local[16] = {0};
+  i32 size = sizeof local;
+  u32 selected = 0;
+  i32 bytes = sizeof selected;
+  if (NET(fn_name, getsockname)(s, local, &size) || size != sizeof local ||
+      rd32(local + 4) != 0x0100007f ||
+      NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes) ||
+      bytes != sizeof selected || selected != 0x0100007f)
+    return 0;
+  HANDLE temp = NET(fn_WSASocketW, WSASocketW)(2, 2, 17, 0, 0, 0x81);
+  if (temp == INVALID_HANDLE)
+    return 0;
+  u8 any[16] = {2};
+  u32 membership[2] = {rd32(address + 4), selected};
+  int ok = !NET(fn_with_address, bind)(temp, any, sizeof any) &&
+           !NET(fn_setsockopt, setsockopt)(temp, 0, 12, membership, 8) &&
+           !NET(fn_setsockopt, setsockopt)(temp, 0, 13, membership, 8);
+  close_socket(st, temp);
+  return ok;
+}
+
 /* The calls on a socket. `f` is a copy of its entry. */
 static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
                        struct fd *f) {
@@ -1786,6 +1816,14 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
     if (n >= 0)
       return n;
     r = net_failed(st);
+    if (r == -101 && nr == 44 && a[4] && f->datagrams && !flags && a[5] == 16 &&
+        loopback_route(st, s, address)) {
+      n = NET(fn_sendto, sendto)(s, (const void *)a[1], length, flags, address,
+                                 (i32)a[5]);
+      if (n >= 0)
+        return n;
+      r = net_failed(st);
+    }
     /* A datagram without an address, on a socket without a peer. */
     return r == -107 && f->datagrams ? -89 : r == -110 ? -EAGAIN : r;
   }
@@ -1824,8 +1862,22 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
   case 49: /* bind */
     if ((r = address_in((const u8 *)a[1], a[2], address)) < 0)
       return r;
-    if (!NET(fn_with_address, bind)(s, address, (i32)a[2]))
+    if (!NET(fn_with_address, bind)(s, address, (i32)a[2])) {
+      /* Winsock can route multicast via a non-loopback adapter even when
+       * bound to 127.0.0.1. Respect a previously selected IP_MULTICAST_IF.
+       * A successful bind stays successful if multicast is unavailable. */
+      if (f->datagrams && (i32)a[2] >= 16 && address[0] == 2 && !address[1] &&
+          rd32(address + 4) == 0x0100007f) {
+        CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->multicast_lock);
+        u32 selected = 0;
+        i32 bytes = sizeof selected;
+        if (!NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes) &&
+            bytes == sizeof selected && !selected)
+          NET(fn_setsockopt, setsockopt)(s, 0, 9, address + 4, 4);
+        CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->multicast_lock);
+      }
       return 0;
+    }
     r = net_failed(st);
     return r == -EACCES ? -98
                         : r; /* taken by a program that shares it with no one */
@@ -1845,8 +1897,15 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
       return net_failed(st);
     address_out(address, size, (u8 *)a[1], (i32 *)a[2]);
     return 0;
-  case 54:
-    return do_setsockopt(st, f, (u32)a[1], (u32)a[2], (const u8 *)a[3], a[4]);
+  case 54: {
+    int multicast = option_of((u32)a[1], (u32)a[2]) == 9;
+    if (multicast)
+      CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->multicast_lock);
+    r = do_setsockopt(st, f, (u32)a[1], (u32)a[2], (const u8 *)a[3], a[4]);
+    if (multicast)
+      CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->multicast_lock);
+    return r;
+  }
   case 55:
     return do_getsockopt(st, f, (u32)a[1], (u32)a[2], (u8 *)a[3], (i32 *)a[4]);
   }

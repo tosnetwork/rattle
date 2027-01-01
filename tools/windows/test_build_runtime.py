@@ -25,12 +25,21 @@ class RuntimeTests(unittest.TestCase):
         os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
     )
     def test_pair_failures(self):
+        self.run_mock("test_stream_pair")
+
+    @unittest.skipUnless(
+        os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
+    )
+    def test_multicast_adapter(self):
+        self.run_mock("test_adapter")
+
+    def run_mock(self, name):
         here = Path(__file__).resolve().parent
         source = here / "port/rattle/compiler/backend/object/src/windows.rt"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             offsets(source.read_text(encoding="utf-8"), root)
-            exe = root / "test-pair.exe"
+            exe = root / f"{name}.exe"
             subprocess.run(
                 [
                     os.environ["STREAM_PAIR_CC"],
@@ -41,7 +50,7 @@ class RuntimeTests(unittest.TestCase):
                     "-fno-builtin",
                     "-I",
                     root,
-                    here / "runtime/test_stream_pair.c",
+                    here / f"runtime/{name}.c",
                     "-o",
                     exe,
                 ],
