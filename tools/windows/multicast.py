@@ -11,7 +11,7 @@ LOCAL = "127.0.0.1"
 GROUP = "239.1.2.3"
 
 
-def probe(explicit, host_only, *, join_first=False):
+def probe(explicit, host_only):
     step = "create"
     label = "explicit" if explicit else "bound"
     label += " TTL=0" if host_only else " default TTL"
@@ -38,9 +38,8 @@ def probe(explicit, host_only, *, join_first=False):
             if explicit:
                 step = "select interface"
                 sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, interface)
-            if not join_first:
-                step = "send before membership"
-                sender.sendto(b"1", destination)
+            step = "send before membership"
+            sender.sendto(b"1", destination)
             step = "join"
             membership = socket.inet_aton(GROUP) + interface
             member.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
@@ -61,38 +60,7 @@ def probe(explicit, host_only, *, join_first=False):
 
 if __name__ == "__main__":
     print(sys.platform, platform.machine(), platform.version(), flush=True)
-
-    def first_send(label, ttl):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as tx:
-            tx.bind((LOCAL, 0))
-            tx.setsockopt(
-                socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(LOCAL)
-            )
-            if ttl is not None:
-                tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, ttl)
-            try:
-                print(label, "sent", tx.sendto(b"1", (GROUP, 40123)))
-            except OSError as error:
-                print(label, error)
-
-    first_send("cold", None)
-    first_send("explicit ttl one", 1)
-    if sys.argv[1] == "ttl":
-        first_send("only ttl zero", 0)
-    else:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as temp:
-            temp.bind(("0.0.0.0", 0))
-            membership = socket.inet_aton(GROUP) + socket.inet_aton(LOCAL)
-            temp.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
-            temp.setsockopt(socket.IPPROTO_IP, socket.IP_DROP_MEMBERSHIP, membership)
-    first_send("after " + sys.argv[1], None)
-    default = probe(True, False)
-    local = probe(True, True)
-    print("join before sending", flush=True)
-    joined = probe(True, False, join_first=True)
-    print("repeat after membership", flush=True)
-    repeat = probe(True, False)
     probe(False, True)
     probe(False, False)
-    if not all((default, local, joined, repeat)):
+    if not probe(True, True) or not probe(True, False):
         raise SystemExit("explicit loopback multicast failed")

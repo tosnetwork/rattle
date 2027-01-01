@@ -1735,6 +1735,34 @@ static i64 do_poll(void **iat, struct state *st, u8 *entries, u64 count,
   return r < 0 ? r : ready;
 }
 
+/* On a cold Windows host an IPv4 loopback multicast send can fail with
+ * WSAENETUNREACH until the first group membership on that interface.
+ * Join and leave on a private socket before a single retry. Do not change
+ * the sender's TTL, membership, binding or explicitly selected interface. */
+static int loopback_route(struct state *st, HANDLE s, const u8 *address) {
+  if (address[0] != 2 || address[1] || (address[4] & 0xf0) != 0xe0)
+    return 0;
+  u8 local[16] = {0};
+  i32 size = sizeof local;
+  u32 selected = 0;
+  i32 bytes = sizeof selected;
+  if (NET(fn_name, getsockname)(s, local, &size) || size != sizeof local ||
+      rd32(local + 4) != 0x0100007f ||
+      NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes) ||
+      bytes != sizeof selected || selected != 0x0100007f)
+    return 0;
+  HANDLE temp = NET(fn_WSASocketW, WSASocketW)(2, 2, 17, 0, 0, 0x81);
+  if (temp == INVALID_HANDLE)
+    return 0;
+  u8 any[16] = {2};
+  u32 membership[2] = {rd32(address + 4), selected};
+  int ok = !NET(fn_with_address, bind)(temp, any, sizeof any) &&
+           !NET(fn_setsockopt, setsockopt)(temp, 0, 12, membership, 8) &&
+           !NET(fn_setsockopt, setsockopt)(temp, 0, 13, membership, 8);
+  close_socket(st, temp);
+  return ok;
+}
+
 /* The calls on a socket. `f` is a copy of its entry. */
 static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
                        struct fd *f) {
@@ -1788,6 +1816,14 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
     if (n >= 0)
       return n;
     r = net_failed(st);
+    if (r == -101 && nr == 44 && a[4] && f->datagrams && !flags && a[5] == 16 &&
+        loopback_route(st, s, address)) {
+      n = NET(fn_sendto, sendto)(s, (const void *)a[1], length, flags, address,
+                                 (i32)a[5]);
+      if (n >= 0)
+        return n;
+      r = net_failed(st);
+    }
     /* A datagram without an address, on a socket without a peer. */
     return r == -107 && f->datagrams ? -89 : r == -110 ? -EAGAIN : r;
   }
