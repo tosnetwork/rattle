@@ -2,7 +2,7 @@
 name: Experimental Windows x64 bootstrap
 on:
   push:
-    branches: [ci/windows-bootstrap]
+    branches: [ci/windows-bootstrap, windows/local-sources]
 permissions:
   contents: read
 jobs:
