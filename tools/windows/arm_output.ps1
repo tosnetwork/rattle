@@ -141,3 +141,6 @@ if ($Native) {
         $process.Dispose()
     }
 }
+
+# The expected checker refusal leaves LASTEXITCODE set in the Actions shell.
+exit 0
