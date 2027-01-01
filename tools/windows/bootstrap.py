@@ -15,9 +15,10 @@ from acceptance import (
     BANK,
     bank_source,
     check_failures,
+    check_linked_runtime,
     check_mutations,
-    check_tls_index,
 )
+from build_runtime import read_routines
 from pe import check_image
 
 ROOT = Path(__file__).resolve().parents[2] / "rattle"
@@ -206,6 +207,7 @@ def bootstrap(args):
         raise SystemExit("native x64 Windows required")
     os.chdir(ROOT)
     work = Path("build/windows-native")
+    routines = read_routines(Path("compiler/backend/runtime_windows/src/blobs.rt"))
     inputs = prepare(work, args.antt)
     libs = [row for row in inputs if row.partition("=")[0] in LIBRARIES.split(",")]
     if [row.partition("=")[0] for row in libs] != LIBRARIES.split(","):
@@ -219,17 +221,17 @@ def bootstrap(args):
         )
         # The external seed links stage 1. Our backend links later stages.
         if stage > 1:
-            check_tls_index(dest.read_bytes())
+            check_linked_runtime(dest.read_bytes(), routines)
         compiler = dest.resolve()
         for level in LEVELS:
             example = work / f"bank-{stage}-{level}.exe"
             compile_program(compiler, example, bank, "bank", level, args.jobs)
-            check_tls_index(example.read_bytes())
+            check_linked_runtime(example.read_bytes(), routines)
             result = subprocess.check_output([example.resolve()], timeout=60)
             if result != (BANK / "expected.txt").read_bytes():
                 raise ValueError(f"unexpected bank output {result!r}")
     check_failures(compiler, work, libs, args.jobs)
-    check_mutations(work / "bank-3-O3.exe")
+    check_mutations(work / "bank-3-O3.exe", routines)
     if (work / "stage2.exe").read_bytes() != (work / "stage3.exe").read_bytes():
         raise ValueError("optimized compiler stages differ")
     print("Native x64 experimental bootstrap reproduced. No executable theorem.")

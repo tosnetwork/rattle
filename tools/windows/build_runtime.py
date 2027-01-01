@@ -80,6 +80,20 @@ def render(name, data):
     )
 
 
+def read_routines(path):
+    parts = path.read_text(encoding="utf8").split("pub fn ")[1:]
+    routines = []
+    for name, source in zip(DIGESTS, parts, strict=True):
+        data = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", source))
+        if (
+            not source.startswith(name + "()")
+            or hashlib.sha256(data).hexdigest() != DIGESTS[name]
+        ):
+            raise ValueError(f"unexpected generated routine {name}")
+        routines.append(data)
+    return tuple(routines)
+
+
 def build(root):
     backend = root / "rattle/compiler/backend"
     source = root / "tools/windows/runtime"

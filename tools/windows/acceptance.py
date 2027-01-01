@@ -161,12 +161,41 @@ def check_tls_index(image):
         raise ValueError("unexpected TlsAlloc index handling")
 
 
-def check_mutations(program):
+def check_linked_runtime(image, routines):
+    """Match both routines in the checked four-section PE layout."""
+    check_image(image)
+    check_tls_index(image)
+    pe = unpack_from("<I", image, 60)[0]
+    entry = unpack_from("<I", image, pe + 40)[0]
+    size, offset = unpack_from("<II", image, pe + 24 + 240 + 40 + 16)
+    startup, dispatch = routines
+    start = entry + 7
+    if start + len(startup) > offset + size or not image.startswith(startup, start):
+        raise ValueError("unexpected linked startup")
+    found = image.find(dispatch, offset, offset + size)
+    if found < 0 or found != image.rfind(dispatch, offset, offset + size):
+        raise ValueError("expected one linked dispatch routine")
+    return start, found
+
+
+def check_mutations(program, routines):
     """Check layout rejection using a real linked bank, without executing mutations."""
 
     image = program.read_bytes()
-    check_image(image)
-    check_tls_index(image)
+    positions = check_linked_runtime(image, routines)
+    for name, routine, start in zip(
+        ("startup", "dispatch"), routines, positions, strict=True
+    ):
+        changed = bytearray(image)
+        changed[start + len(routine) - 1] ^= 1
+        check_image(changed)
+        check_tls_index(changed)
+        try:
+            check_linked_runtime(changed, routines)
+        except ValueError:
+            print("Rejected altered", name, flush=True)
+        else:
+            raise ValueError(f"accepted altered {name}")
     unnormalized = bytearray(image)
     entry = unpack_from("<I", image, unpack_from("<I", image, 60)[0] + 40)[0]
     unnormalized[entry + 57 : entry + 59] = b"\x90\x90"

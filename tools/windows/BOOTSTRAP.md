@@ -38,7 +38,10 @@ make.sh. The exporter builds the two runtime routines from the assembly
 and C sources in `tools/windows/runtime` using LLVM MinGW 20261215.
 It derives import slots from `object/src/windows.rt`, checks the object
 relocations, the linked dispatch section and both byte digests, then
-writes `blobs.rt` inside the export. Changes to either digest require
+writes `blobs.rt` inside the export. On stages 2 and 3 and all nine
+bank images, the bootstrap also checks the full startup bytes at
+entry + 7 and looks for exactly one copy of the dispatch routine in
+the executable section. This does not prove which code paths reach it. Changes to either digest require
 review of the generated code. The hash identifies bytes and does not
 establish their correctness. The exporter uses a temporary Git
 index and checks both resulting source tree hashes before extraction. It preserves the local
@@ -98,8 +101,10 @@ layout. See [its trust boundary](mapping/README.md).
 ```powershell
 Set-Location C:\rt
 $out = 'rattle\build\windows-native'
-python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
-python -B tools/windows/check_abi.py
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe --tls-result "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+python -B tools/windows/check_abi.py --antt C:\rt\antt\target\debug\antt.exe
 ```
 
 The ABI test builds a DLL twice with MSVC, once as C and once as C++
@@ -107,7 +112,10 @@ with a C interface. The third-stage Rattle compiler builds each caller
 in Dev, explicit `--baseline` and `-O3` modes. Each direction checks mixed integer and floating
 arguments, stack arguments, a 24-byte structure passed and returned by
 value, and synchronous callbacks. A separate link must reject a missing
-export. These examples do not establish the complete calling convention.
+export. AnTT checks the [outgoing stack layout](mapping/README.md)
+of all six caller images. The regression also changes an immediate in
+a copy of the C baseline executable and requires a proof failure. These
+examples do not establish the complete calling convention.
 
 ## Checking Rattle contracts on the Windows host
 
