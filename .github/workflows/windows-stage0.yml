@@ -33,11 +33,12 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
 jobs:
   proof:
+    outputs:
+      driver_sha: ${{ steps.handoff.outputs.sha }}
+      artifact: ${{ steps.handoff.outputs.artifact }}
     runs-on: windows-11-arm
     timeout-minutes: ${{ (inputs.driver || inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm') && 360 || 120 }}
     env:
-      BUILD_COMMAND: ${{ inputs.command }}
-      SELF_BUILD: ${{ inputs.command || inputs.self_build }}
       BUILD_BACKEND: ${{ inputs.command || inputs.self_build || inputs.backend }}
       LINK_DRIVER: ${{ inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-llvm' }}
       DRIVER: ${{ inputs.driver || inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm' }}
@@ -63,6 +64,9 @@ jobs:
       - name: Check the interpreter source projection
         if: env.DRIVER == 'true'
         run: python -B -m unittest discover -s tools/windows -p 'test_arm*.py'
+      - name: Check driver transfer failure cases
+        if: inputs.command || inputs.self_build || inputs.backend
+        run: ./tools/windows/test_arm_handoff.ps1
       - name: Build AnTT on ARM64
         working-directory: antt
         run: |
@@ -93,4 +97,55 @@ jobs:
         if: env.DRIVER == 'true'
         shell: pwsh
         run: |
-          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true') -Backend:($env:BUILD_BACKEND -eq 'true') -SelfBuild:($env:SELF_BUILD -eq 'true') -BuildCommand:($env:BUILD_COMMAND -eq 'true')
+          $options = @{}
+          if ($env:BUILD_BACKEND -eq 'true') {
+            $options.DriverOutput = "$env:RUNNER_TEMP/arm-driver.exe"
+          }
+          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true') @options
+      - name: Identify the tested driver
+        id: handoff
+        if: inputs.command || inputs.self_build || inputs.backend
+        run: |
+          $hash = (Get-FileHash -LiteralPath "$env:RUNNER_TEMP/arm-driver.exe" -Algorithm SHA256).Hash
+          "sha=$hash" >> $env:GITHUB_OUTPUT
+          "artifact=driver-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.command || inputs.self_build || inputs.backend
+        with:
+          name: ${{ steps.handoff.outputs.artifact }}
+          path: ${{ runner.temp }}/arm-driver.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  backend:
+    needs: proof
+    if: inputs.command || inputs.self_build || inputs.backend
+    runs-on: windows-11-arm
+    timeout-minutes: 360
+    env:
+      BUILD_COMMAND: ${{ inputs.command }}
+      SELF_BUILD: ${{ inputs.command || inputs.self_build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare fresh ARM64 sources and pinned native LLVM tools
+        run: |
+          git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 8d3ca7598c8f52c4f62c582980a54bc3986d15f9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/windows/arm_stage.py "$env:RUNNER_TEMP/rt" --driver
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/windows/arm_llvm.ps1 -Root "$env:RUNNER_TEMP/rt" -ToolsOnly
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.proof.outputs.artifact }}
+          path: ${{ runner.temp }}/handoff
+      - name: Verify and replay the driver, rebuild the library and bootstrap the backend
+        env:
+          DRIVER_SHA: ${{ needs.proof.outputs.driver_sha }}
+        run: |
+          $actual = (Get-Command llvm-readobj.exe -ErrorAction Stop).Path
+          if (!$env:ARM_READER -or $actual -ine $env:ARM_READER) {
+            throw "Expected pinned LLVM reader, got $actual"
+          }
+          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -DriverInput "$env:RUNNER_TEMP/handoff/arm-driver.exe" -ExpectedHash $env:DRIVER_SHA -Link -Backend -SelfBuild:($env:SELF_BUILD -eq 'true') -BuildCommand:($env:BUILD_COMMAND -eq 'true')

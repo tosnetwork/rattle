@@ -97,3 +97,20 @@ class LibraryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stage_dns(settings, edits)
                 self.assertEqual(edits.read_bytes(), script)
+
+
+class NativeToolTests(unittest.TestCase):
+    def test_tools_only_publishes_pinned_reader(self):
+        windows = Path(__file__).resolve().parent
+        installer = (windows / "arm_llvm.ps1").read_text(encoding="utf-8")
+        before_return, stop, _ = installer.partition("if ($ToolsOnly) { return }")
+        self.assertTrue(stop)
+        self.assertIn("$bin >> $env:GITHUB_PATH", before_return)
+        self.assertIn("ARM_READER=$reader", before_return)
+        workflow = (
+            windows.parents[1] / ".github/workflows/windows-stage0.yml"
+        ).read_text(encoding="utf-8")
+        consumer = workflow.split("  backend:\n    needs: proof", 1)[1]
+        check = consumer.index("$actual -ine $env:ARM_READER")
+        self.assertLess(consumer.index("-ToolsOnly"), check)
+        self.assertLess(check, consumer.index("-DriverInput"))

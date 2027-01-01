@@ -298,3 +298,22 @@ Compiler rejections require exit 1, exact stderr, empty stdout and no
 executable. Every case runs even if a previous comparison failed.
 These are unproved executions. Coverage excludes the other library
 and language suites.
+
+### Driver transfer between Windows jobs
+
+With `backend`, `self_build` or `command` selected, the native reference build and backend bootstrap
+have separate time limits. The first Windows ARM64 job checks the sample,
+interpreter controls and standard library before uploading only the linked
+driver. The artifact belongs to that run and attempt and expires after one
+day. The job passes the expected SHA-256 separately to the dependent job.
+
+The second Windows ARM64 job exports the pinned sources again, installs
+the pinned native LLVM tools and checks the file digest and PE header
+before running the driver. It repeats the driver controls and regenerates
+the library and backend inputs. Neither the compiler cache nor a Linux
+build host is needed. The transfer trusts the producing job. Matching a
+digest establishes file identity, not compiler correctness.
+
+The direct `arm_driver.ps1 -Link -Backend` route still works in one
+invocation with a local checker. Run `test_arm_handoff.ps1` with
+PowerShell 7.4 to check the file validation independently.
