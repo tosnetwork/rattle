@@ -194,8 +194,24 @@ available both comparisons pass. With 88 through 183 bytes the inner guard
 branches to the trap. With less than 88 bytes the outer guard branches
 to the trap. These cases assume subtraction does not wrap. Python pins the
 instruction patterns including the zero extension and trap. This assumes
-accessible stack memory and the stated instruction effects. It does not
-model faults, memory contents or trap handling.
+accessible stack memory and the stated instruction effects. The guard checks do
+not model faults or trap handling.
+
+For the normal path, the Baseline mapping project rechecks the little-endian
+load and store definitions from the assembler's `specs/Machine.antt` and
+the corresponding lemmas from `lemmas/Bytes.antt`. The source ranges and
+SHA-256 digests in `stack_memory.py` pin these excerpts after newline
+normalization. Review any upstream changes before updating the pins.
+
+For arbitrary initial bytes, the model pushes the two return addresses
+from this image, saves both frame pointers and spills the result twice.
+It checks both saved frame pointers and continuations at their respective
+returns, the inner reload and the outer reload after zero extension.
+The tests reject a model where the outer spill and reload alias the saved
+frame pointer. They also check that source drift in either excerpt stops
+generation. These claims assume the decoded instruction effects, valid
+stack access and no intervening writes. They do not establish an execution
+trace from the entry point or a Windows executable theorem.
 
 ## Local compiler preview archive
 

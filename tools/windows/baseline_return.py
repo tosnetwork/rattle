@@ -5,7 +5,7 @@
 from struct import unpack_from
 
 
-def frames(data, text, entry, dispatch, index):
+def frames(data, text, entry, call, dispatch, index):
     get = text + 16
     main = text + 96
     trap = text + 1744
@@ -42,6 +42,14 @@ baselineImmediate{index} = {value}
 
 baselineValue{index} : baselineImmediate{index} ≡ 3
 baselineValue{index} = refl
+
+baselineMemory{index} : (m : ℕ → ℕ) (b s bp limit : ℕ)
+  → b + sample{index}.size ≤ 18446744073709551616
+  → s + 8 ≤ 9223372036854775808 → limit + 184 ≤ s → bp < 18446744073709551616
+  → StackResult m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}
+baselineMemory{index} m b s bp limit fits low room word =
+  stack_roundtrip m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}
+    omega low word omega omega omega
 
 baselineTargets{index} : (b : ℕ) → b + sample{index}.size ≤ 18446744073709551616
   → (2147483648 ≤ {back})
