@@ -79,18 +79,18 @@ try {
         $manifest = "$test/manifest.txt"
         Set-Content -LiteralPath $manifest -Encoding utf8NoBOM -Value 'sample|examples/stage0.rt|program|'
         & $driver $manifest $test
-        $bytes = [IO.File]::ReadAllBytes("$test/sample.mir")
-        $offset = 0
-        while ($offset -lt $bytes.Length) {
-            if ($bytes.Length - $offset -lt 8) { throw 'Truncated unit length' }
-            $size = [BitConverter]::ToUInt64($bytes, $offset)
-            $offset += 8
-            if (!$size -or $size -gt ($bytes.Length - $offset)) { throw 'Invalid unit size' }
-            $offset += [int]$size
-        }
-        if (!$offset) { throw 'Empty sample MIR' }
+        . "$PSScriptRoot/arm_replay.ps1"
+        $offset = Test-ArmUnitFrames ([IO.File]::ReadAllBytes("$test/sample.mir"))
+        $example = [IO.File]::ReadAllText("$win/examples/stage0.rt")
+        $control = $example.Replace('total == 21', 'total == 22')
+        if ($control -ceq $example) { throw 'Missing sample condition' }
+        [IO.File]::WriteAllText("$test/control.rt", $control)
+        Set-Content -LiteralPath $manifest -Encoding utf8NoBOM -Value "control|$test/control.rt|program|"
+        & $driver $manifest $test
+        [void](Test-ArmUnitFrames ([IO.File]::ReadAllBytes("$test/control.mir")))
+        Assert-ArmReplay $driver $test
         $other = "$test/linux.rt"
-        $linux = [IO.File]::ReadAllText("$win/examples/stage0.rt").Replace('"aarch64-windows"', '"x86_64-linux"')
+        $linux = $example.Replace('"aarch64-windows"', '"x86_64-linux"')
         [IO.File]::WriteAllText($other, $linux)
         Set-Content -LiteralPath $manifest -Encoding utf8NoBOM -Value "other|$other|program|"
         $PSNativeCommandUseErrorActionPreference = $false
