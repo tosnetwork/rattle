@@ -1,0 +1,107 @@
+# Copyright 2026 TOS Network
+name: Native AnTT acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-antt]
+
+permissions:
+  contents: read
+
+env:
+  REV: c3924c679e1d4e4bf39f3e66f2ee2e8033deecec
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/native
+          persist-credentials: false
+      - name: Export the actual Git for Windows checkout
+        shell: pwsh
+        run: |
+          git init --bare C:\rt.git
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C C:\rt.git fetch --depth=1 --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" "$($env:REV):refs/heads/main"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C C:\rt.git symbolic-ref HEAD refs/heads/main
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python .github/native/checkout.py C:\rt.git $env:REV C:\rt-check --export-inputs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python .github/native/verify_checkout.py C:\rt-check\result.json --windows
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-inputs
+          path: C:\rt-check\result.json
+          if-no-files-found: error
+
+  linux:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/native
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.REV }}
+          path: source
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-inputs
+          path: windows
+      - name: Compare native and transferred fixtures
+        run: |
+          (cd .github/native && python3 -m unittest discover)
+          (cd source/antt && cargo build --locked -j4 -p antt --bin antt)
+          cli=$PWD/source/antt/target/debug/antt
+          python3 .github/native/checkout.py source "$REV" native --lf --links --antt "$cli"
+          python3 .github/native/checkout.py source "$REV" replay --lf --links --antt "$cli" --compare native/result.json --replay windows/result.json
+          python3 .github/native/verify_checkout.py windows/result.json --linux-replay replay/result.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-replay
+          path: |
+            native/result.json
+            replay/result.json
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/native
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.REV }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Test cache identity, process limits and host facilities
+        run: |
+          mkdir reports
+          RATTLE="$PWD/source" TMPDIR="$PWD/reports" bash .github/native/darwin.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: macos-reports
+          path: |
+            reports/*/*.log
+            reports/*/*.json*
+            reports/*/*.err
+            reports/*/*.rs
+            reports/*/search/
+            reports/*/identity-runs/*.*
+          if-no-files-found: error
