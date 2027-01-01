@@ -89,6 +89,7 @@ int main(void) {
   /* Synthetic records exercise the counted-name boundaries independently
    * of the filesystem. No malformed record may write to the destination. */
   u8 *raw = (u8 *)state.path_b;
+  zero(raw, sizeof state.path_b);
   buf[0] = '!';
   EXPECT(-EIO, link_target(iat, &state, 7, buf, 1));
   EXPECT(-EINVAL, link_target(iat, &state, 24, buf, 1));
