@@ -12,6 +12,8 @@ from corpus import LEVELS, cases
 
 def read_report(path, target, expected):
     report = {}
+    sources = {}
+    libraries = set()
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         if "RATTLE_CORPUS " in line:
             line = line.split("RATTLE_CORPUS ", 1)[1]
@@ -24,6 +26,12 @@ def read_report(path, target, expected):
         for field in ("inputs", "library"):
             if not re.fullmatch("[0-9a-f]{64}", row[field]):
                 raise ValueError((path, key, field))
+        libraries.add(row["library"])
+        if (
+            len(libraries) != 1
+            or sources.setdefault(row["source"], row["inputs"]) != row["inputs"]
+        ):
+            raise ValueError(f"{path} mixes inputs across measurements at {key}")
         if row["status"] == "ran":
             if not (
                 type(row["exit"]) is int

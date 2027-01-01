@@ -166,6 +166,21 @@ def observe(image, work, windows):
     }
 
 
+def source_error(message):
+    # The CLI also uses exit 1 for host failures. Require a source location
+    # or the specific entry point diagnostic emitted without a span.
+    return bool(
+        re.search(rb"(?m)^error: .+", message)
+        and (
+            re.search(rb"(?m)^ *--> .+:[0-9]+:[0-9]+", message)
+            or re.search(
+                rb"(?m)^error: `[a-zA-Z_0-9]+::main` must be defined in the crate's root,",
+                message,
+            )
+        )
+    )
+
+
 def evaluate(compiler, libs, target, level, name, path, root):
     image = root / (level + ".exe")
     result = subprocess.run(
@@ -192,7 +207,7 @@ def evaluate(compiler, libs, target, level, name, path, root):
         capture_output=True,
     )
     if result.returncode:
-        if result.returncode != 1 or image.exists() or b"error" not in result.stderr:
+        if result.returncode != 1 or image.exists() or not source_error(result.stderr):
             raise RuntimeError((name, result.returncode, result.stderr[:500]))
         return {
             "status": "rejected",

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from compare_corpus import compare, read_report
-from corpus import TARGETS, copy_case, inputs_hash
+from corpus import TARGETS, copy_case, inputs_hash, source_error
 
 ROW = {
     "target": "x86_64-linux",
@@ -40,6 +40,29 @@ class CorpusTests(unittest.TestCase):
                 path.write_text(text, encoding="utf-8")
                 with self.assertRaises(ValueError):
                     read_report(path, ROW["target"], expected)
+
+    def test_mixed_inputs(self):
+        with TemporaryDirectory() as td:
+            path = Path(td) / "log"
+            expected = {("sample.rt", level): "sample" for level in ("baseline", "O3")}
+            for field in ("inputs", "library"):
+                path.write_text(
+                    json.dumps(ROW)
+                    + "\n"
+                    + json.dumps(ROW | {"level": "O3", field: "0" * 64}),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(ValueError):
+                    read_report(path, ROW["target"], expected)
+
+    def test_errors(self):
+        self.assertFalse(source_error(b"error: can't start a thread"))
+        self.assertTrue(source_error(b"error: missing name\n --> D:/file.rt:12:4"))
+        self.assertTrue(
+            source_error(
+                b"error: `app::main` must be defined in the crate's root, with no parameters"
+            )
+        )
 
     def test_classification(self):
         self.assertEqual(compare(ROW, ROW), "same")

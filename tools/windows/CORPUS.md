@@ -41,7 +41,9 @@ explicit target restrictions. Prebuilt library interfaces, baseline
 objects and O3 bodies are shared across cases on one host.
 
 The comparator requires one record per discovered source and optimization
-level on each target. It compares the copied source tree and library
+level on each target. It rejects mixed library versions, source changes
+between optimization levels and compiler failures without a source
+diagnostic or the known invalid entry point error. It compares the copied source tree and library
 digests, exact stdout digest and length, and exit status. It reports
 panic or breakpoint exit conventions separately. It returns nonzero for
 any difference, rejection, missing measurement or timeout. Two rejections
