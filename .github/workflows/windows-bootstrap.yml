@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density, windows/native-links]
 permissions:
   contents: read
 jobs:
