@@ -254,3 +254,17 @@ report the full encoded length of an external target. Junctions and UNC targets 
 outside this model. Only zero flags are accepted for linkat. The native
 tests exercise real link operations in temporary directories. The runtime
 does not yet have a Windows filesystem theorem.
+
+### File access and timestamps
+
+The x64 dispatcher checks the descriptor access mode even for empty file
+reads and writes. It reports the virtual null device as major 1, minor 3
+through both pathname and descriptor metadata.
+
+File::set_times passes an empty path with AT_EMPTY_PATH. The runtime uses
+the open handle directly and rounds down to
+[100 ns ticks](https://learn.microsoft.com/en-us/windows/win32/api/minwinbase/ns-minwinbase-filetime).
+The native test checks both sides of the Unix epoch. Out-of-range values
+and the reserved zero timestamp return ERANGE. The Linux fixture still
+checks nanosecond precision and Unix ownership. These remain separate
+compatibility gaps.

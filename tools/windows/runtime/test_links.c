@@ -43,6 +43,7 @@ int main(void) {
   IMPORT(CreateFileW);
   IMPORT(CloseHandle);
   IMPORT(GetFileAttributesW);
+  IMPORT(GetFileType);
   IMPORT(GetFileInformationByHandle);
   IMPORT(GetFileInformationByHandleEx);
   IMPORT(DeleteFileW);
@@ -50,6 +51,19 @@ int main(void) {
   IMPORT(RemoveDirectoryW);
   cell[0] = (u64)&state;
   char buf[4096];
+  /* Leave standard descriptors occupied so the runtime closes the test file. */
+  for (int i = 0; i < 3; ++i)
+    state.fds[i].kind = K_NULL;
+  EXPECT(3, REQUEST(2, (i64) "clock", O_CREAT | O_WRONLY));
+  i64 times[4] = {-6, 999999750, 2000000000, 999999999};
+  EXPECT(0, REQUEST(280, 3, (i64) "", (i64)times, AT_EMPTY_PATH));
+  EXPECT(0, REQUEST(5, 3, (i64)buf));
+  EXPECT(-6, (i64)rd64((u8 *)buf + 72));
+  EXPECT(999999700, rd64((u8 *)buf + 80));
+  EXPECT(2000000000, rd64((u8 *)buf + 88));
+  EXPECT(999999900, rd64((u8 *)buf + 96));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "clock"));
   /* Synthetic records exercise the counted-name boundaries independently
    * of the filesystem. No malformed record may write to the destination. */
   u8 *raw = (u8 *)state.path_b;
