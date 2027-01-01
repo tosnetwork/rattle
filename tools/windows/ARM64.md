@@ -143,7 +143,12 @@ copy of the sample must fail with a target diagnostic and no MIR.
 The command retains the MIR checks and uses the proposal's
 24-part LLVM build at O1 with a 32 MiB stack reserve. The new driver
 must compile the sample from a manifest and emit a nonempty sequence of
-length-prefixed units. This check covers the framing only. The LLVM
+length-prefixed units. It must then decode its own MIR and interpret
+the sample to 42. Changing the final comparison from 21 to 22 must
+produce a silent return of zero. The bootstrap interpreter reports a
+nonzero return as a diagnostic, so the first case also requires the
+exact message and no output file. These checks exercise the interpreter
+and leave native code generation from the driver's MIR open. The LLVM
 path trusts the emitter, native toolchain and runtime. The direct
 sample's model result does not cover these binaries. Self-compilation
 and a final executable theorem remain outstanding.
