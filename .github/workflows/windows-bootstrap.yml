@@ -108,6 +108,23 @@ jobs:
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA
+      - name: Require the Windows container engine
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+            $engine = docker info --format '{{.OSType}}'
+            if ($LASTEXITCODE -eq 0) {
+              if ($engine -cne 'windows') { throw "Expected Windows engine, got $engine" }
+              break
+            }
+            if ($attempt -eq 1 -and (Get-Service -Name docker).Status -eq 'Stopped') {
+              Start-Service -Name docker
+            }
+            if ($attempt -eq 12) { throw 'Windows container engine unavailable' }
+            Start-Sleep -Seconds 5
+          }
       - name: Install and run the preview offline in Windows Server Core
         timeout-minutes: 25
         run: |
@@ -178,7 +195,7 @@ jobs:
           if-no-files-found: error
   independent:
     needs: bootstrap
-    if: github.ref == 'refs/heads/windows/clean-install'
+    if: inputs.reseed || github.ref == 'refs/heads/windows/clean-install'
     runs-on: windows-2025
     permissions: {}
     timeout-minutes: 30
@@ -187,6 +204,23 @@ jobs:
         with:
           name: ${{ needs.bootstrap.outputs.artifact }}
           path: ${{ runner.temp }}/preview-inputs
+      - name: Require the Windows container engine
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+            $engine = docker info --format '{{.OSType}}'
+            if ($LASTEXITCODE -eq 0) {
+              if ($engine -cne 'windows') { throw "Expected Windows engine, got $engine" }
+              break
+            }
+            if ($attempt -eq 1 -and (Get-Service -Name docker).Status -eq 'Stopped') {
+              Start-Service -Name docker
+            }
+            if ($attempt -eq 12) { throw 'Windows container engine unavailable' }
+            Start-Sleep -Seconds 5
+          }
       - name: Verify the handoff and exercise the kit on a distinct offline Windows host
         env:
           BUILDER_VM: ${{ needs.bootstrap.outputs.builder }}

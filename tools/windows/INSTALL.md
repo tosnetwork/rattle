@@ -50,8 +50,14 @@ job. It does not authenticate the publisher. The container has a fresh
 filesystem and shares the host kernel. Record a separate machine run
 before claiming independent host acceptance.
 
-On the dedicated `windows/clean-install` branch, a successful bootstrap
-also transfers the unproved preview ZIP and both PowerShell scripts to
+On hosted runners the workflow starts the Docker service if stopped
+and waits up to two minutes for a Windows engine before the pinned
+image pull. Both container checks fail if the engine stays unavailable.
+The installed compiler itself does not require Docker.
+
+With the manual `reseed` option or on the dedicated
+`windows/clean-install` branch, a successful bootstrap also transfers
+the unproved preview ZIP and both PowerShell scripts to
 a second hosted Windows Server 2025 VM. The test artifact is available
 to repository readers for one day. It is an experimental CI input,
 without release signing or a Windows correctness theorem.
