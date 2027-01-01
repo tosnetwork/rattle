@@ -199,6 +199,8 @@ struct state {
   u8 typed[4096];
   void *
       net[NET_FUNCTIONS]; /* Winsock's functions, in the order of the N_ enum */
+  void *multicast_lock;   /* serialize default interface selection with explicit
+                             changes */
   u64 next_pair;
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
@@ -1644,11 +1646,13 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
        * A successful bind stays successful if multicast is unavailable. */
       if (f->datagrams && (i32)a[2] >= 16 && address[0] == 2 && !address[1] &&
           rd32(address + 4) == 0x0100007f) {
+        CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->multicast_lock);
         u32 selected = 0;
         i32 bytes = sizeof selected;
         if (!NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes) &&
             bytes == sizeof selected && !selected)
           NET(fn_setsockopt, setsockopt)(s, 0, 9, address + 4, 4);
+        CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->multicast_lock);
       }
       return 0;
     }
@@ -1671,8 +1675,15 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
       return net_failed(st);
     address_out(address, size, (u8 *)a[1], (i32 *)a[2]);
     return 0;
-  case 54:
-    return do_setsockopt(st, f, (u32)a[1], (u32)a[2], (const u8 *)a[3], a[4]);
+  case 54: {
+    int multicast = option_of((u32)a[1], (u32)a[2]) == 9;
+    if (multicast)
+      CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->multicast_lock);
+    r = do_setsockopt(st, f, (u32)a[1], (u32)a[2], (const u8 *)a[3], a[4]);
+    if (multicast)
+      CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->multicast_lock);
+    return r;
+  }
   case 55:
     return do_getsockopt(st, f, (u32)a[1], (u32)a[2], (u8 *)a[3], (i32 *)a[4]);
   }

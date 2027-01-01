@@ -197,6 +197,19 @@ Set `STREAM_PAIR_CC` to an x64 host Clang executable when running
 `test_build_runtime.py` to exercise setup failures with simulated Winsock
 calls. The workflow uses its pinned Windows compiler for this test.
 
+### Loopback multicast
+
+For IPv4 UDP sockets bound to 127.0.0.1 the runtime requests loopback
+multicast routing if Winsock reports no selected interface. It serializes
+that decision with explicit interface updates. A failed query or update
+leaves the successful bind intact. The host must support local multicast.
+
+The network acceptance test compares the initial unicast TTL in
+`net/options.rt` against an independent loopback socket on that host.
+Every remaining value, including the multicast TTL and the received
+datagram, uses the original fixture. The standalone comparison still
+uses the original Linux output including the initial TTL.
+
 ## TLS index at startup
 
 The preassembled x64 startup routine now executes `mov eax,eax`
