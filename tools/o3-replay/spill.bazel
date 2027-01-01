@@ -1,0 +1,17 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "slot_runs",
+    const_eval = True,
+    o3 = True,
+    fallback = False,
+    proved = False,
+    deps = [
+        "//compiler/backend/codegen/optimizing/passes/alloc:register_alloc",
+        "//compiler/backend/codegen/optimizing/worker:o3_worker",
+        "//library/std",
+    ],
+)

@@ -1,0 +1,26 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
+#[unconfined]
+fn main() {
+    let (graph, sigs) = tables();
+    let (f, scratch): (&mut Func, &mut Tables) = (zeroed(), zeroed());
+    let (callee, slots) = match std::env::args().nth(1).unwrap().as_str() {
+        "small" => (FUNCTION, 1),
+        "regular" => (PANIC, 8192),
+        "trap" => (PANIC, 65522),
+        "function" => (FUNCTION, 65520),
+        _ => (ROUTINE, 65520),
+    };
+    write(f, callee, slots, false);
+    let code = emit(&graph, f, sigs, &[], scratch).unwrap();
+    println!("items {}, bytes {}, checks {}", scratch.code.nitems, code.bytes().len(), checks(code.bytes()));
+    if std::env::args().nth(2).is_some() {
+        println!("{:?}", code.bytes());
+    }
+}
+
+fn zeroed<T: Drop + 'static>() -> &'static mut T {
+    (unsafe { fresh_pages::zeroed(size_of::<T>()) }).expect("room for a table")
+}
