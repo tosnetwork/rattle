@@ -176,5 +176,6 @@ its generated offsets. This inserts two bytes at offset 50 of the
 937-byte routine. No other bytes change. The bootstrap checks the
 linked sequence in stages 2 and 3 and all nine bank programs. The
 external seed supplies the runtime in stage 1, so the stage 1 executable
-itself is outside this check. The byte regression complements the
-AnTT model through the call. It does not extend that theorem.
+itself is outside this check. In addition to the byte regression,
+the workflow applies the [conditional AnTT return model](mapping/README.md#return-from-tlsalloc)
+to stages 2 and 3 and the three final bank images.

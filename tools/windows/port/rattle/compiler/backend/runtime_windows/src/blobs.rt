@@ -2,10 +2,10 @@
 // Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
 
-//! Machine code assembled from `winrt/prestart.S` and `winrt/dispatch.S` (GNU as, Intel syntax). Each
-//! expects in `rcx` the address of the runtime's cell, which the import address table follows; the
-//! Rattle code puts it there first. Regenerate with `winrt/build.sh` after changing the assembly or
-//! the import list.
+//! Machine code from proposal 1704's runtime_windows/asm/prestart.S and dispatch.S.
+//! Each expects the address of the runtime cell in RCX followed by the import address table.
+//! When regenerating, retain the TlsAlloc DWORD normalization described in
+//! tools/windows/BOOTSTRAP.md under "TLS index at startup".
 
 /// The start before Linux's start code: sets up the Windows stack for system calls, the main stack
 /// and Linux's view of the arguments and environment, then falls through.
