@@ -157,8 +157,20 @@ separate proof command approach in proposal 1659.
 
 ### Return-value experiment
 
-After the Linux theorem succeeds and before changing the fixture, the x64
-host copies the checked source, adds a dual-target header and a Windows
+The Linux fixture and the linked Windows exit proof share
+`tools/windows/return_spec.antt`. Before the contract check the driver
+captures the source and specification bytes. After the theorem succeeds
+it checks both files against those snapshots. It hands the original
+bytes to the Windows experiment before running the negative controls.
+AnTT imports the specification as `WindowsMapping.Contract` and checks
+the projected exit DWORD against its `expected` declaration. The
+standalone replay uses the checked-in specification without rerunning
+the Linux proof. A test changes only the expected value to 7 and requires
+the unchanged Dev and Baseline images to fail at `exitRequest`.
+
+This shares an input between two checks. It does not translate a Linux
+theorem into a Windows theorem or establish that compilation preserves
+the MIR contract. The Windows build adds a dual-target header and a Windows
 entry calling the function. Stage three builds three PE files with
 `--unproved`. Each must exit silently with status 3. Baseline calls a
 separate function. Its linked check requires both frames and the shared trap.

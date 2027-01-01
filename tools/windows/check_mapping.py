@@ -228,7 +228,10 @@ def check(
     return_sample=False,
     baseline_return=False,
     winuser_exit=None,
+    contract_spec=None,
 ):
+    if contract_spec is not None and not (return_sample or baseline_return):
+        raise ValueError("contract specification requires a return fixture")
     if winuser_exit is not None and (
         not images or not (return_sample or baseline_return)
     ):
@@ -255,7 +258,11 @@ def check(
         if baseline_return or return_sample:
             from stack_memory import stack_source
 
+            if contract_spec is None:
+                contract_spec = (HERE / "return_spec.antt").read_bytes()
+            (root / "src/Contract.antt").write_bytes(contract_spec)
             model = (
+                "mod Contract\nfrom WindowsMapping.Contract use expected as contractExpected\n"
                 "mod Stack\nfrom std.Path use ◌∙◌\nfrom WindowsMapping.Stack use StackResult, stack_roundtrip, stack_output, stack_read_result, load as readWord, load_cong\n"
                 + model
             )

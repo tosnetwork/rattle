@@ -106,13 +106,11 @@ returnText{index} file blank replacement i lo hi =
     )
 
 
-def build_images(source, compiler):
-    work = source.parent / "return-sample"
+def build_images(directory, source, compiler):
+    work = directory / "return-sample"
     work.mkdir()
     dual = work / "sample.rt"
-    dual.write_bytes(
-        b'#![targets("x86_64-linux", "x86_64-windows")]\n' + source.read_bytes()
-    )
+    dual.write_bytes(b'#![targets("x86_64-linux", "x86_64-windows")]\n' + source)
     main = work / "entry.rt"
     main.write_bytes(
         b'#![targets("x86_64-windows")]\nfn main() -> u8 { sample::get() }\n'
@@ -141,10 +139,12 @@ def build_images(source, compiler):
     return images
 
 
-def exercise(source, *, repository=None):
+def exercise(directory, source, spec, *, repository=None):
     from check_mapping import check
 
-    images = build_images(source, Path("build/windows-native/stage3.exe").resolve())
+    images = build_images(
+        directory, source, Path("build/windows-native/stage3.exe").resolve()
+    )
 
     def verify(replay=None):
         antt = Path("../antt/target/debug/antt.exe").resolve()
@@ -155,6 +155,7 @@ def exercise(source, *, repository=None):
             heap=blobs,
             return_sample=True,
             winuser_exit=replay,
+            contract_spec=spec,
         )
         check(
             antt,
@@ -162,6 +163,7 @@ def exercise(source, *, repository=None):
             heap=blobs,
             baseline_return=True,
             winuser_exit=replay,
+            contract_spec=spec,
         )
 
     identities = {

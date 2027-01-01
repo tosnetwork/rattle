@@ -180,9 +180,8 @@ pub get-returns {𝓁} : get-returns-goal {𝓁}
 get-returns known = grind_qf
 """
     proof.write_bytes(good.encode())
-    spec.write_bytes(
-        "from Prim.Native.Nat use ℕ\nabbrev pub expected : ℕ\nexpected = 3\n".encode()
-    )
+    specification = Path(__file__).with_name("return_spec.antt").read_bytes()
+    spec.write_bytes(specification)
 
     def program(value):
         source.write_bytes(
@@ -222,10 +221,13 @@ get-returns known = grind_qf
         f"Lib.antt={proof.as_posix()}",
     ]
     program(3)
+    checked_source = source.read_bytes()
     step("contracts", contracts, specs)
     step("theorem", theorem, proofs)
     if on_checked is not None:
-        on_checked(source)
+        if source.read_bytes() != checked_source or spec.read_bytes() != specification:
+            raise ValueError("return fixture changed during contract verification")
+        on_checked(work, checked_source, specification)
     proof.write_bytes(good.replace("grind_qf", "?missing").encode())
     step("theorem", theorem, proofs, "hole")
     proof.write_bytes(good.encode())
@@ -276,7 +278,9 @@ def main():
         compiler.resolve(),
         work,
         arguments,
-        on_checked=lambda source: exercise(source, repository=repository),
+        on_checked=lambda directory, source, spec: exercise(
+            directory, source, spec, repository=repository
+        ),
     )
     output = work / "unsupported.contracts"
     reject(
