@@ -174,6 +174,29 @@ It must report a positive number of completed rounds with zero failures.
 This short test does not measure memory growth or cover allocation
 failure. No external network connection is required.
 
+### Unnamed stream pairs
+
+The preview implements `UnixStream::pair()` over private IPv4 loopback
+TCP sockets. Both endpoints use exclusive ephemeral binds on 127.0.0.1.
+The runtime checks the accepted peer before returning either descriptor.
+A connection from an unrelated client causes setup to fail. The runtime
+waits up to five seconds for a nonblocking connection and reports both
+addresses as unnamed. A write after the final peer descriptor closes
+returns a broken pipe error.
+
+This requires local TCP access and available ports. TCP buffering,
+resource limits and concurrent close timing can differ from Linux.
+Named Unix sockets, descriptor passing and datagram pairs remain
+unsupported. There is no Windows socket theorem.
+
+The native runtime checks also compile the existing `net/threads` and
+`net/sockets` cases for Windows and compare their complete outputs in
+all three modes. A separate 32-round test exercises cloned descriptors,
+nonblocking reads, half-close, reverse traffic and descriptor reuse.
+Set `STREAM_PAIR_CC` to an x64 host Clang executable when running
+`test_build_runtime.py` to exercise setup failures with simulated Winsock
+calls. The workflow uses its pinned Windows compiler for this test.
+
 ## TLS index at startup
 
 The preassembled x64 startup routine now executes `mov eax,eax`

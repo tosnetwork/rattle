@@ -1,0 +1,34 @@
+// Copyright 2026 TOS Network
+#![dialect(Rust)]
+#![targets("x86_64-linux", "x86_64-windows")]
+
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+
+fn main() -> io::Result<()> {
+    for _ in 0..32 {
+        let (left, mut right) = UnixStream::pair()?;
+        assert!(left.local_addr()?.is_unnamed());
+        assert!(right.peer_addr()?.is_unnamed());
+        let mut clone = left.try_clone()?;
+        drop(left);
+        right.set_nonblocking(true)?;
+        let mut buf = [0; 4];
+        assert_eq!(right.read(&mut buf).unwrap_err().kind(), ErrorKind::WouldBlock);
+        right.set_nonblocking(false)?;
+        clone.write_all(b"ping")?;
+        clone.shutdown(Shutdown::Write)?;
+        right.read_exact(&mut buf)?;
+        assert_eq!(&buf, b"ping");
+        assert_eq!(right.read(&mut buf)?, 0);
+        right.write_all(b"pong")?;
+        clone.read_exact(&mut buf)?;
+        assert_eq!(&buf, b"pong");
+        drop(clone);
+        let (_new, _peer) = UnixStream::pair()?;
+        assert_eq!(right.write(b"x").unwrap_err().kind(), ErrorKind::BrokenPipe);
+    }
+    println!("stream pairs passed");
+    Ok(())
+}

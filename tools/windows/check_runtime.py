@@ -1,5 +1,5 @@
 # Copyright 2026 TOS Network
-"""Check the standard library and localhost stress fixtures from proposal 1704."""
+"""Check the standard library, loopback stress and unnamed stream pairs."""
 
 import os
 import re
@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from bootstrap import LEVELS, LIBRARIES, ROOT, compile_program, graph
+from corpus import copy_case
 
 
 def exercise(program, fixture):
@@ -58,6 +59,37 @@ def exercise(program, fixture):
             print(program, lines[0], flush=True)
 
 
+def check_pairs(compiler, work, libs, sources):
+    for name in ("threads", "sockets", "stream_pair"):
+        if name == "stream_pair":
+            source = Path("../tools/windows/stream_pair.rt")
+            expected = ["stream pairs passed"]
+        else:
+            source = copy_case(Path(f"tests/library/net/{name}.rt"), sources / name)
+            expected = (
+                source.with_suffix(".output").read_text(encoding="utf-8").splitlines()
+            )
+        for level in LEVELS:
+            output = work / f"net-{name}-{level}.exe"
+            inputs = [*libs, f"{name}={source.as_posix()},core,std"]
+            compile_program(compiler, output, inputs, name, level, 4)
+            with TemporaryDirectory() as directory:
+                run = subprocess.run(
+                    [output.resolve()],
+                    cwd=directory,
+                    timeout=120,
+                    capture_output=True,
+                    check=False,
+                )
+            if (
+                run.returncode
+                or run.stderr
+                or run.stdout.decode("utf-8").splitlines() != expected
+            ):
+                raise ValueError(f"{output}: {run!r}")
+            print(output, "stream checks passed", flush=True)
+
+
 def run():
     if os.name != "nt":
         raise SystemExit("Windows required")
@@ -69,6 +101,8 @@ def run():
         for key, path, deps in graph(work)
         if key in LIBRARIES.split(",")
     ]
+    with TemporaryDirectory(dir=work) as sources:
+        check_pairs(compiler, work, libs, Path(sources))
     for fixture in ("everyday", "soak"):
         inputs = [*libs, f"{fixture}=tests/windows/{fixture}/src/main.rt,core,std"]
         for level in LEVELS:
