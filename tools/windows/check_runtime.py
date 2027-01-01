@@ -1,6 +1,7 @@
 # Copyright 2026 TOS Network
 """Check the standard library, heap density, loopback and unnamed stream pairs."""
 
+import argparse
 import os
 import re
 import socket
@@ -123,21 +124,47 @@ def check_library_cases(compiler, work, libs, sources):
 
 
 def check_observations(output):
+    rows = []
     lines = output.splitlines()
     for size, line in zip((2097135, 2097136, 4194303, 4194304), lines, strict=True):
-        if not re.fullmatch(rb"[0-9]+ [0-9]+ [0-9]+", line):
+        if not re.fullmatch(rb"[0-9]{1,20}( [0-9]{1,20}){9}", line):
             raise ValueError(line)
-        observed, base, length = map(int, line.split())
+        row = tuple(map(int, line.split()))
+        (
+            observed,
+            base,
+            length,
+            start,
+            allocation,
+            status,
+            kind,
+            after,
+            available,
+            state,
+        ) = row
         if (
             observed != size
-            or length != (size + 4095) & ~4095
+            or length != ((size + 4095) & ~4095)
             or not 0 < base <= 2**64 - length
             or base % 65536
+            or (start, allocation, status, kind)
+            != (base, base, (4 << 32) + 4096, 131072)
+            or after != base
+            or state != 65536
+            or not length <= available <= 2**64 - base
+            or available % 4096
         ):
             raise ValueError(line)
+        rows.append(row)
+    return rows
 
 
-def check_pages(compiler, work, libs):
+def check_pages(compiler, work, libs, checker):
+    from check_mapping import check
+    from page_query import verify
+
+    images = []
+    samples = []
     name = "page_observation"
     inputs = [*libs, f"{name}=../tools/windows/{name}.rt,core,std"]
     for level in LEVELS:
@@ -151,16 +178,20 @@ def check_pages(compiler, work, libs):
             4,
             dll=Path("kernel32.dll:VirtualQuery"),
         )
+        images.append(image)
+    check(checker, images, heap=Path("compiler/backend/runtime_windows/src/blobs.rt"))
+    for image in images:
         result = subprocess.run(
             [image.resolve()], timeout=60, capture_output=True, check=True
         )
         if result.stderr:
             raise ValueError(result.stderr)
-        check_observations(result.stdout)
+        samples.extend(check_observations(result.stdout))
         print(image, "four page mapping and release checks passed", flush=True)
+    verify(checker, samples)
 
 
-def run():
+def run(checker):
     if os.name != "nt":
         raise SystemExit("Windows required")
     os.chdir(ROOT)
@@ -171,7 +202,7 @@ def run():
         for key, path, deps in graph(work)
         if key in LIBRARIES.split(",")
     ]
-    check_pages(compiler, work, libs)
+    check_pages(compiler, work, libs, checker)
     with TemporaryDirectory(dir=work) as sources:
         check_library_cases(compiler, work, libs, Path(sources))
     for fixture in ("everyday", "soak"):
@@ -183,4 +214,6 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--antt", type=Path, required=True)
+    run(parser.parse_args().antt.resolve(strict=True))
