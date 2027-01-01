@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$Checker,
     [switch]$Link,
     [switch]$Backend,
-    [switch]$SelfBuild
+    [switch]$SelfBuild,
+    [switch]$BuildCommand
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -15,6 +16,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') {
     throw 'Requires native ARM64 Windows'
 }
+if ($BuildCommand -and !$SelfBuild) { throw "BuildCommand requires -SelfBuild" }
 if ($SelfBuild -and !$Backend) { throw "SelfBuild requires -Backend" }
 if ($Backend -and !$Link) { throw "Backend requires -Link" }
 $win = (Resolve-Path -LiteralPath "$Root/rattle/windows-arm64").Path
@@ -115,6 +117,10 @@ try {
             if ($SelfBuild) {
                 . "$PSScriptRoot/arm_self.ps1"
                 Invoke-ArmSelfBuild $win $driver
+                if ($BuildCommand) {
+                    . "$PSScriptRoot/arm_command.ps1"
+                    Invoke-ArmCommand $win
+                }
             }
         }
     }

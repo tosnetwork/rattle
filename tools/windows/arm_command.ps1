@@ -1,0 +1,161 @@
+# Copyright 2026 TOS Network
+#requires -Version 7.4
+function New-ArmCommandManifest([string]$Win) {
+    $rattle = (Resolve-Path -LiteralPath "$Win/..").Path
+    . "$Win/stage0/BootstrapSources.ps1"
+    . "$Win/stage0/BootstrapGraph.ps1"
+    . "$Win/native/Library.ps1"
+    . "$Win/native/Backend.ps1"
+    . "$Win/native/command/Command.ps1"
+    $folder = (New-Item -ItemType Directory -Path "$Win/build/command-probe").FullName
+    $command = New-WindowsCommand "$folder/source" "$Win/build/backend-probe/codegen"
+    $backend = New-WindowsBackend "$folder/backend"
+    $replace = Get-ReplacedDependencies
+    foreach ($label in $backend.Dependencies.Keys) { $replace[$label] = $backend.Dependencies[$label] }
+    $replace['compiler/backend/codegen'] += @('compiler/backend/link','compiler/backend/runtime')
+    $entries = 'compiler/cli','compiler/driver','compiler/driver/files','compiler/engine','compiler/encoding',
+        'compiler/limits','compiler/backend/link/versions:link_versions','compiler/backend/bodies:mir_library',
+        'compiler/backend/codegen','compiler/backend/object','compiler/backend/runtime','compiler/pool',
+        'compiler/pool/parallel','compiler/resolve','compiler/interpreter','compiler/mir','compiler/base','windows/program'
+    $graph = [ordered]@{}
+    foreach ($entry in @('library/std') + $entries) {
+        foreach ($crate in Get-BootstrapGraph $entry $replace) {
+            $graph[$crate.Label] = $crate
+        }
+    }
+    $shared = @{}
+    foreach ($list in 'backend-probe/windows.txt','self-probe/manifest.txt') {
+        foreach ($line in [IO.File]::ReadAllLines("$Win/build/$list")) {
+            $name, $path, $kind, $deps = $line.Split('|')
+            $shared[$name] = $path
+        }
+    }
+    $target = '#![targets("aarch64-windows")]'
+    $lines = foreach ($crate in $graph.Values) {
+        $name = $crate.Name
+        $kind = if ($crate.Label -clike 'library/*') { 'library' } else { 'crate' }
+        if ($command.Roots.ContainsKey($crate.Label)) {
+            $path = $command.Roots[$crate.Label]
+            if ($name -ceq 'compiler_source') {
+                [IO.File]::WriteAllText($path, $target + "`n" + [IO.File]::ReadAllText($path))
+            } elseif ($name -ceq 'cli') {
+                Update-CompilerText $path '#![targets("x86_64-linux")]' $target
+            }
+        } elseif ($shared.ContainsKey($name)) {
+            $path = "$rattle/$($shared[$name])"
+        } else {
+            if ($name -cnotin 'assembler','adapters','runtime','hosted','link','link_prune','link_versions','file_header','sparse_file') {
+                throw "Unexpected command crate $name"
+            }
+            $copy = "$folder/$name"
+            Copy-Item -LiteralPath (Split-Path "$rattle/$($crate.Root)") -Destination $copy -Recurse
+            $path = "$copy/lib.rt"
+            Update-CompilerText $path '#![targets("x86_64-linux")]' $target
+        }
+        $relative = [IO.Path]::GetRelativePath($rattle, $path).Replace('\','/')
+        $needs = @($crate.Dependencies | ForEach-Object { ($_ -split '[:/]')[-1] } | Select-Object -Unique)
+        "$name|$relative|$kind|$($needs -join ',')"
+    }
+    Update-CompilerText $command.Main '#![targets("x86_64-linux")]' $target
+    $direct = @('core','std') + @($entries | ForEach-Object { ($_ -split '[:/]')[-1] })
+    $lines += "rattle|windows-arm64/build/command-probe/source/rattle/rattle.rt|crate|$($direct -join ',')"
+    if ($lines.Count -ne 66) { throw 'Unexpected command graph' }
+    [IO.File]::WriteAllText("$folder/manifest.txt", ($lines -join "`n") + "`n")
+    return $folder
+}
+
+function Copy-ArmCommandLibrary([string]$Folder, [string]$Rattle, [string[]]$Lines) {
+    $library = (New-Item -ItemType Directory -Path "$Folder/library").FullName
+    $list = foreach ($line in $Lines) {
+        $name, $root, $kind, $deps = $line.Split('|')
+        if ($kind -cne 'library') { continue }
+        $from = Split-Path "$Rattle/$root"
+        foreach ($file in Get-ChildItem -LiteralPath $from -File -Recurse) {
+            if ($file.Extension -notin '.rt','.rs') { continue }
+            $to = "$library/$name/$([IO.Path]::GetRelativePath($from, $file.FullName))"
+            [void][IO.Directory]::CreateDirectory((Split-Path $to))
+            [IO.File]::Copy($file.FullName, $to)
+        }
+        (@("$name=$name/lib.rt") + $deps | Where-Object { $_ }) -join ','
+    }
+    if ($list.Count -ne 7) { throw 'Expected seven library roots' }
+    [IO.File]::WriteAllText("$library/crates.txt", ($list -join "`n") + "`n")
+}
+
+function Test-ArmCommand([string]$Command, [string]$Sample) {
+    $source = 'main.rt'
+    Copy-Item -LiteralPath $Sample -Destination $source
+    $argsList = @('build','--unproved','--crate-name','probe','--threads','4','probe=main.rt,core,std')
+    $report = & $Command @argsList --diagnostic-format json --output probe.exe
+    if ($LASTEXITCODE -or ($report -join "`n") -cne '{"version":1,"error_count":0,"diagnostics":[]}') {
+        throw "Expected successful JSON diagnostics, got $report"
+    }
+    Assert-ArmExecutable (Resolve-Path -LiteralPath probe.exe).Path
+    $PSNativeCommandUseErrorActionPreference = $false
+    & ./probe.exe
+    if ($LASTEXITCODE -ne 42) { throw "Packaged command sample returned $LASTEXITCODE" }
+    $original = (Get-FileHash -LiteralPath $source).Hash
+    [void](New-Item -ItemType HardLink -Path alias.exe -Target (Resolve-Path -LiteralPath $source).Path)
+    $messages = & $Command @argsList --output alias.exe 2>&1
+    if ($LASTEXITCODE -ne 1 -or !($messages -cmatch 'would overwrite an input') -or
+        (Get-FileHash -LiteralPath alias.exe).Hash -cne $original -or
+        (Get-FileHash -LiteralPath $source).Hash -cne $original) {
+        throw "Expected input alias rejection, got $messages"
+    }
+    $wrong = [IO.File]::ReadAllText($Sample).Replace('"aarch64-windows"', '"x86_64-linux"')
+    [IO.File]::WriteAllText((Join-Path $PWD.Path 'wrong.rt'), $wrong)
+    $json = & $Command build --unproved --threads 4 --crate-name wrong --output wrong.exe --diagnostic-format json wrong=wrong.rt,core,std 2> wrong.log
+    if ($LASTEXITCODE -ne 1 -or (Test-Path -LiteralPath wrong.exe)) { throw 'Expected wrong target rejection' }
+    $failure = ($json -join "`n") | ConvertFrom-Json
+    if ($failure.version -ne 1 -or $failure.error_count -ne 1 -or
+        $failure.diagnostics[0].kind -cne 'resolve' -or
+        $failure.diagnostics[0].message -cnotmatch 'x86_64-linux') {
+        throw "Expected Linux target diagnostic, got $json"
+    }
+}
+
+function Invoke-ArmCommand([string]$Win) {
+    $folder = New-ArmCommandManifest $Win
+    $rattle = (Resolve-Path -LiteralPath "$Win/..").Path
+    $tools = "$Win/build/self-probe/generation-3"
+    $manifest = "$folder/manifest.txt"
+    $lines = [IO.File]::ReadAllLines($manifest)
+    $mir = (New-Item -ItemType Directory -Path "$folder/mir").FullName
+    Push-Location -LiteralPath $rattle
+    try {
+        & "$tools/rattle_build.exe" $manifest $mir
+        if ($LASTEXITCODE) { throw 'Command MIR build failed' }
+        $units = @($lines | ForEach-Object { "$mir/$($_.Split('|')[0]).mir" })
+        $exe = "$folder/first.exe"
+        & "$tools/rattle_arm64.exe" rattle $exe @units
+        if ($LASTEXITCODE) { throw 'Command link failed' }
+        Assert-ArmExecutable $exe
+        $hash = (Get-FileHash -LiteralPath $exe).Hash
+        $library = @($lines | Where-Object { $_.Split('|')[2] -ceq 'library' } | ForEach-Object { $_.Split('|')[0] }) -join ','
+        $words = foreach ($line in $lines) {
+            $name, $root, $kind, $deps = $line.Split('|')
+            (@("$name=$root") + $deps | Where-Object { $_ }) -join ','
+        }
+        foreach ($generation in 2,3) {
+            $next = "$folder/command-$generation.exe"
+            & $exe build --unproved --threads 4 --crate-name rattle --output $next --library-crates $library @words
+            if ($LASTEXITCODE) { throw "Command generation $generation failed" }
+            Assert-ArmExecutable $next
+            if ((Get-FileHash -LiteralPath $next).Hash -cne $hash) { throw "Command generation $generation differs" }
+            $exe = $next
+        }
+        $package = (New-Item -ItemType Directory -Path "$folder/Rattle ARM64").FullName
+        Copy-ArmCommandLibrary $package $rattle $lines
+        Copy-Item -LiteralPath $exe -Destination "$package/rattle.exe"
+        $test = (New-Item -ItemType Directory -Path "$folder/consumer 文件").FullName
+        Push-Location -LiteralPath $test
+        try {
+            Test-ArmCommand "$package/rattle.exe" "$Win/build/library-probe/use_std.rt"
+        } finally {
+            Pop-Location
+        }
+        Write-Host "Three ARM64 command images match at SHA256 $hash. Packaged sample returned 42."
+    } finally {
+        Pop-Location
+    }
+}

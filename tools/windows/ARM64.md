@@ -214,3 +214,27 @@ Generation three must compile, link and run the Vec probe with exit 42.
 A successful run covers the two bootstrap tools. Reproducing the full
 user command, cross-machine packaging, optimization and the Windows
 executable theorem require further work.
+
+### Build the Windows ARM64 user command
+
+Select the manual `command` input, or add `-BuildCommand` to the
+self-build switches. This uses the [command overlay](https://github.com/anthropics/rattle/tree/8d3ca7598/rattle/windows-arm64/native/command)
+from the same prototype. The export pins the tree and adapts the
+overlay to this fork's build diagnostics and file alias checks. The
+Windows checks compare the volume and file index in open file metadata.
+
+The third bootstrap pair builds a 66-crate command. The command must
+then rebuild itself twice with the same SHA256. The test copies the
+last image and the seven library sources to `build/command-probe/Rattle ARM64`.
+Run a build from another directory with the library next to the compiler.
+
+```powershell
+& 'C:/driver/rattle/windows-arm64/build/command-probe/Rattle ARM64/rattle.exe' build --unproved --crate-name probe --output probe.exe probe=main.rt,core,std
+```
+
+Use an explicit `#![targets("aarch64-windows")]` in main.rt. The probe
+checks the Vec result, a hard link to the input as the output, and
+versioned JSON for success and a Linux-only source refusal. The
+experimental command supports development builds. It does not provide
+O3 or integrated executable proofs. This source layout still needs
+clean-machine installation and distribution checks.

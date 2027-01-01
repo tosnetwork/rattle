@@ -3,6 +3,10 @@ name: Experimental ARM64 Windows reference build
 on:
   workflow_dispatch:
     inputs:
+      command:
+        type: boolean
+        description: Reproduce the Windows ARM64 command and exercise its adjacent library
+        default: false
       self_build:
         type: boolean
         description: Rebuild both ARM64 tools and compare generations two and three
@@ -30,12 +34,13 @@ env:
 jobs:
   proof:
     runs-on: windows-11-arm
-    timeout-minutes: ${{ (inputs.driver || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm') && 360 || 120 }}
+    timeout-minutes: ${{ (inputs.driver || inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm') && 360 || 120 }}
     env:
-      SELF_BUILD: ${{ inputs.self_build }}
-      BUILD_BACKEND: ${{ inputs.self_build || inputs.backend }}
-      LINK_DRIVER: ${{ inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-llvm' }}
-      DRIVER: ${{ inputs.driver || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm' }}
+      BUILD_COMMAND: ${{ inputs.command }}
+      SELF_BUILD: ${{ inputs.command || inputs.self_build }}
+      BUILD_BACKEND: ${{ inputs.command || inputs.self_build || inputs.backend }}
+      LINK_DRIVER: ${{ inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-llvm' }}
+      DRIVER: ${{ inputs.driver || inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -88,4 +93,4 @@ jobs:
         if: env.DRIVER == 'true'
         shell: pwsh
         run: |
-          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true') -Backend:($env:BUILD_BACKEND -eq 'true') -SelfBuild:($env:SELF_BUILD -eq 'true')
+          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true') -Backend:($env:BUILD_BACKEND -eq 'true') -SelfBuild:($env:SELF_BUILD -eq 'true') -BuildCommand:($env:BUILD_COMMAND -eq 'true')

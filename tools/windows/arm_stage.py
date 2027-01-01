@@ -38,6 +38,7 @@ def prototype(destination, *, driver=False):
                 "rattle/windows-arm64/Stage0.ps1",
                 "rattle/windows-arm64/Tools.ps1",
                 "rattle/windows-arm64/native/Library.ps1",
+                "rattle/windows-arm64/native/command",
                 "rattle/windows-arm64/native/Backend.ps1",
                 "rattle/windows-arm64/native/backend",
                 "rattle/windows-arm64/native/rattle-arm64.rt",
@@ -105,6 +106,10 @@ def prototype(destination, *, driver=False):
                         "windows-arm64/native/rattle-arm64.rt",
                         "4c600f09650b654c2140e7a9e091994472605921",
                     ),
+                    (
+                        "windows-arm64/native/command",
+                        "31cd57acd95f9beee57bb6543fa3562c8533ea14",
+                    ),
                     ("compiler", "98d52cb975dc9996b4fc7d48974a728959f91814"),
                     (
                         "windows-arm64/stage0",
@@ -116,6 +121,17 @@ def prototype(destination, *, driver=False):
             actual = git("rev-parse", f"{tree}:rattle/{folder}").decode().strip()
             if actual != expected:
                 raise ValueError(f"unexpected {folder} sources {actual}")
+        if driver:
+            command_patch = (
+                (HERE / "arm-command.patch").read_bytes().replace(b"\r\n", b"\n")
+            )
+            if (
+                hashlib.sha256(command_patch).hexdigest()
+                != "e2ba21d756c0b2c64e2ba4d291a3ff5a809554109d40b17551df2b8e03c91b9c"
+            ):
+                raise ValueError("unexpected ARM64 command patch")
+            git("apply", "--cached", "--unidiff-zero", data=command_patch)
+            tree = git("write-tree").decode().strip()
         print("Prototype source tree", tree)
         snapshot = Path(tmp) / "source.zip"
         git("archive", "--format=zip", "-0", "-o", snapshot, tree)
