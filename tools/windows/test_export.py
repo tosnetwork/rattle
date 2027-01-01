@@ -39,11 +39,21 @@ class ExportTests(unittest.TestCase):
         self.assertFalse(any(f.is_symlink() for f in self.tree.rglob("*")))
 
     def test_rejects_invalid_links(self):
-        for target in ["../outside", "/absolute", "C:/x", "missing", "src"]:
-            with self.subTest(target=target), self.assertRaises(ValueError):
+        cases = [
+            ("../../outside", "link leaves the tree"),
+            ("/absolute", "invalid link"),
+            ("C:/x", "invalid link"),
+            ("missing", "unresolved link"),
+            ("link", "cycle at src/link"),
+            (".", "cycle at src"),
+        ]
+        for index, (target, reason) in enumerate(cases):
+            self.tree = self.root / f"case-{index}"
+            with (
+                self.subTest(target=target),
+                self.assertRaisesRegex(ValueError, reason),
+            ):
                 self.unpack({"src/link": target})
-            if self.tree.exists():
-                self.tree.rename(self.root / "partial")
 
     def test_git_without_symlinks(self):
         repo = self.root / "repo"
