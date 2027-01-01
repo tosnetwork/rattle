@@ -1,0 +1,90 @@
+// Copyright 2026 TOS Network
+// Exercise the runtime dispatch used by tests/library/net/options.rt.
+#define memset runtime_memset
+#define memcpy runtime_memcpy
+#include "emu.c"
+
+void window_procedure_entry(void) {}
+extern int printf(const char *, ...);
+__declspec(dllimport) HANDLE API LoadLibraryA(const char *);
+__declspec(dllimport) void *API GetProcAddress(HANDLE, const char *);
+
+static struct state state;
+static void *imports[256];
+static u64 cell[2];
+#define REQUEST(nr, ...)                                                       \
+  emulate(nr, &(struct args){{__VA_ARGS__}}, imports, cell)
+
+static int probe(int explicit_interface) {
+  u8 any[16] = {2}, loopback[16] = {2, 0, 0, 0, 127, 0, 0, 1};
+  u8 group[16] = {2, 0, 0, 0, 239, 1, 2, 3};
+  u8 membership[] = {239, 1, 2, 3, 127, 0, 0, 1};
+  u8 byte = 0;
+  i32 room = 16;
+  u64 timeout[2] = {5, 0};
+  i64 rx = REQUEST(41, 2, 0x80002, 0);
+  i64 tx = REQUEST(41, 2, 0x80002, 0);
+  const char *step = "socket";
+  i64 result = rx < 0 ? rx : tx;
+  int ok = 0;
+  if (result < 0)
+    goto done;
+#define EXPECT(label, want, nr, ...)                                           \
+  do {                                                                         \
+    step = label;                                                              \
+    result = REQUEST(nr, __VA_ARGS__);                                         \
+    if (result != want)                                                        \
+      goto done;                                                               \
+  } while (0)
+  EXPECT("bind receiver", 0, 49, rx, (i64)any, 16);
+  if (explicit_interface)
+    EXPECT("select interface", 0, 54, tx, 0, 32, (i64)(loopback + 4), 4);
+  EXPECT("bind sender", 0, 49, tx, (i64)loopback, 16);
+  EXPECT("read port", 0, 51, rx, (i64)any, (i64)&room);
+  group[2] = any[2];
+  group[3] = any[3];
+  EXPECT("receive timeout", 0, 54, rx, 1, 20, (i64)timeout, 16);
+  u32 selected = 0;
+  i32 bytes = 4;
+  EXPECT("multicast interface", 0, 55, tx, 0, 32, (i64)&selected, (i64)&bytes);
+  if (bytes != 4 || selected != rd32(loopback + 4))
+    goto done;
+  EXPECT("first send", 1, 44, tx, (i64) "1", 1, 0x4000, (i64)group, 16);
+  EXPECT("join", 0, 54, rx, 0, 35, (i64)membership, 8);
+  EXPECT("second send", 1, 44, tx, (i64) "2", 1, 0x4000, (i64)group, 16);
+  EXPECT("receive", 1, 45, rx, (i64)&byte, 1, 0, 0, 0);
+  if (byte != '2')
+    goto done;
+  EXPECT("leave", 0, 54, rx, 0, 36, (i64)membership, 8);
+  ok = 1;
+done:
+  if (rx >= 0)
+    REQUEST(3, rx);
+  if (tx >= 0)
+    REQUEST(3, tx);
+  printf("runtime %s %s result=%lld post_join=%d\n",
+         explicit_interface ? "explicit" : "bound", step, result, ok);
+  return ok;
+}
+
+int main(void) {
+  cell[0] = (u64)&state;
+  HANDLE kernel = LoadLibraryA("kernel32.dll");
+  if (!kernel)
+    return 2;
+#define IMPORT(name)                                                           \
+  imports[SLOT_##name] = GetProcAddress(kernel, #name);                        \
+  if (!imports[SLOT_##name])                                                   \
+  return 3
+  IMPORT(GetStdHandle);
+  IMPORT(WriteFile);
+  IMPORT(LoadLibraryA);
+  IMPORT(GetProcAddress);
+  IMPORT(AcquireSRWLockShared);
+  IMPORT(ReleaseSRWLockShared);
+  IMPORT(AcquireSRWLockExclusive);
+  IMPORT(ReleaseSRWLockExclusive);
+  int bound = probe(0);
+  int explicit_route = probe(1);
+  return !bound || !explicit_route;
+}

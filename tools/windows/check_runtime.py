@@ -3,6 +3,7 @@
 
 import os
 import re
+import socket
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,7 +61,15 @@ def exercise(program, fixture):
 
 
 def check_library_cases(compiler, work, libs, sources):
-    for name in ("threads", "sockets", "stream_pair", "rebuild", "file_links", "long"):
+    for name in (
+        "threads",
+        "sockets",
+        "stream_pair",
+        "rebuild",
+        "file_links",
+        "long",
+        "options",
+    ):
         if name == "stream_pair":
             source = Path("../tools/windows/stream_pair.rt")
             expected = ["stream pairs passed"]
@@ -77,9 +86,19 @@ def check_library_cases(compiler, work, libs, sources):
             )
         else:
             source = copy_case(Path(f"tests/library/net/{name}.rt"), sources / name)
+            suffix = ".stdout" if name == "options" else ".output"
             expected = (
-                source.with_suffix(".output").read_text(encoding="utf-8").splitlines()
+                source.with_suffix(suffix).read_text(encoding="utf-8").splitlines()
             )
+            if name == "options":
+                # The initial unicast TTL is a host setting. Check it against
+                # Winsock and keep every other line of the original oracle.
+                if expected[0] != "64 1":
+                    raise ValueError("unexpected initial TTL fixture")
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                    udp.bind(("127.0.0.1", 0))
+                    ttl = udp.getsockopt(socket.IPPROTO_IP, socket.IP_TTL)
+                expected[0] = f"{ttl} 1"
         for level in LEVELS:
             output = work / f"library-{name}-{level}.exe"
             inputs = [*libs, f"{name}={source.as_posix()},core,std"]
