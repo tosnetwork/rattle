@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density, windows/path-cases]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density, windows/native-links, windows/path-cases]
 permissions:
   contents: read
 jobs:
@@ -94,7 +94,7 @@ jobs:
       - name: Test corpus reports and diagnostic rejection handling
         working-directory: D:/rt/tools/windows
         run: python -B -m unittest test_corpus test_projects
-      - name: Check project dependencies, directory arguments and expected diagnostics on Windows
+      - name: Check project dependencies and expected diagnostics on Windows
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         working-directory: D:/rt/rattle
         run: python -B -u ../tools/windows/projects.py build/windows-native/stage3.exe
