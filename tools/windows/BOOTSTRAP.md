@@ -87,6 +87,13 @@ initializes its own pointers. This layout has no base relocation directory.
 The test rejects modifications to six layout fields. It cannot detect an
 arbitrary instruction change or prove that runtime fixups are correct.
 
+The exported Windows CLI compares protected filename suffixes without
+ASCII case distinctions, ignoring trailing spaces and dots for this check.
+This covers implicit modules and secondary import outputs. The shims step
+reads an existing Rust source before removal and permits regeneration only
+when it recognizes generated shims. Diagnostics and file operations use the
+original spelling. The normal Linux build retains its own path rules.
+
 The final compiler must reject unsupported proof commands, omitted
 `--unproved`, a Linux-only input and a type error. The experiment does
 not include the Rust proof interface in the compiler. End-to-end proofs
