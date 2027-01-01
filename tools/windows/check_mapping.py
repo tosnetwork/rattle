@@ -229,8 +229,11 @@ def check(
     cpu_start=False,
     heap=None,
     return_sample=False,
+    baseline_return=False,
 ):
-    if return_sample and heap is None:
+    if return_sample and baseline_return:
+        raise ValueError("choose one return fixture")
+    if (return_sample or baseline_return) and heap is None:
         raise ValueError("return sample requires linked runtime bytes")
     if heap is not None:
         from build_runtime import read_routines
@@ -255,10 +258,10 @@ def check(
             )
             if heap is not None:
                 model += heap_claims(data, routines, index)
-            if return_sample:
+            if return_sample or baseline_return:
                 from return_sample import claims
 
-                model += claims(data, routines, index)
+                model += claims(data, routines, index, baseline=baseline_return)
             digests.append((image, hashlib.sha256(data).hexdigest()))
         (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
         subprocess.run(
@@ -295,6 +298,11 @@ if __name__ == "__main__":
         action="store_true",
         help="require the Dev/O3 constant return fixture and --heap",
     )
+    parser.add_argument(
+        "--baseline-return",
+        action="store_true",
+        help="require the Baseline return fixture and --heap",
+    )
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
     try:
@@ -306,6 +314,7 @@ if __name__ == "__main__":
             cpu_start=args.cpu_start,
             heap=args.heap,
             return_sample=args.return_sample,
+            baseline_return=args.baseline_return,
         )
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.returncode) from error

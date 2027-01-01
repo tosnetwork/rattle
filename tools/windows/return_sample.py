@@ -11,7 +11,7 @@ from bootstrap import LEVELS, LIBRARIES, compile_program, graph
 from pe import check_image
 
 
-def claims(data, routines, index):
+def claims(data, routines, index, *, baseline=False):
     start, dispatch = check_linked_runtime(data, routines)
     slots = check_image(data)
     opt = unpack_from("<I", data, 60)[0] + 24
@@ -50,18 +50,27 @@ def claims(data, routines, index):
     back = unpack_from("<I", data, call + 1)[0]
     forward = unpack_from("<I", data, call + 19)[0]
     imports = unpack_from("<I", data, dispatch - 4)[0]
-    # The only accepted body is mov eax, 3 followed by ret.
-    body = tuple(data[text : text + 6])
-    return f"""
+    if baseline:
+        from baseline_return import frames
+
+        main, model = frames(data, text, start - 7, dispatch, index)
+    else:
+        main = text
+        body = tuple(data[text : text + 6])
+        model = f"""
 abbrev contractLeafBytes{index} : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
 contractLeafBytes{index} = ({body[0]}, {body[1]}, {body[2]}, {body[3]}, {body[4]}, {body[5]})
 
 returnBody{index} : contractLeafBytes{index} ≡ (184, 3, 0, 0, 0, 195)
 returnBody{index} = refl
 
+"""
+    return (
+        model
+        + f"""
 returnCalls{index} : (b : ℕ) → b + sample{index}.size ≤ 18446744073709551616
   → (2147483648 ≤ {back})
-    × (b + {call} + 5 + {back} ≡ b + {text} + 4294967296)
+    × (b + {call} + 5 + {back} ≡ b + {main} + 4294967296)
     × ({forward} < 2147483648)
     × (b + {call} + 23 + {forward} ≡ b + {dispatch - 7})
     × ({imports} < 2147483648)
@@ -78,6 +87,7 @@ returnText{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement :
 returnText{index} file blank replacement i lo hi =
   resolved_text sample{index} file blank replacement i omega omega
 """
+    )
 
 
 def build_images(source, compiler):
@@ -124,6 +134,12 @@ def exercise(source):
         [images["dev"], images["O3"]],
         heap=Path("compiler/backend/runtime_windows/src/blobs.rt"),
         return_sample=True,
+    )
+    check(
+        Path("../antt/target/debug/antt.exe").resolve(),
+        [images["baseline"]],
+        heap=Path("compiler/backend/runtime_windows/src/blobs.rt"),
+        baseline_return=True,
     )
     for image in images.values():
         run = subprocess.run(

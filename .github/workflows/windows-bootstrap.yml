@@ -146,7 +146,7 @@ jobs:
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         id: contracts
         run: python -B -u D:\rt\tools\windows\prover.py
-      - name: Reject five linked return sample mutations
+      - name: Reject linked Dev and Baseline return sample mutations
         if: ${{ !cancelled() && steps.contracts.outcome == 'success' }}
         working-directory: D:/rt/rattle
         env:
