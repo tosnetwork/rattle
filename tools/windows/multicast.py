@@ -3,6 +3,7 @@
 
 import platform
 import socket
+import struct
 import sys
 from contextlib import closing
 
@@ -10,9 +11,10 @@ LOCAL = "127.0.0.1"
 GROUP = "239.1.2.3"
 
 
-def probe(explicit):
+def probe(explicit, host_only):
     step = "create"
     label = "explicit" if explicit else "bound"
+    label += " TTL=0" if host_only else " default TTL"
     try:
         with (
             closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as member,
@@ -22,9 +24,16 @@ def probe(explicit):
             member.bind(("0.0.0.0", 0))
             sender.bind((LOCAL, 0))
             destination = (GROUP, member.getsockname()[1])
-            member.settimeout(5)
-            step = "host-only TTL"
-            sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 0)
+            step = "receive timeout"
+            timeout = (
+                struct.pack("I", 5000)
+                if sys.platform == "win32"
+                else struct.pack("@ll", 5, 0)
+            )
+            member.setsockopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, timeout)
+            if host_only:
+                step = "host-only TTL"
+                sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 0)
             interface = socket.inet_aton(LOCAL)
             if explicit:
                 step = "select interface"
@@ -51,6 +60,7 @@ def probe(explicit):
 
 if __name__ == "__main__":
     print(sys.platform, platform.machine(), platform.version(), flush=True)
-    probe(False)
-    if not probe(True):
+    probe(False, True)
+    probe(False, False)
+    if not probe(True, True) or not probe(True, False):
         raise SystemExit("explicit loopback multicast failed")
