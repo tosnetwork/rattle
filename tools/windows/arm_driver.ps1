@@ -94,3 +94,6 @@ try {
 } finally {
     Pop-Location
 }
+
+# The Actions shell inherits the expected refusal unless we return success.
+exit 0
