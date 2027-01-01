@@ -8,6 +8,7 @@ from struct import unpack_from
 
 from acceptance import check_linked_runtime
 from bootstrap import LEVELS, LIBRARIES, compile_program, graph
+from exit_route import route
 from pe import check_image
 
 
@@ -77,6 +78,7 @@ leafExecution{index} s b room fits =
 
 """
         model += fetch_claim(data, index, call, main, back, immediate)
+    model += route(data, index, call, dispatch, iat, main, back, baseline)
     return (
         model
         + f"""

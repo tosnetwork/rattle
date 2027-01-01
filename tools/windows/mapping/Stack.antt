@@ -47,3 +47,17 @@ stack_roundtrip m s bp caller nested value room low bp_ok call_ok nest_ok byte =
      keep_word _ _ _ e omega ∙ keep_word _ _ _ d omega ∙ keep_word _ _ _ c omega
        ∙ keep_word _ _ _ b omega ∙ keep_word _ _ _ a omega ∙ read_back _ _ m call_ok,
      read_back _ _ e omega ∙ result)
+
+abbrev pub stack_output : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+stack_output m s bp caller nested value =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    load 8 (s - 32) (stored 8 (s - 32) (r % 256) e)
+
+pub stack_read_result : (m : ℕ → ℕ) (s bp caller nested value : ℕ)
+  → StackResult m s bp caller nested value → stack_output m s bp caller nested value ≡ value
+stack_read_result m s bp caller nested value (_, _, _, _, _, result) = result

@@ -71,6 +71,58 @@ class TestReturn(unittest.TestCase):
         self.assertIn(b"TypeMismatch: in `leafFetch0`", log)
         self.assertIn(b"1 rejected, 0 with holes", log)
 
+    def test_exit_dispatch(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from exit_route import route
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        for offset, expected, changed, failure in (
+            (288, 202, 231, b"exitChoice0"),
+            (1606, 176, 184, b"exitWord0"),
+        ):
+            with self.subTest(offset=offset):
+                # Mutate the model input after runtime digest validation.
+                def alter(
+                    data,
+                    index,
+                    call,
+                    dispatch,
+                    iat,
+                    main,
+                    back,
+                    baseline,
+                    pos=offset,
+                    old=expected,
+                    new=changed,
+                ):
+                    raw = bytearray(data)
+                    self.assertEqual(raw[dispatch + pos], old)
+                    raw[dispatch + pos] = new
+                    return route(raw, index, call, dispatch, iat, main, back, baseline)
+
+                with (
+                    patch("return_sample.route", alter),
+                    patch("check_mapping.subprocess.run", capture),
+                    self.assertRaises(subprocess.CalledProcessError) as raised,
+                ):
+                    check(
+                        Path(os.environ["RETURN_ANTT"]).resolve(),
+                        [Path(os.environ["RETURN_IMAGE"])],
+                        heap=Path(os.environ["RETURN_BLOBS"]),
+                        return_sample=True,
+                    )
+                log = raised.exception.stdout + raised.exception.stderr
+                self.assertEqual(raised.exception.returncode, 1, log)
+                self.assertIn(b"in `" + failure + b"`", log)
+                if offset == 288:
+                    self.assertIn(b"was not checked: exitRequest0", log)
+                else:
+                    self.assertIn(b"in `exitRequest0`", log)
+                self.assertIn(b"2 rejected, 0 with holes", log)
+
     def test_baseline_result(self):
         image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
         data = image.read_bytes()
@@ -132,6 +184,9 @@ class TestReturn(unittest.TestCase):
                         self.assertIn(f"file {offset} ≡ {expected}".encode(), log)
                         self.assertIn(b"(in `leafFetch0`)", log)
                         self.assertIn(b"2 rejected, 0 with holes", log)
+                    elif name == "immediate":
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"2 rejected, 0 with holes", log)
                     elif not diagnostic.startswith("ValueError"):
                         self.assertIn(b"1 rejected, 0 with holes", log)
 
@@ -181,7 +236,7 @@ class StackModel(unittest.TestCase):
         from stack_memory import stack_source
 
         source = stack_source()
-        self.assertEqual(source.count("(s - 32)"), 2)
+        self.assertEqual(source.count("(s - 32)"), 4)
         with TemporaryDirectory(dir=HERE) as directory:
             root = Path(directory)
             (root / "antt-project.json").write_bytes(

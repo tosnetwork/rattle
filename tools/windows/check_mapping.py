@@ -250,7 +250,7 @@ def check(
             from stack_memory import stack_source
 
             model = (
-                "mod Stack\nfrom WindowsMapping.Stack use StackResult, stack_roundtrip\n"
+                "mod Stack\nfrom std.Path use ◌∙◌\nfrom WindowsMapping.Stack use StackResult, stack_roundtrip, stack_output, stack_read_result, load as readWord, load_cong\n"
                 + model
             )
             (root / "src/Stack.antt").write_text(
@@ -260,7 +260,7 @@ def check(
             from leaf_step import leaf_source
 
             model = (
-                "mod Leaf\nfrom std.Path use ◌∙◌\nfrom WindowsMapping.Leaf use Core, Rsp, LeafResult, leaf_run, Fetched, pushed, push_keeps\n"
+                "mod Leaf\nfrom WindowsMapping.Leaf use Core, Rsp, LeafResult, leaf_run, Fetched, pushed, push_keeps, leaf_output, fetched_output\n"
                 + model
             )
             (root / "src/Leaf.antt").write_text(
