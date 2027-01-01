@@ -50,10 +50,16 @@ class PageTests(unittest.TestCase):
         checker = Path(os.environ["MAPPING_ANTT"]).resolve(strict=True)
         samples = check_observations(observations())
         verify(checker, samples * 3)
-        for index, value in ((4, 0), (5, 4096), (8, 4096), (9, 8192)):
+        for index, value, diagnostic in (
+            (4, 0, rb"TypeMismatch:.*in `before0`"),
+            (5, 4096, rb"TypeMismatch:.*in `before0`"),
+            (8, 4096, rb"TacticRefused:.*in `snapshot0`"),
+            (9, 8192, rb"TypeMismatch:.*in `after0`"),
+        ):
             with self.subTest(index=index):
                 changed = list(samples[0])
                 changed[index] = value
                 with self.assertRaises(subprocess.CalledProcessError) as error:
-                    verify(checker, [changed])
+                    verify(checker, [changed], capture=True)
                 self.assertEqual(error.exception.returncode, 1)
+                self.assertRegex(error.exception.stdout, diagnostic)

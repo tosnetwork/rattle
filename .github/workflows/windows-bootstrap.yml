@@ -54,7 +54,10 @@ jobs:
         working-directory: D:/rt
         env:
           MAPPING_ANTT: D:/rt/antt/target/debug/antt.exe
-        run: python -B -m unittest discover -s tools/windows -p test_mapping.py -v
+        run: |
+          python -B -m unittest discover -s tools/windows -p test_mapping.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tools/windows -p test_page_observation.py -v
       - name: Self-compile and compare optimized stages on Windows
         id: selfhost
         run: |

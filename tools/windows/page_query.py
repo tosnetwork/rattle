@@ -40,7 +40,7 @@ after{i} unknown = (refl, refl, refl, refl)
 """
 
 
-def verify(checker, samples):
+def verify(checker, samples, *, capture=False):
     if not samples:
         raise ValueError("missing page observations")
     with TemporaryDirectory(dir=HERE) as directory:
@@ -52,4 +52,8 @@ def verify(checker, samples):
         model = (HERE / "page_query.antt").read_text(encoding="utf-8")
         model += "".join(claims(i, row) for i, row in enumerate(samples))
         (src / "Lib.antt").write_text(model, encoding="utf-8", newline="\n")
-        subprocess.run([checker, "check", "--no-cache", "-j", "3", src], check=True)
+        subprocess.run(
+            [checker, "check", "--no-cache", "-j", "3", src],
+            check=True,
+            capture_output=capture,
+        )
