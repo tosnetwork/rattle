@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory)][string]$Root,
     [Parameter(Mandatory)][string]$Checker,
-    [switch]$Link
+    [switch]$Link,
+    [switch]$Backend
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -13,6 +14,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') {
     throw 'Requires native ARM64 Windows'
 }
+if ($Backend -and !$Link) { throw "Backend requires -Link" }
 $win = (Resolve-Path -LiteralPath "$Root/rattle/windows-arm64").Path
 $checkerPath = (Resolve-Path -LiteralPath $Checker).Path
 # Exercise the same core text methods before spending hours staging the compiler.
@@ -105,6 +107,10 @@ try {
         $PSNativeCommandUseErrorActionPreference = $true
         . "$PSScriptRoot/arm_library.ps1"
         Invoke-ArmLibrary $win $driver
+        if ($Backend) {
+            . "$PSScriptRoot/arm_backend.ps1"
+            Invoke-ArmBackend $win $driver
+        }
     }
 } finally {
     Pop-Location

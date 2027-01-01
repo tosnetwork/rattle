@@ -170,3 +170,31 @@ the overlay's Windows implementation. The probe checks compilation and
 MIR framing. Linking and running the Vec program requires the native
 backend. Neither library behavior nor proof coverage follows from this
 compilation step.
+
+### Bootstrap the Windows ARM64 backend
+
+Select the manual `backend` input or add `-Backend` to the linked driver
+command. This experimental path also runs the driver and library probes.
+Use a fresh export for each run.
+
+The driver compiles two versions of the 38-crate backend graph. The
+executable uses the Windows library from the previous step. The other
+version uses the original os and std implementations for the limited
+system calls handled by Rattle's own MIR interpreter. Both manifests
+are built by the Windows driver. No Linux process, WSL installation or
+cross-built binary is an input. The copied compiler crates get explicit
+ARM64 targets in this export only. Proof-only crates have empty unit
+lists. The other 35 files must contain complete units.
+
+Following the [first backend bootstrap](https://github.com/anthropics/rattle/blob/8d3ca7598/rattle/windows-arm64/native/First.ps1),
+the driver interprets the backend as a filter. It reads a crate name
+and the Windows units, then writes the first native backend. That image
+must build a second image from the same Windows units, and the second
+must build a third. All three ARM64 PE images must have identical SHA256
+digests. The third must turn the eight library probe files into a native
+Vec executable that returns 42.
+
+The interpreter can take hours. A failure or timeout leaves this step
+unverified. Equality here checks backend reproduction with fixed MIR.
+Driver self-compilation, clean build reproducibility and a theorem for
+the generated machine code remain separate requirements.

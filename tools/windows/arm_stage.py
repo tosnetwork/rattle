@@ -38,6 +38,9 @@ def prototype(destination, *, driver=False):
                 "rattle/windows-arm64/Stage0.ps1",
                 "rattle/windows-arm64/Tools.ps1",
                 "rattle/windows-arm64/native/Library.ps1",
+                "rattle/windows-arm64/native/Backend.ps1",
+                "rattle/windows-arm64/native/backend",
+                "rattle/windows-arm64/native/rattle-arm64.rt",
                 "rattle/windows-arm64/native/library",
                 "rattle/windows-arm64/stage0",
             ]
@@ -89,6 +92,18 @@ def prototype(destination, *, driver=False):
                     (
                         "windows-arm64/native/library",
                         "fce32d5065b2c3a308c2010b6c6abd3273563ddf",
+                    ),
+                    (
+                        "windows-arm64/native/Backend.ps1",
+                        "505e5f2f6997be7de6d8ce4de87f4d74a74e49c4",
+                    ),
+                    (
+                        "windows-arm64/native/backend",
+                        "60461a00876558ad6de985155b8ec351f7166869",
+                    ),
+                    (
+                        "windows-arm64/native/rattle-arm64.rt",
+                        "4c600f09650b654c2140e7a9e091994472605921",
                     ),
                     ("compiler", "98d52cb975dc9996b4fc7d48974a728959f91814"),
                     (
