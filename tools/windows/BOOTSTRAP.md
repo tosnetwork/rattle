@@ -233,10 +233,21 @@ targets, the nested call, the immediate 3, spill bounds and frame restoration
 arithmetic. With addresses in the nonnegative signed range and 184 bytes
 available both comparisons pass. With 88 through 183 bytes the inner guard
 branches to the trap. With less than 88 bytes the outer guard branches
-to the trap. These cases assume subtraction does not wrap. Python pins the
-instruction patterns including the zero extension and trap. This assumes
-accessible stack memory and the stated instruction effects. The guard checks do
-not model faults or trap handling.
+to the trap. The natural-number frame bounds assume subtraction does
+not wrap. The separate branch calculation uses the assembler's 64-bit
+`wrap` and `flip_sign` from Machine.antt and projects the signed
+`CMP` and `JL` onto the candidates at depths 88 and 184. For a stack
+pointer and limit in the nonnegative signed range, even a candidate
+that wraps below zero compares less than the limit. Replacing signed
+comparison with unsigned comparison must fail the trap proof.
+
+The branch lemmas compare the taken RVA with the trap using the linked
+forward displacements. On the normal path `exitRequest` also requires
+both projected guards to fall through. Python pins the instruction
+patterns including the zero extension and trap. The branch calculation
+assumes execution reaches each comparison with the stated candidate.
+It does not prove that an earlier frame write succeeds, model a fault
+or execute the trap handler.
 
 For the normal path, the Baseline mapping project rechecks the little-endian
 load and store definitions from the assembler's `specs/Machine.antt` and

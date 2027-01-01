@@ -233,6 +233,12 @@ class TestReturn(unittest.TestCase):
                         self.assertIn(b"(in `leafFetch0`)", log)
                         self.assertIn(b"was not checked: exitRequest0", log)
                         self.assertIn(b"3 rejected, 0 with holes", log)
+                    elif name in ("outer guard", "inner guard"):
+                        lemma = (
+                            "outerTaken0" if name == "outer guard" else "innerTaken0"
+                        )
+                        self.assertIn(f"in `{lemma}`".encode(), log)
+                        self.assertIn(b"2 rejected, 0 with holes", log)
                     elif name == "immediate":
                         self.assertIn(b"was not checked: exitRequest0", log)
                         self.assertIn(b"2 rejected, 0 with holes", log)
@@ -288,6 +294,16 @@ class StackModel(unittest.TestCase):
     def test_import_overlaps_caller(self):
         # Permit a one-byte overlap with the outer return address.
         self.reject_stack_change("(s + 8 ≤ p)", "(s + 7 ≤ p)", 1, b"stack_keeps")
+
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_unsigned_stack_guard(self):
+        # A wrapped negative candidate compares above the limit as unsigned.
+        self.reject_stack_change(
+            "ltb (flip_sign (wrap (s + (2 ^ 64 - depth)))) (flip_sign limit)",
+            "ltb (wrap (s + (2 ^ 64 - depth))) limit",
+            1,
+            b"guard_trap",
+        )
 
     def reject_stack_change(self, old, new, count, lemma):
         from check_mapping import HERE, PROJECT
