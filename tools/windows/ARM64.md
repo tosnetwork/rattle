@@ -269,3 +269,24 @@ The unproved command omits the proof-only dependencies `inlined` and
 assume x86-64. Native reproduction alone cannot validate those contracts.
 Corpus comparison, integrated executable proofs and clean-machine
 distribution checks remain open.
+
+### Program output and compiler diagnostics
+
+The manual command run also checks all 26 programs in
+`rattle/tests/first_programs` and the `empty_match`, `main` and `syntax`
+errors in Dev, Baseline and O3. To repeat it from the checkout on Windows
+ARM64, use the command and its adjacent library from the same build.
+
+```powershell
+python -B tools/windows/arm_corpus.py 'C:/driver/rattle/windows-arm64/build/command-probe/Rattle ARM64/rattle.exe' rattle/tests
+```
+
+Each case gets a separate directory. The target annotation replaces a
+blank line to preserve locations. The runner normalizes checkout line
+endings to LF and compares process output as bytes. It checks the six
+expected panics against exit 132, the Linux message and the line and
+column in main.rt. The other programs must exit zero with empty stderr.
+Compiler rejections require exit 1, exact stderr, empty stdout and no
+executable. Every case runs even if a previous comparison failed.
+These are unproved executions. Coverage excludes the other library
+and language suites.

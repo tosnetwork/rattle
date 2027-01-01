@@ -245,6 +245,8 @@ function Invoke-ArmCommand([string]$Win) {
         } finally {
             Pop-Location
         }
+        python -B "$PSScriptRoot/arm_corpus.py" "$package/rattle.exe" "$rattle/tests"
+        if ($LASTEXITCODE) { throw 'ARM64 program or rejection corpus failed' }
         Write-Host "Three Dev images match at SHA256 $hash. All three samples returned 42."
     } finally {
         Pop-Location
