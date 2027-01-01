@@ -1,5 +1,5 @@
 # Copyright 2026 TOS Network
-"""Replay against a real Dev image. Never execute modified files."""
+"""Replay against real Dev and Baseline images. Never execute modified files."""
 
 import os
 import subprocess
@@ -21,12 +21,51 @@ class TestReturn(unittest.TestCase):
     def test_linked_result(self):
         image = Path(os.environ["RETURN_IMAGE"])
         blobs = Path(os.environ["RETURN_BLOBS"])
-        antt = Path(os.environ["RETURN_ANTT"]).resolve()
         data = image.read_bytes()
         start, dispatch = check_linked_runtime(data, read_routines(blobs))
         opt = unpack_from("<I", data, 60)[0] + 24
         text = unpack_from("<I", data, opt + 292)[0]
         call = start - 7 + 1543
+        cases = (
+            ("result", text + 1, "TypeMismatch: in `returnBody0`"),
+            ("main", call + 1, "TacticRefused: in `returnCalls0`"),
+            ("dispatch", call + 19, "TacticRefused: in `returnCalls0`"),
+            ("selector", call + 9, "ValueError: unexpected main or exit call"),
+            (
+                "handler",
+                dispatch + 1594,
+                "ValueError: expected one linked dispatch routine",
+            ),
+        )
+        self.replay(image, "--return-sample", cases)
+
+    def test_baseline_result(self):
+        image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
+        data = image.read_bytes()
+        opt = unpack_from("<I", data, 60)[0] + 24
+        text = unpack_from("<I", data, opt + 292)[0]
+        get, main = text + 16, text + 96
+        targets = "TacticRefused: in `baselineTargets0`"
+        cases = (
+            ("immediate", get + 27, "TypeMismatch: in `baselineValue0`"),
+            ("get target", main + 27, targets),
+            ("outer guard", main + 19, targets),
+            ("inner guard", get + 19, targets),
+            ("stack size", get + 13, "ValueError: unexpected Baseline prologue"),
+            ("spill", main + 37, "ValueError: unexpected Baseline epilogue"),
+            (
+                "zero extension",
+                main + 32,
+                "ValueError: unexpected Baseline call or conversion",
+            ),
+            ("trap", text + 1744, "ValueError: unexpected stack trap"),
+        )
+        self.replay(image, "--baseline-return", cases)
+
+    def replay(self, image, mode, cases):
+        data = image.read_bytes()
+        antt = Path(os.environ["RETURN_ANTT"]).resolve()
+        blobs = Path(os.environ["RETURN_BLOBS"])
         command = [
             sys.executable,
             "-B",
@@ -35,22 +74,12 @@ class TestReturn(unittest.TestCase):
             antt,
             "--heap",
             blobs,
-            "--return-sample",
+            mode,
         ]
         subprocess.run([*command, image], check=True, timeout=300)
         with TemporaryDirectory() as directory:
             path = Path(directory) / "changed.bin"
-            for name, offset, diagnostic in (
-                ("result", text + 1, "TypeMismatch: in `returnBody0`"),
-                ("main", call + 1, "TacticRefused: in `returnCalls0`"),
-                ("dispatch", call + 19, "TacticRefused: in `returnCalls0`"),
-                ("selector", call + 9, "ValueError: unexpected main or exit call"),
-                (
-                    "handler",
-                    dispatch + 1594,
-                    "ValueError: expected one linked dispatch routine",
-                ),
-            ):
+            for name, offset, diagnostic in cases:
                 with self.subTest(name=name):
                     changed = bytearray(data)
                     changed[offset] ^= 1

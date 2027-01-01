@@ -161,27 +161,41 @@ After the Linux theorem succeeds and before changing the fixture, the x64
 host copies the checked source, adds a dual-target header and a Windows
 entry calling the function. Stage three builds three PE files with
 `--unproved`. Each must exit silently with status 3. Baseline calls a
-separate function and receives only the execution and PE format checks.
+separate function. Its linked check requires both frames and the shared trap.
 
-For Dev and O3, replay from the exported rattle directory with
+For all three modes, replay from the exported rattle directory with
 
 ```powershell
 $dir = "build/proof-host/return-sample"
 python -B ../tools/windows/check_mapping.py --antt ../antt/target/debug/antt.exe --heap compiler/backend/runtime_windows/src/blobs.rt --return-sample "$dir/dev.exe" "$dir/O3.exe"
+python -B ../tools/windows/check_mapping.py --antt ../antt/target/debug/antt.exe --heap compiler/backend/runtime_windows/src/blobs.rt --baseline-return "$dir/baseline.exe"
 $env:RETURN_IMAGE = "$dir/dev.exe"
 $env:RETURN_BLOBS = "compiler/backend/runtime_windows/src/blobs.rt"
 $env:RETURN_ANTT = "../antt/target/debug/antt.exe"
 python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
 ```
 
-AnTT checks the six constant-return bytes, relative target arithmetic
+AnTT checks the Dev/O3 constant-return bytes, relative target arithmetic
 and text preservation under the mapping model. Python checks the launch
 sequence, dispatch selector, handler and TerminateProcess import. Negative
-tests change five fields without executing any changed image. This follows
+tests change five Dev and eight Baseline fields without executing any changed image. This follows
 the linked-code comparison in community proposal 1704 at `5cb489f86`.
 The check trusts the extraction, runtime bytes and x64 interpretation.
 It does not prove the intervening execution, Windows process semantics
 or preservation of the Linux contract by Windows code generation.
+
+In Baseline, let `s` denote RSP on entry to main and `limit` denote R15.
+The checked prologues save RBP and subtract 80 bytes from the new frame
+pointer. The outer candidate is `s - 88`. A return address and the second
+saved RBP put the inner candidate at `s - 184`. AnTT checks both guard
+targets, the nested call, the immediate 3, spill bounds and frame restoration
+arithmetic. With addresses in the nonnegative signed range and 184 bytes
+available both comparisons pass. With 88 through 183 bytes the inner guard
+branches to the trap. With less than 88 bytes the outer guard branches
+to the trap. These cases assume subtraction does not wrap. Python pins the
+instruction patterns including the zero extension and trap. This assumes
+accessible stack memory and the stated instruction effects. It does not
+model faults, memory contents or trap handling.
 
 ## Local compiler preview archive
 
