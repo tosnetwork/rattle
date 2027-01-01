@@ -1,0 +1,50 @@
+// Copyright 2026 TOS Network
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use std::thread;
+
+unsafe extern "C" {
+    fn GetCurrentThreadId() -> u32;
+    fn OpenThread(access: u32, inherit: i32, id: u32) -> usize;
+    fn WaitForSingleObject(handle: usize, timeout: u32) -> u32;
+    fn CloseHandle(handle: usize) -> i32;
+    fn VirtualQuery(address: usize, info: *mut u64, length: usize) -> usize;
+}
+
+fn worker() -> (usize, usize) {
+    let mut info = [0u64; 6];
+    let address = info.as_mut_ptr() as usize;
+    let written = unsafe { VirtualQuery(address, info.as_mut_ptr(), 48) };
+    assert_eq!(written, 48);
+    assert_eq!(info[4] as u32, 0x1000);
+    assert_ne!(info[1], 0);
+    let base = info[1] as usize;
+    let region = unsafe { VirtualQuery(base, info.as_mut_ptr(), 48) };
+    assert_eq!(region, 48);
+    assert_eq!(info[0], base as u64);
+    assert_eq!(info[4] as u32, 0x1000);
+    assert!(info[3] >= 5 * 1024 * 1024);
+    // Obtain a wait-only handle while this thread is still alive.
+    let id = unsafe { GetCurrentThreadId() };
+    let handle = unsafe { OpenThread(0x100000, 0, id) };
+    assert_ne!(handle, 0);
+    (handle, address)
+}
+
+fn main() {
+    // An explicit, nondefault size bypasses the default stack reuse slots.
+    let child = thread::Builder::new().stack_size(5 * 1024 * 1024).spawn(worker).unwrap();
+    let (handle, address) = child.join().unwrap();
+    // A Rattle join can report the result before the Windows thread exits.
+    let wait = unsafe { WaitForSingleObject(handle, 10000) };
+    let closed = unsafe { CloseHandle(handle) };
+    assert_eq!(wait, 0);
+    assert_ne!(closed, 0);
+    // Query metadata only. Never read the former stack.
+    let mut info = [0u64; 6];
+    let written = unsafe { VirtualQuery(address, info.as_mut_ptr(), 48) };
+    assert_eq!(written, 48);
+    assert_eq!(info[4] as u32, 0x10000);
+    println!("worker stack released");
+}

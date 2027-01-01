@@ -1040,3 +1040,157 @@ release_code_advance =
     ((77, 137, 244),
      (235, 256 + 858 - 978),
      (72, 131, 196, 40, 195))
+
+-- A deferred stack unmap writes the first two words of the Windows
+-- thread block W. The rest, including W+16, retains its previous bytes.
+abbrev pub pending_words : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ
+pending_words mem w base n =
+    put8 (put8 mem w (little base)) (w + 8) (little n)
+
+pub pending_read : (mem : ℕ → ℕ) (w base n k : ℕ) → k < 8
+    → let after = pending_words mem w base n in
+      (after (w + k) ≡ little base k)
+      × (after (w + 8 + k) ≡ little n k)
+pending_read mem w base n k small =
+    let first = put8 mem w (little base) in
+    (rw (put8_outside first (w + 8) (little n) (w + k) (inl omega))
+        (put8_inside mem w (little base) k small),
+     put8_inside first (w + 8) (little n) k small)
+
+pub pending_frame : (mem : ℕ → ℕ) (w base n i : ℕ) → (i < w ⊎ w + 16 ≤ i)
+    → pending_words mem w base n i ≡ mem i
+pending_frame mem w base n i (inl lo) =
+    rw (put8_outside (put8 mem w (little base)) (w + 8) (little n) i (inl omega))
+        (put8_outside mem w (little base) i (inl lo))
+pending_frame mem w base n i (inr hi) =
+    rw (put8_outside (put8 mem w (little base)) (w + 8) (little n) i (inr omega))
+        (put8_outside mem w (little base) i (inr omega))
+
+-- W is the value loaded from TLS. F_RDI holds the caller's status
+-- at exit, below the 16-byte pair. The helper's query buffer ends
+-- before W, even with the call return address and its own shadow area.
+pub pending_offsets : (w : ℕ) → 496 ≤ w → w + 64 ≤ 18446744073709551616
+    → let frame = w - 448 in
+      (frame + 448 ≡ w) × (frame + 104 + 8 ≤ w)
+      × (frame - 48 + 352 + 48 ≤ w) × (w + 16 ≤ 18446744073709551616)
+pending_offsets w room fits = (omega, omega, omega, omega)
+
+-- At the comparison with syscall 60, branch to sys_exit. A null
+-- pending pointer skips VirtualFree. Otherwise the low DWORD of the
+-- result decides between decommit and loading the saved exit status.
+abbrev pub thread_exit_entry : ℕ → ℕ
+thread_exit_entry raw = cond (eqb (normalized raw) 60) (269 + (1530 - 269)) 269
+
+abbrev pub thread_exit_path : ℕ → ℕ → ℕ
+thread_exit_path ptr raw =
+    cond (eqb ptr 0) 1584 (cond (eqb (normalized raw) 0) 1562 1584)
+
+pub thread_exit_select : (high : ℕ) → high < 4294967296
+    → thread_exit_entry (4294967296 * high + 60) ≡ 1530
+thread_exit_select high fits = rw (tls_dword high 60 fits omega) refl
+
+pub thread_exit_empty : (raw : ℕ) → thread_exit_path 0 raw ≡ 1584
+thread_exit_empty raw = refl
+
+pub thread_exit_fallback : (ptr high : ℕ) → 0 < ptr → high < 4294967296
+    → thread_exit_path ptr (4294967296 * high + 0) ≡ 1562
+thread_exit_fallback ptr high valid fits =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega), tls_dword high 0 fits omega) refl
+
+pub thread_exit_freed : (ptr high low : ℕ)
+    → 0 < ptr → high < 4294967296 → low < 4294967296 → 0 < low
+    → thread_exit_path ptr (4294967296 * high + low) ≡ 1584
+thread_exit_freed ptr high low valid top fits ok =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega), tls_dword high low top fits,
+        (eqb-eq-false_iff low 0).1 (λ h. omega)) refl
+
+abbrev pub release_code_switch :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_switch =
+    ((73, 137, 227, 72, 137, 204),
+     (72, 139, 73, 8),
+     (101, 72, 139, 12, 205),
+     cpu_word (5248),
+     (72, 135, 225, 72, 129, 236),
+     cpu_word (448),
+     (76, 137, 92, 36, 96),
+     (72, 137, 124, 36, 104),
+     (72, 137, 116, 36, 112))
+
+abbrev pub release_code_exit_gate :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_exit_gate =
+    ((131, 248, 60, 15, 132),
+     cpu_word (1530 - 269))
+
+abbrev pub release_code_child :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_child =
+    ((72, 131, 228, 240),
+     (72, 131, 236, 64),
+     (49, 192, 72, 137, 4, 36),
+     (72, 137, 68, 36, 8),
+     (72, 137, 68, 36, 16),
+     (72, 139, 65, 112, 72, 139, 64, 248),
+     (101, 72, 137, 36, 197),
+     cpu_word (5248))
+
+abbrev pub release_code_pending :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_pending =
+    ((72, 141, 132, 36),
+     cpu_word (448),
+     (72, 139, 8),
+     (72, 133, 201, 116, 1584 - 1546))
+
+abbrev pub release_code_dispose :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_dispose =
+    ((49, 210, 65, 184),
+     cpu_word (32768),
+     (65, 255, 87, 16),
+     (133, 192, 117, 1584 - 1562))
+
+abbrev pub release_code_retry :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_retry =
+    ((72, 141, 132, 36),
+     cpu_word (448),
+     (72, 139, 56, 72, 139, 112, 8),
+     (49, 219, 232),
+     cpu_word (4294967296 + 847 - 1584))
+
+abbrev pub release_code_terminate :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_terminate =
+    ((139, 76, 36, 104),
+     (65, 255, 87, 40),
+     (15, 11))

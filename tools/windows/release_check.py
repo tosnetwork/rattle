@@ -8,6 +8,8 @@ from pe import check_image
 
 # Positions relative to system_call. Split immediates out for cpu_word.
 BLOCKS = {
+    "switch": (0, 6, 10, 15, 19, 25, 29, 34, 39, 44),
+    "exit_gate": (260, 265, 269),
     "gate": (188, 193, 197),
     "zero": (404, 406, 408),
     "stack": (627, 632, 637, 641, 646),
@@ -27,13 +29,18 @@ BLOCKS = {
     "drop": (925, 934, 936, 940, 944, 948),
     "commit": (948, 957, 959, 963, 965, 969, 973),
     "advance": (973, 976, 978, 983),
+    "child": (1418, 1422, 1426, 1432, 1437, 1442, 1450, 1455, 1459),
+    "pending": (1530, 1534, 1538, 1541, 1546),
+    "dispose": (1546, 1550, 1554, 1558, 1562),
+    "retry": (1562, 1566, 1570, 1577, 1580, 1584),
+    "terminate": (1584, 1588, 1592, 1594),
 }
 
 
 def release_claims(data, dispatch, index):
     slots = check_image(data)
     iat = unpack_from("<I", data, 88 + 112 + 12 * 8)[0]
-    for offset, name in ((16, "VirtualFree"), (24, "VirtualQuery")):
+    for offset, name in ((16, "VirtualFree"), (24, "VirtualQuery"), (40, "ExitThread")):
         if slots.get(iat + offset) != ("kernel32.dll", name):
             raise ValueError(f"unexpected release slot for {name}")
     claims = ""
