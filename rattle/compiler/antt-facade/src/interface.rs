@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
@@ -20,6 +21,7 @@ use std::fs::File;
 use std::io;
 use std::io::Read;
 use std::ops::Range;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -39,6 +41,30 @@ use crate::pieces::homes;
 use crate::pieces::homes::Homes;
 use crate::shares;
 use crate::shares::SHARE;
+
+/// Windows moves the file's own position too, which nothing here uses.
+#[cfg(windows)]
+trait FileExt {
+    fn read_exact_at(&self, to: &mut [u8], at: u64) -> io::Result<()>;
+}
+
+#[cfg(windows)]
+impl FileExt for File {
+    fn read_exact_at(&self, mut to: &mut [u8], mut at: u64) -> io::Result<()> {
+        while !to.is_empty() {
+            match std::os::windows::fs::FileExt::seek_read(self, to, at) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(count) => {
+                    to = &mut to[count..];
+                    at += count as u64;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Of the checksum, and of the length after it. Both are in hexadecimal.
 const NUMBER_LENGTH: usize = 16;

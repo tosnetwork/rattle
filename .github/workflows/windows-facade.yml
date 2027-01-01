@@ -1,0 +1,21 @@
+# Copyright 2026 TOS Network
+name: Native Windows proof interface
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/windows-facade]
+permissions:
+  contents: read
+jobs:
+  facade:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Run the compiler's AnTT interface suites with the pinned nightly
+        working-directory: antt
+        run: >-
+          cargo test --locked -j 4 --manifest-path ../rattle/compiler/antt-facade/Cargo.toml
+          --tests -- --test-threads=2
