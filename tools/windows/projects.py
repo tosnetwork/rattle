@@ -164,6 +164,7 @@ def errors(data):
 
 def verify(compiler, target, libs, src, negative, directory, *, directory_arg=False):
     args, metadata, folder = inputs(src, negative, directory)
+    mismatches = []
     for level, flag in LEVELS.items():
         exe = directory / f"{level}.exe"
         result = subprocess.run(
@@ -209,16 +210,23 @@ def verify(compiler, target, libs, src, negative, directory, *, directory_arg=Fa
             row = observe(
                 exe, directory / level, os.name == "nt", directory_arg=directory_arg
             )
-            if row.get("exit") != metadata.get("status", 0):
-                raise ValueError((src, level, row))
             expected = (
                 (folder / metadata["output"]).read_bytes()
                 if "output" in metadata
                 else b""
             )
-            if row["stdout"] != hashlib.sha256(expected).hexdigest():
-                raise ValueError((src, level, row))
+            if (
+                row.get("exit") != metadata.get("status", 0)
+                or row.get("stdout") != hashlib.sha256(expected).hexdigest()
+            ):
+                mismatches.append((src, level, row))
             print(level, src, row, flush=True)
+    if mismatches:
+        raise OutputMismatch(mismatches)
+
+
+class OutputMismatch(ValueError):
+    """The compiler succeeded but the program failed an output or exit check."""
 
 
 def run(compiler):
@@ -231,21 +239,27 @@ def run(compiler):
     with TemporaryDirectory(dir="build") as td:
         root = Path(td)
         libs = prepare(compiler, root, target)
+        failures = []
         for negative, names in [
             (False, PROGRAMS + DIRECTORY_CASES),
             (True, DIAGNOSTICS),
         ]:
             for name in names:
                 with TemporaryDirectory(dir=root) as folder:
-                    verify(
-                        compiler,
-                        target,
-                        libs,
-                        Path("tests") / name,
-                        negative,
-                        Path(folder),
-                        directory_arg=name in DIRECTORY_CASES,
-                    )
+                    try:
+                        verify(
+                            compiler,
+                            target,
+                            libs,
+                            Path("tests") / name,
+                            negative,
+                            Path(folder),
+                            directory_arg=name in DIRECTORY_CASES,
+                        )
+                    except OutputMismatch as exc:
+                        failures.extend(exc.args[0])
+        if failures:
+            raise OutputMismatch(failures)
 
 
 if __name__ == "__main__":

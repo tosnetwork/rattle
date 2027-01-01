@@ -86,3 +86,24 @@ class ProjectTests(unittest.TestCase):
             check(1, output, True)
         with self.assertRaises(ValueError):
             check(2, output)
+
+    def test_collect_both_modes_without_accepting_mismatches(self):
+        from projects import LEVELS, OutputMismatch
+
+        src = TESTS / "library/paths/flags.rt"
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "projects.subprocess.run",
+                return_value=subprocess.CompletedProcess([], 0),
+            ),
+            patch(
+                "projects.observe",
+                side_effect=[{"status": "timeout"}, {"exit": 0, "stdout": "wrong"}],
+            ),
+            self.assertRaises(OutputMismatch) as raised,
+        ):
+            verify(
+                "unused", "x86_64-linux", [], src, False, Path(tmp), directory_arg=True
+            )
+        self.assertEqual([entry[1] for entry in raised.exception.args[0]], list(LEVELS))
