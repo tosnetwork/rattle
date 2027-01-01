@@ -50,6 +50,22 @@ restoreBp = Mov Rbp (Mem (addr Rbp (pos 0)))
 abbrev pub extendAx : Instruction
 extendAx = ZeroExtend Rax Bits8
 
+-- RSP here is the post-CALL value. The intervening save only writes
+-- memory. Neither LEA reads memory or the incoming RBP and RAX.
+abbrev pub candidateBelow : ℕ → ℕ → Bool
+candidateBelow sp limit =
+    let base = execute setBp 0 0 (core (state sp 0 0 (λ _. 0))) in
+    let candidate = execute candidateSp 0 0 base in
+    ltb (flip_sign (candidate.register Rax)) (flip_sign limit)
+
+pub candidateBelow_ok : (s prior limit : ℕ) → prior ≤ s → prior ≤ 96 → s < 2 ^ 63
+  → candidateBelow (s - prior) limit ≡ below_limit s (prior + 88) limit
+candidateBelow_ok s prior limit enough bounded low =
+    let x = wrap (s - prior + (2 ^ 64 - (7 + 1))) in
+    let y = wrap (x + (2 ^ 64 - (79 + 1))) in
+    let addrEq : y ≡ wrap (s + (2 ^ 64 - (prior + 88))) = omega in
+    ap (λ v. ltb (flip_sign v) (flip_sign limit)) addrEq
+
 -- CMP and JL are checked separately. Only the fall-through path continues.
 abbrev enter : View → ℕ → ℕ → View
 enter v next off =

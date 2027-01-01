@@ -123,7 +123,8 @@ def frame_fetch(data, index, call, main, get):
                 target = blocks[block + 1][1] if block + 1 < len(blocks) else call + 5
             sp = "(s - 96)" if block == 5 else "s"
             depth = 88 if block == 2 else 184
-            flag = f"(below_limit s {depth} limit)"
+            prior = depth - 88
+            flag = f"(candidateBelow (s - {prior}) limit)"
             outputs += (
                 sep
                 + f"(frameNext (b + {pc}) {sp} m{k} {flag} (decodeFrame {args}) ≡ b + {target})"
@@ -131,7 +132,10 @@ def frame_fetch(data, index, call, main, get):
             if op == "operation Ret":
                 proof = "nested" if block == 5 else "caller"
             elif op.startswith("jumpLess"):
-                proof = f"rw (guard_pass s {depth} limit omega omega) omega"
+                proof = (
+                    f"rw (candidateBelow_ok s {prior} limit omega omega omega, "
+                    f"guard_pass s {depth} limit omega omega) omega"
+                )
             else:
                 proof = "omega"
             evidence += (

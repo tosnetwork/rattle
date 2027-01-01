@@ -58,7 +58,7 @@ def leaf_source(*, frames=False):
         "d34707af8a1b5d5ec84b6f436d0c5e8f9bc3f50c50beee62650c89be9ef16a8b",
     )
     imports = (
-        "from std.Path use ◌∙◌, ap\nfrom WindowsMapping.Stack use StackResult, stack_final"
+        "from std.Path use ◌∙◌, ap\nfrom WindowsMapping.Stack use StackResult, stack_final, below_limit, flip_sign"
         if frames
         else "from Prim.Native.Nat use ◌/◌\nfrom std.Logic use ◌⊎◌\nfrom WindowsMapping.Stack use Writes, stored_writes, read_back"
     )
