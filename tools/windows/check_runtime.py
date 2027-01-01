@@ -90,6 +90,39 @@ def check_pairs(compiler, work, libs, sources):
             print(output, "stream checks passed", flush=True)
 
 
+def trace_options(compiler, work, libs, sources):
+    source = copy_case(Path("tests/library/net/options.rt"), sources / "options")
+    original = source.read_text(encoding="utf-8")
+    for trace in (False, True):
+        if trace:
+            marked = []
+            for number, line in enumerate(original.splitlines(), 1):
+                if "?" in line and not line.strip().startswith("//"):
+                    marked.append(f'    println!("attempt line {number}");')
+                marked.append(line)
+            source.write_text(
+                "\n".join(marked).replace(
+                    'println!("{}", group_v4().is_ok());',
+                    'println!("{:?}", group_v4());',
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        inputs = [*libs, f"options={source.as_posix()},core,std"]
+        for level in LEVELS:
+            output = work / f"options-{level}-{trace}.exe"
+            compile_program(compiler, output, inputs, "options", level, 4)
+            with TemporaryDirectory() as directory:
+                result = subprocess.run(
+                    [output.resolve()],
+                    cwd=directory,
+                    timeout=30,
+                    capture_output=True,
+                    check=True,
+                )
+            print(output, result.stdout, result.stderr, flush=True)
+
+
 def run():
     if os.name != "nt":
         raise SystemExit("Windows required")
@@ -102,6 +135,7 @@ def run():
         if key in LIBRARIES.split(",")
     ]
     with TemporaryDirectory(dir=work) as sources:
+        trace_options(compiler, work, libs, Path(sources))
         check_pairs(compiler, work, libs, Path(sources))
     for fixture in ("everyday", "soak"):
         inputs = [*libs, f"{fixture}=tests/windows/{fixture}/src/main.rt,core,std"]
