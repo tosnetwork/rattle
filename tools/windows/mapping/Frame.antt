@@ -66,14 +66,16 @@ candidateBelow_ok s prior limit enough bounded low =
     let addrEq : y ≡ wrap (s + (2 ^ 64 - (prior + 88))) = omega in
     ap (λ v. ltb (flip_sign v) (flip_sign limit)) addrEq
 
--- CMP and JL are checked separately. Only the fall-through path continues.
-abbrev enter : View → ℕ → ℕ → View
-enter v next off =
+abbrev beforeCmp : View → ℕ → ℕ → Core
+beforeCmp v next off =
     let a = execute (Relative Call off) next 0 (core v) in
     let b = execute saveBp 0 0 a in
     let c = execute setBp 0 0 b in
-    let d = execute candidateSp 0 0 c in
-    view (execute setSp 0 0 d)
+    execute candidateSp 0 0 c
+
+-- Only the fall-through path commits the candidate to RSP.
+abbrev enter : View → ℕ → ℕ → View
+enter v next off = view (execute setSp 0 0 (beforeCmp v next off))
 
 enter_ok : (sp bp ax next off : ℕ) (m : ℕ → ℕ)
   → 96 ≤ sp → sp ≤ 2 ^ 63
@@ -88,6 +90,62 @@ enter_ok sp bp ax next off m room low =
     let frame : x ≡ sp - 16 = omega in
     let top : y ≡ sp - 96 = omega in
     raw ∙ rw (top, frame) refl
+
+-- Observe the actual CALL, save and LEAs in the same trace that enters
+-- the nested frame. The candidate has not yet been copied to RSP.
+abbrev snapshot : View → ℕ → ℕ → ℕ → View × Bool
+snapshot v next off limit =
+    let c = beforeCmp v next off in
+    (view c, ltb (flip_sign (c.register Rax)) (flip_sign limit))
+
+snapshot_ok : (sp bp ax next off limit : ℕ) (m : ℕ → ℕ)
+  → 96 ≤ sp → sp ≤ 2 ^ 63
+  → snapshot (state sp bp ax m) next off limit ≡
+    (state (sp - 8) (sp - 16) (sp - 96)
+      (stored 8 (sp - 16) bp (stored 8 (sp - 8) next m)), candidateBelow (sp - 8) limit)
+snapshot_ok sp bp ax next off limit m room low =
+    let x = wrap (sp - 8 + (2 ^ 64 - (7 + 1))) in
+    let y = wrap (x + (2 ^ 64 - (79 + 1))) in
+    let raw : snapshot (state sp bp ax m) next off limit ≡
+        (state (sp - 8) x y (stored 8 x bp (stored 8 (sp - 8) next m)),
+         candidateBelow (sp - 8) limit) = refl in
+    let frame : x ≡ sp - 16 = omega in
+    let top : y ≡ sp - 96 = omega in
+    raw ∙ rw (top, frame) refl
+
+abbrev pub FrameEntries : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+FrameEntries m s bp ax caller nested first second limit =
+    let start = state (s + 8) bp ax m in
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    (snapshot start caller first limit ≡
+      (state s (s - 8) (s - 88) b, candidateBelow s limit))
+    × (snapshot (enter start caller first) nested second limit ≡
+      (state (s - 96) (s - 104) (s - 184) d, candidateBelow (s - 96) limit))
+
+pub frame_entries : (m : ℕ → ℕ) (s bp ax caller nested first second limit : ℕ)
+  → 184 ≤ s → s + 8 ≤ 2 ^ 63
+  → FrameEntries m s bp ax caller nested first second limit
+frame_entries m s bp ax caller nested first second limit room low =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let outer_top : s + 8 - 96 ≡ s - 88 = omega in
+    let outer_bp : s + 8 - 16 ≡ s - 8 = omega in
+    let caller_slot : s + 8 - 8 ≡ s = omega in
+    let inner_top : s - 88 - 96 ≡ s - 184 = omega in
+    let inner_bp : s - 88 - 16 ≡ s - 104 = omega in
+    let nested_slot : s - 88 - 8 ≡ s - 96 = omega in
+    let outer : enter (state (s + 8) bp ax m) caller first ≡
+        state (s - 88) (s - 8) (s - 88) b =
+        enter_ok (s + 8) bp ax caller first m omega low ∙
+          rw (outer_top, outer_bp, caller_slot) refl in
+    (snapshot_ok (s + 8) bp ax caller first limit m omega low ∙
+       rw (outer_top, outer_bp, caller_slot) refl,
+     ap (λ v. snapshot v nested second limit) outer ∙
+       snapshot_ok (s - 88) (s - 8) (s - 88) nested second limit b omega omega ∙
+       rw (inner_top, inner_bp, nested_slot) refl)
 
 abbrev finish : View → ℕ × View
 finish v =

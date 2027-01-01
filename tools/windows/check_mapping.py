@@ -287,7 +287,7 @@ def check(
             from leaf_step import leaf_source
 
             model = (
-                "mod Frame\nfrom WindowsMapping.Frame use FrameRun, frame_run, CallEdge, call_edge, candidateBelow, candidateBelow_ok, frameNext, decodeFrame, operation, compareLimit, jumpLess, Relative, Call, Ret, MovAbs, saveBp, setBp, candidateSp, setSp, spillAx, reloadAx, restoreSp, restoreBp, extendAx, Rax\n"
+                "mod Frame\nfrom WindowsMapping.Frame use FrameRun, frame_run, FrameEntries, frame_entries, CallEdge, call_edge, candidateBelow, candidateBelow_ok, frameNext, decodeFrame, operation, compareLimit, jumpLess, Relative, Call, Ret, MovAbs, saveBp, setBp, candidateSp, setSp, spillAx, reloadAx, restoreSp, restoreBp, extendAx, Rax\n"
                 + model
             )
             (root / "src/Frame.antt").write_text(

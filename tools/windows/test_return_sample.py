@@ -186,6 +186,15 @@ class TestReturn(unittest.TestCase):
             b"exitRequest0",
         )
 
+    def test_wrong_entry_stack(self):
+        # Supply the caller's stack instead of the nested stack at CMP.
+        self.reject_frame_change(
+            "state (s - 96) (s - 104) (s - 184) d",
+            "state s (s - 104) (s - 184) d",
+            b"frame_entries",
+            b"exitRequest0",
+        )
+
     def test_wrong_guard_register(self):
         # The saved frame base is higher than the candidate stack pointer.
         # Both would pass on this path, but only RAX is the CMP operand.

@@ -331,8 +331,16 @@ of that register against the supplied R15 limit with the wrapped depth
 test. This equality also covers a candidate below zero when the stack
 pointer after CALL is small. Substituting RBP must fail the equality
 even when both registers would allow the normal path to continue.
-The R15 value and the post-CALL stack pointers are still inputs to
-this projection. The checker does not model individual CPU flags.
+
+The exit claim now includes both pre-CMP snapshots. Starting at RSP
+equal to s + 8, the projected CALL, saved RBP and two LEAs produce
+RSP equal to s in the outer frame and s − 96 in the inner frame.
+The inner CALL starts from the result of entering the outer frame.
+Each snapshot checks RBP, RAX, the same memory used for instruction
+fetch after saving RBP, and the comparison result used by JL.
+Substituting the outer RSP in the inner snapshot must prevent the
+exit claim. The initial register values and R15 limit remain inputs.
+The checker does not model individual CPU flags.
 
 At each JL, hold the normal path's memory and stack pointer fixed and
 vary the limit independently. When the candidate is below that limit,
