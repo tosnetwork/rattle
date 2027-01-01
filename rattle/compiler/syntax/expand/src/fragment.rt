@@ -361,6 +361,13 @@ fn other_end(fragment: Fragment, arguments: &Arguments<'_>, token: Cursor, fuel:
         _ if token.starts_pair() => return Ok(None),
         (Meta, Open(Meta)) | (Vis, Open(Vis)) | (Ty, Open(Ty)) => return Ok(tree),
         (Block, Open(Block)) => return Ok(tree),
+        // An interpolated expression is opaque to the pattern matcher. Check its
+        // contents only if the expansion actually uses it as a pattern.
+        (Pat | PatParam, Open(Expr))
+            if matches!(input.at(token.after).kind, Plain(TokenKind::Eq | TokenKind::If | TokenKind::In)) =>
+            return Ok(tree),
+        (PatParam, Open(Expr)) if input.at(token.after).kind == Plain(TokenKind::Or) =>
+            return Ok(tree),
         (Expr | Pat | PatParam, Open(Expr))
         | (Expr, Plain(TokenKind::Identifier | TokenKind::Number | TokenKind::Quoted))
             if ends_fragment(input.at(token.after).kind) => {

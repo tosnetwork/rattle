@@ -1,4 +1,6 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// Modified by TOS Network in 2026.
 // SPDX-License-Identifier: Apache-2.0
 
 //! Patterns.
@@ -9,7 +11,7 @@ ghost {
     after_pattern_path, alternative, binding, bound_name, constant_fragment, constant_pattern,
     field_pattern, field_pattern_list, field_patterns_up_to, further_alternatives_up_to,
     literal_pattern, optional_constant, path_pattern, pattern, pattern_list, pattern_rest,
-    patterns_up_to, range_pattern, reference_pattern, slice_pattern, subpattern, tuple_pattern,
+    patterns_up_to, range_pattern, required_range, reference_pattern, slice_pattern, subpattern, tuple_pattern,
     tuple_pattern_rest
 };
 ghost {
@@ -85,8 +87,16 @@ pub(super) fn alternative(parser: &mut Parser<'_>)
         parser.later(&[Task::Pattern, Task::Expect(CloseFragment)]);
     } else if parser.at(OpenExpression) {
         let start = parser.mark();
-        parser.later(&[Task::RangePattern(start)]);
-        constant_fragment(parser);
+        parser.skip();
+        if at_path(parser) {
+            // A forwarded expression path can bound a range, but cannot stand alone.
+            parser.later(&[Task::Expect(CloseFragment), Task::RequiredRange(start)]);
+            path(parser, IN_VALUE);
+        } else {
+            literal_pattern(parser);
+            parser.expect(CloseFragment);
+            range_pattern(parser, start);
+        }
     } else {
         let start = parser.mark();
         literal_pattern(parser);
@@ -283,7 +293,18 @@ fn literal_pattern(parser: &mut Parser<'_>)
     parser.close(start, Form::LiteralPattern);
 }
 
-pub(super) fn range_pattern(parser: &mut Parser<'_>, start: Mark)
+pub(super) fn required_range(parser: &mut Parser<'_>, start: Mark)
+    requires { IsMark start parser.old }
+    ensures { Extends start (required_range start.stack_len) (rank 0) parser.old parser.new }
+{
+    if at_range(parser) {
+        range_pattern(parser, start);
+    } else {
+        parser.fail(Error::ExpectedPattern);
+    }
+}
+
+fn range_pattern(parser: &mut Parser<'_>, start: Mark)
     requires { IsMark start parser.old }
     ensures { Extends start (range_pattern start.stack_len) (rank 0) parser.old parser.new }
 {
@@ -322,7 +343,7 @@ fn constant_pattern(parser: &mut Parser<'_>)
     }
 }
 
-/// An `$e:expr` is a pattern only if it is a literal or a path.
+/// At the upper end of a range, an `$e:expr` may be a literal or a path.
 fn constant_fragment(parser: &mut Parser<'_>)
     requires { 0 < size parser.old.tokens.rest }
     ensures { Begins constant_fragment (rank 0) parser.old parser.new }

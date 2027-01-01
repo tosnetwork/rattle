@@ -321,6 +321,9 @@ pub range_pattern : (start : Mark) → Tame Start.waits (M.range_pattern start)
 unfolding M.range_pattern
 range_pattern start = at_range ⇒ range_pattern_rest start ∣ nothing
 
+required_range : (start : Mark) → Tame Start.reads (M.required_range start)
+required_range start = at_range ⇒ range_pattern_rest start ∣ fail
+
 pub path_pattern : Tame Start.reads M.path_pattern
 unfolding M.path_pattern
 path_pattern =
@@ -371,5 +374,7 @@ any_pattern =
     ∣ at OpenBracket ⇒ slice_pattern
     ∣ at_byte b'&' ⇒ reference_pattern
     ∣ after OpenPattern (pattern >> expect CloseFragment)
-    ∣ at OpenExpression ⇒ marked (λ start. constant_fragment >> range_pattern start)
+    ∣ at OpenExpression ⇒ marked (λ start. skip >>
+        (at_path ⇒ path false >> expect CloseFragment >> required_range start
+        ∣ literal_pattern >> expect CloseFragment >> range_pattern start))
     ∣ marked λ start. literal_pattern >> range_pattern start
