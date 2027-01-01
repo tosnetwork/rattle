@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from io import BytesIO
 from pathlib import Path
 from struct import unpack_from
@@ -136,7 +137,9 @@ def observe_stack(args):
     """Exercise the decoded request in the Windows checker process."""
     import ctypes as c
 
-    require(c.sizeof(c.c_void_p) == 8, "requires 64-bit Windows")
+    require(
+        sys.platform == "win32" and c.sizeof(c.c_void_p) == 8, "requires 64-bit Windows"
+    )
     kernel = c.WinDLL("kernel32.dll", use_last_error=True)
     allocate = kernel.VirtualAlloc
     allocate.argtypes = [c.c_void_p, c.c_size_t, c.c_uint32, c.c_uint32]

@@ -7,11 +7,17 @@ import unittest
 from pathlib import Path
 from struct import unpack_from
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from winuser import GAPS, HERE, claims, extract, inventory, project
+from winuser import GAPS, HERE, claims, extract, inventory, observe_stack, project
 
 
 class CoverageTests(unittest.TestCase):
+    @patch("winuser.sys.platform", "linux")
+    def test_native_guard(self):
+        with self.assertRaisesRegex(ValueError, "requires 64-bit Windows"):
+            observe_stack((67108864, 0x3000, 4))
+
     def test_partition(self):
         slots = inventory()
         names = {name for dll, name in slots.values()}
