@@ -1,0 +1,150 @@
+# Experimental Windows x64 bootstrap
+
+Copyright 2026 TOS Network
+
+Use an isolated Windows x64 test machine with no credentials, Git for Windows,
+64-bit Python 3.11 or later, PowerShell 7.3 or later, rustup and the MSVC build tools.
+This branch tests a compiler that cannot issue a proof verdict. Keep its
+outputs separate from releases and verified Linux builds.
+
+## Reproduce the experiment
+
+Start in a fresh checkout of the experiment commit. The
+[Windows workflow](../../.github/workflows/windows-bootstrap.yml) has the
+exact inputs and commands. Keep paths short. These commands stop at the
+first failing native command in PowerShell 7.3 and later.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 5cb489f86809b923fb2d2fa3ad480b9d547190c9
+python -B tools/windows/prototype.py C:\rt
+Push-Location C:\rt\antt
+cargo build --locked -j 4 -p antt --bin antt
+Pop-Location
+```
+
+The script applies the compiler and library parts of
+[proposal 1704](https://github.com/anthropics/rattle/pull/1704) in a
+temporary index and checks the resulting Git trees. It preserves the local
+driver's failure reporting and output collision checks. It exports a clean
+tree with symlink contents materialized. The checkout remains unchanged.
+
+The seed is the external Qubitpage 0.3.0 x64 compiler. Its archive digest
+came from the same publisher. Both pinned hashes identify the tested bytes.
+They provide no independent evidence of source provenance. Only proceed if
+you trust that executable and its descendants in the test environment.
+
+```powershell
+curl.exe -fsSL -o seed.zip https://qubitpage.com/downloads/rattle-windows/rattle-for-windows.zip
+if ((Get-FileHash seed.zip).Hash -ne '8fa15a19fe473f6f234dd23e46c33d49f3a655a7ca14bab68d0efb5c4310cda7') { throw 'Archive mismatch' }
+python -m zipfile -e seed.zip kit
+$seed = 'kit/rattle-for-windows/rattle.exe'
+if ((Get-FileHash $seed).Hash -ne '0543ee166f075e6d86b83c170cc39b531bdd58cfa0136192eedf43c7090c671c') { throw 'Seed mismatch' }
+python -u C:\rt\tools\windows\bootstrap.py --antt C:\rt\antt\target\debug\antt.exe --seed $seed
+```
+
+Use a new output tree for each run. The script intentionally fails if
+`rattle/build/windows-native` exists. It writes the argument files and
+images there and prints each SHA-256. AnTT computes the ABI listings using
+the project's enabled native extensions. The source identity covers the
+selected Rattle modules and their dependency graph.
+
+## Interpreting results
+
+The seed builds a compiler in the default development mode (Dev). That compiler builds an optimized
+compiler, which repeats the optimized build. Both optimized files must
+match byte for byte. This test can detect a failure to reproduce, but a
+shared seed defect can survive every stage.
+
+Compiler builds use `--unchecked-targets` because much of the compiler
+still declares Linux or lacks a target declaration. Every stage builds
+the bank example in Dev, explicit `--baseline` and `-O3` modes with target checking enabled. Its
+copy includes an explicit Windows target declaration. Each program must
+exit successfully with the exact expected output.
+
+The PE layout test checks the current four-section console format, entry
+point, permissions, import descriptors and address tables. The runtime
+initializes its own pointers. This layout has no base relocation directory.
+The test rejects modifications to six layout fields. It cannot detect an
+arbitrary instruction change or prove that runtime fixups are correct.
+
+The final compiler must reject unsupported proof commands, omitted
+`--unproved`, a Linux-only input and a type error. The experiment does
+not include the Rust proof interface in the compiler. End-to-end proofs
+require separate work on the target model and the linked bytes.
+
+## Checking the resulting programs
+
+After all three stages finish, use an x64 Visual Studio developer PowerShell
+in the exported tree. The mapping check assumes the experimental four-section
+layout. See [its trust boundary](mapping/README.md).
+
+```powershell
+Set-Location C:\rt
+$out = 'rattle\build\windows-native'
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+python -B tools/windows/check_abi.py
+```
+
+The ABI test builds a DLL twice with MSVC, once as C and once as C++
+with a C interface. The third-stage Rattle compiler builds each caller
+in Dev, explicit `--baseline` and `-O3` modes. Each direction checks mixed integer and floating
+arguments, stack arguments, a 24-byte structure passed and returned by
+value, and synchronous callbacks. A separate link must reject a missing
+export. These examples do not establish the complete calling convention.
+
+## Checking Rattle contracts on the Windows host
+
+After bootstrap, from the exported tree, run
+`python -B -u tools/windows/prover.py` once in a fresh build. This uses
+the third-stage compiler to generate the Rust wrappers for the compiler's
+AnTT interface. Cargo builds those wrappers with the locked facade
+dependencies as a Windows DLL. The disposable facade copy uses
+`ArenaCapacity::LARGE` for the proof session, following the Windows
+experiment at `8d3ca7598`. The default Windows capacity ran out of
+binder and field names in `RattleGenerated.Source.Data`. The larger
+tables reserve virtual address space and commit pages on demand.
+The kernel checks and step limits are unchanged. The driver imports this DLL from its own
+directory. Use an isolated, trusted build directory throughout. Do not
+reuse artifacts across DLL or checker changes.
+
+The proof driver checks **x86-64 Linux contracts** and refuses requests
+for a Windows target or an executable verdict. It builds the call table
+from the locked model sources, embeds the 37 stated libraries and checks
+the full 41-library logic in a new directory. The test checks a function
+returning the value its spec names. It then requires rejection of a
+proof hole, a stale spec, a stale source and a fresh but false claim.
+The new driver and the DLL themselves have no correctness theorem.
+The host trusts the seed, the compiler, Rust shims, DLL, enabled AnTT
+extensions and logic generation scripts. This experiment follows the
+separate proof command approach in proposal 1659.
+
+## Local compiler preview archive
+
+Run `python -B tools/windows/package.py COMMIT` after the bootstrap,
+using the full commit ID of the source checkout used for the experiment.
+The command requires Windows. It produces a ZIP and a SHA-256 sidecar
+under `rattle/build/windows-native` after testing Dev, baseline and optimized
+builds in a separate temporary directory with a restricted PATH.
+The test runs [the preview installer](INSTALL.md) with the digest of a second
+identical archive. It checks each installed file against the build inputs
+and uses Windows PowerShell to compile an example with the seven
+packaged libraries. It does not test a separate clean operating system.
+
+This archive is limited to the unproved compiler. The proof driver and
+its DLL are experimental and stay outside the archive. No release is
+published by the workflow.
+
+## Runtime smoke tests
+
+Run `python -B tools/windows/check_runtime.py` in the exported tree
+after bootstrap. The script uses the pinned everyday and soak programs
+from proposal 1704, compiled with target checks in Dev, explicit `--baseline` and `-O3` modes.
+Each runs in a fresh temporary directory. The first checks 17 results
+including accented arguments and filenames, filesystem errors, clocks,
+mutexes and 200 MiB of allocation. The second runs six workers for five
+seconds with repeated allocations, files, channels and local TCP echo.
+It must report a positive number of completed rounds with zero failures.
+This short test does not measure memory growth or cover allocation
+failure. No external network connection is required.

@@ -34,9 +34,12 @@ run from a new, empty working directory without the build tools on PATH.
 $oldPath = $env:PATH
 try {
     $env:PATH = "$env:SystemRoot\System32"
-    foreach ($mode in 'base','optimized') {
+    foreach ($mode in 'dev','baseline','optimized') {
         $output = Join-Path $PWD "$mode.exe"
-        & "$kit\build.ps1" "$kit\example\src\main.rt" $output -Optimize:($mode -eq 'optimized')
+        $options = @{}
+        if ($mode -eq 'baseline') { $options.Baseline = $true }
+        if ($mode -eq 'optimized') { $options.Optimize = $true }
+        & "$kit\build.ps1" "$kit\example\src\main.rt" $output @options
         if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
         $lines = & $output
         if ($LASTEXITCODE -ne 0 -or ($lines -join "`n") -cne ((Get-Content "$kit\example\expected.txt") -join "`n")) {
@@ -46,6 +49,7 @@ try {
 } finally { $env:PATH = $oldPath }
 ```
 
-Record the OS version, compiler and archive digests and both results.
-The automated installer regression uses inert test files. It does not
+Record the OS version, compiler and archive digests and all three results.
+The installer unit tests use inert files. The native bootstrap job installs
+the freshly built compiler and tests all three modes on the build host. It does not
 establish that a real compiler ran on an independent host.
