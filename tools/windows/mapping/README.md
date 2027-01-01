@@ -256,7 +256,7 @@ check. The checker locates the unique digest-pinned dispatch routine in
 text. AnTT compares all 49 bytes at dispatch offset 564 with the expected
 selector. It checks the preceding IAT setup and syscall comparison at
 dispatch offset 175, the allocation result test at 613 and the error block
-at 408. Loading and replacing imports preserve the first 627 bytes of
+at 408. Loading and replacing imports preserve the first 823 bytes of
 dispatch, including these blocks. For every base where the image fits,
 the signed relative branches land at the expected addresses without
 wrapping the instruction pointer.
@@ -275,6 +275,30 @@ at the restore block. It assumes the frame setup, return from VirtualAlloc
 to offset 613, the instruction meanings, the IAT base in R15 and the
 import binding. It does not prove reachability,
 allocation success, placement or WinUser support for MEM_TOP_DOWN.
+
+### Whole-allocation release
+
+The same option checks the syscall 11 gate at 188, the stack and allocation
+branches at 627–746, the allocation query helper at 769–822 and the zero
+return at 404. The PE reader requires kernel32.dll VirtualFree and
+VirtualQuery at IAT offsets 16 and 24. Additional imports of the same
+names elsewhere cannot satisfy those checks.
+
+Assume a nonempty range with no overflow in base + length + 4095, the
+saved stack pointer at frame offset 96 and ABI-preserving API calls.
+A stack pointer in the half-open range selects deferred release. Otherwise
+the model tests allocation owners at the base, the last requested byte
+and the next page boundary at or after the end. A failed query or a
+MEM_FREE response gives owner zero. Other successful queries supply the
+AllocationBase field. When the first two owners equal the base and the
+third differs, control reaches VirtualFree(base, 0, MEM_RELEASE).
+A nonzero low DWORD selects the zero return. An owner mismatch or a zero
+result reaches the fallback at 747.
+
+These claims assume x64 instruction semantics, valid query buffers,
+the loader bindings and the reported query results. They stop at the
+fallback and do not prove decommit behavior, completion of deferred
+release, Windows API semantics or the absence of concurrent changes.
 
 ## Direct import and stack argument audit
 
