@@ -1,0 +1,17 @@
+ok   arguments keep spaces and accents
+ok   environment variable
+ok   missing environment variable
+ok   create nested folders
+ok   write a file with accents in its name
+ok   read it back
+ok   missing file is NotFound
+ok   list a folder
+ok   rename
+ok   size
+ok   3 MB file round trip
+ok   remove the tree
+ok   sleep 50 ms
+ok   the clock is past 2026
+ok   8 threads share a mutex
+ok   100,000 strings in a map
+ok   200 MB of memory
