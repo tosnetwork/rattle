@@ -181,7 +181,7 @@ def heap_claims(data, routines, index):
     _, dispatch = check_linked_runtime(data, routines)
     start = dispatch + 564
     offsets = (0, 7, 11, 17, 20, 24, 26, 30, 35, 39, 45, 49)
-    if len(routines[1]) < 823:
+    if len(routines[1]) < 983:
         raise ValueError("release check outside dispatch")
     parts = tuple(tuple(data[start + a : start + b]) for a, b in pairwise(offsets))
     gate = tuple(data[dispatch + 175 : dispatch + 188])
@@ -192,7 +192,7 @@ def heap_claims(data, routines, index):
         + f"""
 mmapTargets{index} : (b : ℕ) → b + sample{index}.size ≤ 18446744073709551616
     → let pc = b + {dispatch} in
-       (pc + 823 < 18446744073709551616)
+       (pc + 983 < 18446744073709551616)
        × (pc + 188 + mmap_forward ≡ pc + 564)
        × (pc + 622 + mmap_to_error - 4294967296 ≡ pc + 408)
        × (pc + 627 + mmap_to_done - 4294967296 ≡ pc + 417)
@@ -211,7 +211,7 @@ heapBytes{index} : heap_encoding ≡ {parts}
 heapBytes{index} = refl
 
 heapText{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
-    → (i : ℕ) → i < 823
+    → (i : ℕ) → i < 983
     → resolve sample{index} (load sample{index} file blank) replacement ({dispatch} + i)
       ≡ file ({dispatch} + i)
 heapText{index} file blank replacement i bound =
