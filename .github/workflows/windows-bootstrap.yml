@@ -82,6 +82,13 @@ jobs:
           } finally {
             [IO.Directory]::Delete($stage, $true)
           }
+      - name: Test corpus reports and diagnostic rejection handling
+        working-directory: D:/rt/tools/windows
+        run: python -B -m unittest test_corpus test_projects
+      - name: Check project dependencies and expected diagnostics on Windows
+        if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
+        working-directory: D:/rt/rattle
+        run: python -B -u ../tools/windows/projects.py build/windows-native/stage3.exe
       - name: Measure standalone Windows behavior at baseline and O3
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' && (github.ref == 'refs/heads/windows/corpus' || inputs.corpus) }}
         working-directory: D:/rt/rattle
