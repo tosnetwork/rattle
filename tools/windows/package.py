@@ -84,16 +84,33 @@ def exercise(entries):
         archive(second, entries)
         if first.read_bytes() != second.read_bytes():
             raise ValueError("archives differ")
-        with ZipFile(first) as package:
-            package.extractall(folder)
         kit = folder / NAME
-        for name, data in entries.items():
-            if (kit / name).read_bytes() != data:
-                raise ValueError(f"changed after extraction: {name}")
         client = folder / "用户 workspace"
         client.mkdir()
         system = Path(os.environ["SystemRoot"]) / "System32"
         shell = system / "WindowsPowerShell/v1.0/powershell.exe"
+        subprocess.run(
+            [
+                shell,
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                KIT.parent / "install-preview.ps1",
+                "-Archive",
+                first,
+                "-Sha256",
+                digest(second.read_bytes()),
+                "-Destination",
+                kit,
+            ],
+            cwd=client,
+            check=True,
+            env=dict(os.environ, PATH=str(system)),
+            timeout=300,
+        )
+        for name, data in entries.items():
+            if (kit / name).read_bytes() != data:
+                raise ValueError(f"changed after installation: {name}")
         for name, mode in (
             ("dev", []),
             ("baseline", ["-Baseline"]),

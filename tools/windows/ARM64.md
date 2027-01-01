@@ -37,3 +37,30 @@ The reference evaluation additionally uses native character and string operation
 This experiment does not establish the source-to-MIR correspondence, the
 correctness of the compiler or Windows loader, concurrency, or general ARM64
 support. The model uses a preferred base and a synthetic initial CPU state.
+
+## Linked output adapter
+
+After the sample, use the same checker and exported tree.
+
+```powershell
+../tools/windows/arm_output.ps1 -Root C:/rt -Checker target/debug/antt.exe -Native
+```
+
+The second PE calls the same generated Rattle function, saves its result,
+and calls the pinned proposal's `frontend/write.s` with a fixed message
+of three bytes (`34 32 0a` in hex). The wrapper supplies the message.
+The program's exit code comes from the function on a successful write.
+The adapter calls GetStdHandle, WriteFile and ExitProcess through the
+linked KERNEL32 import table.
+
+AnTT checks the status, exit PC, exit code and output in the imported
+single-thread model. A full write returns 42 with all three bytes. A
+failed write exits 256 with no bytes. A short write exits 256 with the
+first two bytes. Only the full write is tested against native Windows.
+The model supplies synchronous API responses and resolved imports. These
+claims do not cover arbitrary Windows handles or concurrent writes.
+
+As a negative control the check changes only the last message byte from
+LF to an exclamation mark in memory. AnTT must reject the original success
+claim. The native check runs only the unchanged image after matching its
+digest again.
