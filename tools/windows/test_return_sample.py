@@ -177,6 +177,16 @@ class TestReturn(unittest.TestCase):
             b"frame_run",
         )
 
+    def test_wrong_frame_pc(self):
+        # Keep the bytes, decoder and stack model intact. Shift only the
+        # instruction pointer used by the projected destination rule.
+        self.reject_frame_change(
+            "destination i next (core (state sp 0 0 m))",
+            "destination i (next + 1) (core (state sp 0 0 m))",
+            b"frameFetch0",
+            b"exitRequest0",
+        )
+
     def test_wrong_frame_decoder(self):
         # Keep both the PE and the execution rule intact. Decode the
         # restore as a different instruction of the same length.
@@ -316,7 +326,8 @@ class TestReturn(unittest.TestCase):
                     elif name == "get target":
                         self.assertIn(b"in `frameControl0`", log)
                         self.assertIn(b"was not checked: exitRequest0", log)
-                        self.assertIn(b"3 rejected, 0 with holes", log)
+                        self.assertIn(b"in `frameFetch0`", log)
+                        self.assertIn(b"4 rejected, 0 with holes", log)
                     elif name in ("outer guard", "inner guard"):
                         lemma = (
                             "outerTaken0" if name == "outer guard" else "innerTaken0"

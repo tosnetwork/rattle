@@ -317,6 +317,14 @@ have separate tags for the signed guard checks. Changing the decoded
 RSP restore alone must fail the fetch theorem even when the execution
 model and PE stay unchanged.
 
+For every decoded instruction, `frameNext` must reach the next fetch
+or the final caller continuation. It adds the decoded width to the PC
+and applies the projected assembler destination rule. Both RETs read
+their return slots after the preceding writes. Each JL uses the signed
+limit comparison for that frame. The comparison tag falls through.
+Shifting the destination rule's next PC by one must break the fetch
+theorem and block the exit claim.
+
 The decoder covers only these encodings given byte-valued inputs.
 The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware
