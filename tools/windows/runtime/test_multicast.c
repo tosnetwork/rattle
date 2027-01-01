@@ -76,6 +76,8 @@ int main(void) {
   imports[SLOT_##name] = GetProcAddress(kernel, #name);                        \
   if (!imports[SLOT_##name])                                                   \
   return 3
+  IMPORT(GetStdHandle);
+  IMPORT(WriteFile);
   IMPORT(LoadLibraryA);
   IMPORT(GetProcAddress);
   IMPORT(AcquireSRWLockShared);

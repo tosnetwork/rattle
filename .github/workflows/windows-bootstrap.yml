@@ -71,6 +71,19 @@ jobs:
       - name: Check standard library, heap density, stream pairs, threads and TCP loopback
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\check_runtime.py
+      - name: Compare multicast controls on the same runner
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: tools/windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B -c "from build_runtime import offsets; from pathlib import Path; offsets(Path('port/rattle/compiler/backend/object/src/windows.rt').read_text(encoding='utf-8'),Path('.'))"
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_adapter.c -o adapter.exe
+          ./adapter.exe
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_multicast.c -o multicast.exe
+          ./multicast.exe
+          python -B multicast.py
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA

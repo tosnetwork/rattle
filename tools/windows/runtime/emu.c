@@ -1788,6 +1788,28 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
     if (n >= 0)
       return n;
     r = net_failed(st);
+    /* Branch-only diagnostic. Keep the original error and the test oracle. */
+    if (r == -101 && nr == 44 && a[4] && address[0] == 2) {
+      u8 local[128] = {0};
+      i32 room = sizeof local;
+      u32 selected = 0, written = 0;
+      i32 bytes = sizeof selected;
+      i32 bound = NET(fn_name, getsockname)(s, local, &room);
+      i32 query = NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes);
+      u32 fields[] = {f->datagrams, (u32)bound, rd32(local + 4),
+                      (u32)query,   selected,   rd32(address + 4),
+                      (u32)a[5],    (u32)flags};
+      u8 line[8 * 9];
+      for (int i = 0; i < 8; ++i) {
+        for (int j = 0; j < 8; ++j) {
+          u32 digit = (fields[i] >> (28 - 4 * j)) & 15;
+          line[9 * i + j] = digit < 10 ? '0' + digit : 'a' + digit - 10;
+        }
+        line[9 * i + 8] = i == 7 ? '\n' : ' ';
+      }
+      HANDLE err = CALL(fn_GetStdHandle, GetStdHandle)((u32)-12);
+      CALL(fn_WriteFile, WriteFile)(err, line, sizeof line, &written, 0);
+    }
     /* A datagram without an address, on a socket without a peer. */
     return r == -107 && f->datagrams ? -89 : r == -110 ? -EAGAIN : r;
   }
