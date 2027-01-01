@@ -241,6 +241,26 @@ generation. These claims assume the decoded instruction effects, valid
 stack access and no intervening writes. They do not establish an execution
 trace from the entry point or a Windows executable theorem.
 
+### Exit request in the return fixture
+
+For each image, `exitRequest` starts with the fetched Dev/O3 result or
+the Baseline stack result. The extracted comparisons form an ordered
+chain through the first 15 equality branches in dispatch. AnTT checks
+that 231 reaches the exit_group handler and that the low 32 bits of
+the projected result are 3. It checks the sign-extended process handle
+against all ones, the import offset against the TerminateProcess slot
+and the eight-byte read against the loader's replacement bytes at
+offset 448. Python checks the DLL and name, the register moves and
+the pinned runtime. The tests change only the model input after those
+checks to detect an earlier branch matching 231 and a shifted import.
+
+This assumes the launch instructions preserve the returned value in RDI,
+the stack switch succeeds, the dispatch prologue preserves EAX and RDI,
+and the import remains bound as supplied by the loader. It does not prove
+that the replacement pointer names the real API, that the API succeeds
+or that Windows reports this exit code. Native execution tests the last
+property separately.
+
 ## Local compiler preview archive
 
 Run `python -B tools/windows/package.py COMMIT` after the bootstrap,

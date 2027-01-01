@@ -61,3 +61,13 @@ pub push_keeps : (s : Core) (b pc off i : ℕ)
   → (pushed s b pc off).bytes (b + i) ≡ s.bytes (b + i)
 push_keeps s b pc off i apart room =
   (stored_writes 8 (s.register Rsp - 8) (b + (pc + 5)) s.bytes).keeps (b + i) omega
+
+abbrev pub leaf_output : Core → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+leaf_output s b pc off body value =
+    let t = pushed s b pc off in
+    let u = execute (MovAbs Rax value) (b + body + 5) 0 t in
+    (execute Ret (b + body + 6) 0 u).register Rax
+
+pub fetched_output : (s : Core) (b pc off body value : ℕ)
+  → Fetched s b pc off body value → leaf_output s b pc off body value ≡ 3
+fetched_output s b pc off body value (_, _, _, _, _, (_, _, _, _, _, _, _, result, _)) = result
