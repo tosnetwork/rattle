@@ -216,3 +216,19 @@ external seed supplies the runtime in stage 1, so the stage 1 executable
 itself is outside this check. In addition to the byte regression,
 the workflow applies the [conditional AnTT return model](mapping/README.md#return-from-tlsalloc)
 to stages 2 and 3 and the three final bank images.
+
+## Heap segment alignment on x64
+
+The segment allocator in `library/heap/src/vacant.rt` retries an
+unaligned mapping by adding the excess above the previous 2 MiB
+boundary to its length. This works best when the next mapping ends
+at the same address. For private anonymous requests from 2 MiB minus
+16 bytes up to but excluding 4 MiB, the dispatcher asks VirtualAlloc
+for top-down placement. This includes other anonymous requests of
+those sizes. Thread stack requests retain the default placement.
+The existing allocator fallback still handles gaps and races.
+
+The native bootstrap compares the complete output of
+`tests/library/pointers/heap/rebuild.rt` against `rebuild.stdout` in
+all three modes. This includes the adjacency threshold, concurrent
+allocation and reclamation, and a large allocation across rebuilds.
