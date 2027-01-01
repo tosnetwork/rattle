@@ -21,11 +21,19 @@ $words = @('build', '--unproved', '--target', 'x86_64-windows',
     '--library-crates', ($names -join ','))
 if ($Baseline) { $words += '--baseline' }
 if ($Optimize) { $words += '-O3' }
-foreach ($row in $rows) {
-    $name, $relative = $row -split '=', 2
-    $words += "$name=$PSScriptRoot\$relative"
+# Embedded source locations must not include the kit installation directory.
+# Keep external sources and the caller's output anchored to their original paths.
+$prefix = $PSScriptRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+if ($src.StartsWith($prefix, [StringComparison]::Ordinal)) {
+    $src = $src.Substring($prefix.Length).Replace('\\', '/')
 }
+$words += $rows
 $words += "app=$src,core,std"
-& (Join-Path $PSScriptRoot 'rattle.exe') @words
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    & (Join-Path $PSScriptRoot 'rattle.exe') @words
+} finally {
+    Pop-Location
+}
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (!(Test-Path -LiteralPath $dest -PathType Leaf)) { throw 'Compiler returned no executable' }
