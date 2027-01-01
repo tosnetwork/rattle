@@ -25,7 +25,41 @@ static u64 cell[2];
     }                                                                          \
   } while (0)
 
-int main(void) {
+static int long_paths(void) {
+  char name[101], path[4096], initial[4096];
+  for (int i = 0; i < 100; i++)
+    name[i] = 'd';
+  name[100] = 0;
+  i64 length = REQUEST(79, (i64)initial, sizeof initial);
+  if (length <= 0 || length > 3600)
+    return 4;
+  for (int depth = 1; depth <= 4; ++depth) {
+    printf("depth %d expected path bytes %lld\n", depth, length + 101 * depth);
+    EXPECT(0, REQUEST(83, (i64)name));
+    EXPECT(0, REQUEST(80, (i64)name));
+    EXPECT(length + 101 * depth, REQUEST(79, (i64)path, sizeof path));
+    for (int i = 0; i < length - 1; ++i)
+      EXPECT(initial[i], path[i]);
+    for (int i = 0; i < depth * 101; ++i)
+      EXPECT(i % 101 ? 'd' : '/', path[length - 1 + i]);
+  }
+  EXPECT(3, REQUEST(2, (i64) "leaf", O_CREAT | O_WRONLY));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(3, REQUEST(2, (i64) ".", O_DIRECTORY));
+  if (REQUEST(217, 3, (i64)path, sizeof path) <= 0)
+    return 5;
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "leaf"));
+  for (int depth = 4; depth; --depth) {
+    EXPECT(0, REQUEST(80, (i64) ".."));
+    EXPECT(0, REQUEST(84, (i64)name));
+  }
+  EXPECT(length, REQUEST(79, (i64)path, sizeof path));
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  (void)argv;
   HANDLE kernel = LoadLibraryA("kernel32.dll");
   if (!kernel)
     return 2;
@@ -48,6 +82,8 @@ int main(void) {
   IMPORT(GetFileInformationByHandleEx);
   IMPORT(DeleteFileW);
   IMPORT(CreateDirectoryW);
+  IMPORT(GetCurrentDirectoryW);
+  IMPORT(SetCurrentDirectoryW);
   IMPORT(RemoveDirectoryW);
   IMPORT(VirtualAlloc);
   IMPORT(VirtualFree);
@@ -57,6 +93,8 @@ int main(void) {
   /* Leave standard descriptors occupied so the runtime closes the test file. */
   for (int i = 0; i < 3; ++i)
     state.fds[i].kind = K_NULL;
+  if (argc == 2)
+    return long_paths();
   EXPECT(3, REQUEST(2, (i64) "clock", O_CREAT | O_WRONLY));
   i64 times[4] = {-6, 999999750, 2000000000, 999999999};
   EXPECT(0, REQUEST(280, 3, (i64) "", (i64)times, AT_EMPTY_PATH));

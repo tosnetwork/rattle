@@ -3,7 +3,7 @@ name: Windows native link operations
 on:
   workflow_dispatch:
   push:
-    branches: [windows/native-links, windows/path-cases]
+    branches: [windows/native-links, windows/path-cases, windows/path-probe]
 permissions:
   contents: read
 jobs:
@@ -30,3 +30,26 @@ jobs:
           $scratch = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
           Set-Location $scratch
           & $exe
+
+      - name: Compare current directory traversal with and without a long path manifest
+        working-directory: tools/windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Get-ItemPropertyValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_links.c -o aware.exe -Xlinker /MANIFEST:EMBED -Xlinker /MANIFESTINPUT:runtime/long.manifest
+          foreach ($image in 'links.exe','aware.exe') {
+            $exe = (Resolve-Path $image).Path
+            $scratch = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
+            Push-Location $scratch
+            try {
+              $PSNativeCommandUseErrorActionPreference = $false
+              & $exe long
+              $code = $LASTEXITCODE
+              Write-Host "$image exit $code"
+              if ($image -eq 'aware.exe' -and $code) { throw 'Long-path traversal failed' }
+            } finally {
+              Pop-Location
+              Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
+            }
+          }
