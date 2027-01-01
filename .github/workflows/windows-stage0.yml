@@ -3,7 +3,7 @@ name: Experimental ARM64 Windows reference build
 on:
   workflow_dispatch:
   push:
-    branches: [windows/arm-stage0]
+    branches: [windows/arm-stage0, windows/arm-output]
 permissions:
   contents: read
 env:
@@ -45,3 +45,6 @@ jobs:
       - name: Compile, check linked ARM64 bytes, reject a changed entry and compare with Windows
         shell: pwsh
         run: ./tools/windows/arm_sample.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker antt/target/debug/antt.exe -Native
+      - name: Check ARM64 WriteFile outcomes and compare normal output with Windows
+        shell: pwsh
+        run: ./tools/windows/arm_output.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker antt/target/debug/antt.exe -Native
