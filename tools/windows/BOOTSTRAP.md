@@ -178,7 +178,7 @@ python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
 AnTT checks the Dev/O3 constant-return bytes, relative target arithmetic
 and text preservation under the mapping model. Python checks the launch
 sequence, dispatch selector, handler and TerminateProcess import. Negative
-tests change five Dev and eight Baseline fields without executing any changed image. This follows
+tests change seven Dev and eight Baseline fields without executing any changed image. This follows
 the linked-code comparison in community proposal 1704 at `5cb489f86`.
 The check trusts the extraction, runtime bytes and x64 interpretation.
 It does not prove the intervening execution, Windows process semantics
@@ -191,11 +191,26 @@ for register updates, sign extension, calls, execution, destinations and
 instruction preconditions. The image must fit below the model's 47-bit
 user address limit. With eight accessible bytes below RSP, the return
 target is the instruction after the call, RSP is restored and RAX is 3.
-Only the pushed word may change in memory. This assumes disjoint writable
-stack and code, valid instruction fetch, no interference and the translation
-of the pinned bytes to these three instructions. It omits other registers,
+Only the pushed word may change in memory. The projection omits other registers,
 flags, fault handling and the system exit path. The projection has no
 general equivalence proof to the full assembler semantics.
+
+The `leafFetch` theorem connects that result to the five bytes of the
+relative call and the six bytes of the function in the linked PE.
+It assumes the extracted file bytes, the resolved mapping of the text
+section at the call and a pushed word disjoint from the image. It checks
+E8 and its four little-endian displacement bytes before the push, B8
+and its four immediate bytes after the push, and C3 after the move.
+Changing either body opcode must fail both the original byte check and
+this fetch check. A bad value or call target prevents the execution
+lemma from being proved, so the dependent fetch lemma cannot be checked.
+A separate test reverses only the four file bytes for the relative displacement,
+leaving the decoded operand unchanged. Only the fetch lemma must fail.
+
+These three encodings follow the assembler's `specs/Encoding.antt`.
+The model assumes x64 mode, executable text, valid writable stack access
+and no interference. It does not verify a general x64 decoder, prove that
+startup reaches this call or derive Windows process behavior.
 
 In Baseline, let `s` denote RSP on entry to main and `limit` denote R15.
 The checked prologues save RBP and subtract 80 bytes from the new frame

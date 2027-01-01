@@ -30,3 +30,34 @@ leaf_run s next offset body value room fits valid dest result =
         (stored 8 (s.register Rsp - 8) next s.bytes)) = rw back fits in
     ((target, room), dest, tt, refl, ok, back, top, result,
      stored_writes 8 (s.register Rsp - 8) next s.bytes)
+
+-- Exact encodings for E8 cd, B8 id and C3 only. Byte addresses here
+-- are RVAs. Each fetch uses the memory of its own instruction state.
+abbrev pub Encoded32 : (ℕ → ℕ) → ℕ → ℕ → ℕ → Type 0
+Encoded32 mem b p n =
+    (mem (b + (p + 1)) ≡ n % 256)
+      × (mem (b + (p + 2)) ≡ n / 256 % 256)
+      × (mem (b + (p + 3)) ≡ n / 65536 % 256)
+      × (mem (b + (p + 4)) ≡ n / 16777216 % 256)
+      × (n < 4294967296)
+
+abbrev pub pushed : Core → ℕ → ℕ → ℕ → Core
+pushed s b pc off = execute (Relative Call off) (b + (pc + 5)) 0 s
+
+abbrev pub Fetched : Core → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Fetched s b pc off body value =
+    let t = pushed s b pc off in
+    let u = execute (MovAbs Rax value) (b + body + 5) 0 t in
+    (s.bytes (b + pc) ≡ 232)
+      × Encoded32 s.bytes b pc off
+      × (t.bytes (b + body) ≡ 184)
+      × Encoded32 t.bytes b body value
+      × (u.bytes (b + (body + 5)) ≡ 195)
+      × LeafResult s (b + (pc + 5)) off (b + body) value
+
+pub push_keeps : (s : Core) (b pc off i : ℕ)
+  → (b + i < s.register Rsp - 8) ⊎ (s.register Rsp ≤ b + i)
+  → 8 ≤ s.register Rsp
+  → (pushed s b pc off).bytes (b + i) ≡ s.bytes (b + i)
+push_keeps s b pc off i apart room =
+  (stored_writes 8 (s.register Rsp - 8) (b + (pc + 5)) s.bytes).keeps (b + i) omega

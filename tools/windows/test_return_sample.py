@@ -27,6 +27,8 @@ class TestReturn(unittest.TestCase):
         text = unpack_from("<I", data, opt + 292)[0]
         call = start - 7 + 1543
         cases = (
+            ("mov opcode", text, "TypeMismatch: in `returnBody0`"),
+            ("ret opcode", text + 5, "TypeMismatch: in `returnBody0`"),
             ("result", text + 1, "TypeMismatch: in `returnBody0`"),
             ("main", call + 1, "TacticRefused: in `returnCalls0`"),
             ("dispatch", call + 19, "TacticRefused: in `returnCalls0`"),
@@ -38,6 +40,36 @@ class TestReturn(unittest.TestCase):
             ),
         )
         self.replay(image, "--return-sample", cases)
+
+    def test_reversed_displacement(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from leaf_fetch import fetch_claim
+
+        def reverse(data, index, call, body, offset, value):
+            # Only the file premises change. The PE and decoded operand stay intact.
+            raw = bytearray(data)
+            raw[call + 1 : call + 5] = reversed(raw[call + 1 : call + 5])
+            return fetch_claim(raw, index, call, body, offset, value)
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("leaf_fetch.fetch_claim", reverse),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [Path(os.environ["RETURN_IMAGE"])],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                return_sample=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"TypeMismatch: in `leafFetch0`", log)
+        self.assertIn(b"1 rejected, 0 with holes", log)
 
     def test_baseline_result(self):
         image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
@@ -93,6 +125,12 @@ class TestReturn(unittest.TestCase):
                     if name in ("result", "main"):
                         kind = "TypeMismatch" if name == "result" else "TacticRefused"
                         self.assertIn(f"{kind}: in `leafExecution0`".encode(), log)
+                        self.assertIn(b"was not checked: leafFetch0", log)
+                        self.assertIn(b"3 rejected, 0 with holes", log)
+                    elif name in ("mov opcode", "ret opcode"):
+                        expected = 184 if name == "mov opcode" else 195
+                        self.assertIn(f"file {offset} ≡ {expected}".encode(), log)
+                        self.assertIn(b"(in `leafFetch0`)", log)
                         self.assertIn(b"2 rejected, 0 with holes", log)
                     elif not diagnostic.startswith("ValueError"):
                         self.assertIn(b"1 rejected, 0 with holes", log)

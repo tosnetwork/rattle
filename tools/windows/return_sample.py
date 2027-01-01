@@ -55,6 +55,8 @@ def claims(data, routines, index, *, baseline=False):
 
         main, model = frames(data, text, start - 7, call, dispatch, index)
     else:
+        from leaf_fetch import fetch_claim
+
         main = text
         immediate = unpack_from("<I", data, text + 1)[0]
         body = tuple(data[text : text + 6])
@@ -74,6 +76,7 @@ leafExecution{index} s b room fits =
     room omega omega omega refl
 
 """
+        model += fetch_claim(data, index, call, main, back, immediate)
     return (
         model
         + f"""
