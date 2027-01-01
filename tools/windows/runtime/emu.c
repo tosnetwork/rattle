@@ -1407,14 +1407,16 @@ static i64 stream_pair(void **iat, struct state *st, i32 family, i32 kind,
     r = net_failed(st);
     if (r != -EAGAIN)
       goto cleanup;
-    struct wsapoll poll = {client, 0x10, 0};
-    i32 n = NET(fn_WSAPoll, WSAPoll)(&poll, 1, 5000);
-    if (n < 0)
-      goto failed;
-    if (!n || !(poll.revents & 0x10)) {
-      r = n ? -EIO : -110;
-      goto cleanup;
-    }
+  }
+  /* A writable client need not have reached the accept queue. Wait for
+   * the listener even when connect completed immediately. */
+  struct wsapoll poll = {listener, 0x100, 0};
+  i32 n = NET(fn_WSAPoll, WSAPoll)(&poll, 1, 5000);
+  if (n < 0)
+    goto failed;
+  if (!n || !(poll.revents & 0x100)) {
+    r = n ? -EIO : -110;
+    goto cleanup;
   }
   size = sizeof bound;
   if (NET(fn_name, getpeername)(client, bound, &size))
