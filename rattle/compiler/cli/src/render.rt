@@ -17,6 +17,10 @@ pub fn warnings(session: &Session) -> String {
         if !here.is_empty() {
             report.push_str("warning: unreachable match arm\n");
             report.push_str(&here);
+            if arm == binding {
+                report.push_str("note: this macro also generates a binding that matches every value\n");
+                continue;
+            }
             let reason = "this binding matches every value";
             report.push_str(&excerpt_in(session, module, binding, Some(reason)));
         }

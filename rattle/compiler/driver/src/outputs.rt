@@ -175,11 +175,20 @@ impl Session {
                 if warnings.len() >= limits::MAX_PRINTED_ERRORS {
                     return warnings;
                 }
-                // A macro can map both patterns to the same call.
-                if arm != binding && let Some((module, item)) = self.written(id) {
+                if let Some((mut module, item)) = self.written(id) {
                     let start = item.span().start();
-                    let arm = crate::error::moved(arm, 0, start);
-                    let binding = crate::error::moved(binding, 0, start);
+                    let mut arm = crate::error::moved(arm, 0, start);
+                    let mut binding = crate::error::moved(binding, 0, start);
+                    // An item macro has its own file, possibly inside another expansion.
+                    for it in self.expansions().iter().rev() {
+                        if it.id == module {
+                            let input = it.file.file().input();
+                            let start = it.span.start();
+                            arm = crate::error::moved(it.origins.trace(input, arm).in_item, 0, start);
+                            binding = crate::error::moved(it.origins.trace(input, binding).in_item, 0, start);
+                            module = it.parent;
+                        }
+                    }
                     warnings.push((module, arm, binding));
                 }
             }

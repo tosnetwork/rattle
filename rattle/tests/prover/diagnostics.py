@@ -81,6 +81,40 @@ def run():
         if found != ok:
             raise ValueError(found)
 
+    item = work / "item.rs"
+    item.write_text(
+        "macro_rules! outer { ($($t:tt)*) => { inner! { $($t)* } }; }\n"
+        "macro_rules! inner { ($($t:tt)*) => { fn main() -> u8 { match 1u8 { $($t)* } } }; }\n"
+        "outer! {\n    value => 0,\n    1 => 1,\n}\n",
+        encoding="utf-8",
+    )
+    found = invoke(
+        "build",
+        ["--unproved", f"app={item}"],
+        status=0,
+        expected=(b"warning: unreachable match arm", b"item.rs:5:5", b"item.rs:4:5"),
+    )
+    if found != ok:
+        raise ValueError(found)
+
+    item.write_text(
+        "macro_rules! make { () => { fn main() -> u8 { match 1u8 { x => 0, 1 => 1 } } }; }\n"
+        "make!();\n",
+        encoding="utf-8",
+    )
+    found = invoke(
+        "build",
+        ["--unproved", f"app={item}"],
+        status=0,
+        expected=(
+            b"warning: unreachable match arm",
+            b"item.rs:2:1",
+            b"note: this macro",
+        ),
+    )
+    if found != ok:
+        raise ValueError(found)
+
     for options in (
         ["--incremental"],
         ["--watch"],
