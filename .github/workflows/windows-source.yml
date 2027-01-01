@@ -1,0 +1,29 @@
+# Copyright 2026 TOS Network
+name: Windows source export
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/windows-source]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exercise Git without link privileges
+        run: python -B -m unittest discover -s tools/windows
+      - name: Export the selected revision
+        run: python -B tools/windows/export.py C:\rt-src
+      - name: Compare copies of the AnTT standard library
+        shell: pwsh
+        run: |
+          $expected = (Get-FileHash antt/third_party/lean4/lib/src/List.antt).Hash
+          foreach ($path in 'C:\rt-src\antt\lib\src\List.antt', 'C:\rt-src\rattle\antt\lib\src\List.antt') {
+            if ((Get-Item $path).LinkType -or (Get-FileHash $path).Hash -ne $expected) {
+              throw "Incorrect AnTT library copy at $path"
+            }
+          }
