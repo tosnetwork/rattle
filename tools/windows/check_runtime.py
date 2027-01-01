@@ -60,16 +60,17 @@ def exercise(program, fixture):
 
 
 def check_library_cases(compiler, work, libs, sources):
-    for name in ("threads", "sockets", "stream_pair", "rebuild", "file_links"):
+    for name in ("threads", "sockets", "stream_pair", "rebuild", "file_links", "long"):
         if name == "stream_pair":
             source = Path("../tools/windows/stream_pair.rt")
             expected = ["stream pairs passed"]
         elif name == "file_links":
             source = Path("../tools/windows/file_links.rt")
             expected = ["file links passed"]
-        elif name == "rebuild":
+        elif name in ("long", "rebuild"):
+            subdir = "paths" if name == "long" else "pointers/heap"
             source = copy_case(
-                Path("tests/library/pointers/heap/rebuild.rt"), sources / name
+                Path(f"tests/library/{subdir}/{name}.rt"), sources / name
             )
             expected = (
                 source.with_suffix(".stdout").read_text(encoding="utf-8").splitlines()
@@ -85,7 +86,9 @@ def check_library_cases(compiler, work, libs, sources):
             compile_program(compiler, output, inputs, name, level, 4)
             with TemporaryDirectory() as directory:
                 run = subprocess.run(
-                    [output.resolve()],
+                    [output.resolve(), directory]
+                    if name == "long"
+                    else [output.resolve()],
                     cwd=directory,
                     timeout=120,
                     capture_output=True,

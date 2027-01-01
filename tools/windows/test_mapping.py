@@ -81,7 +81,75 @@ def startup_fixture():
     return data
 
 
+def manifest_fixture():
+    from pe import MANIFEST
+
+    data = fixture()
+    data.extend(bytes(4096))
+    pack_into("<H", data, 70, 5)
+    pack_into("<I", data, 144, 0x12000)
+    pack_into("<II", data, 216, 0x11000, 88 + len(MANIFEST))
+    pack_into(
+        "<8sIIII12xI", data, 488, b".rsrc", 4096, 0x11000, 4096, 0x5000, 0x40000040
+    )
+    for i, (key, target) in enumerate(((24, 0x80000018), (1, 0x80000030), (0, 72))):
+        pack_into("<HII", data, 0x500E + 24 * i, 1, key, target)
+    pack_into("<II", data, 0x5048, 0x11058, len(MANIFEST))
+    data[0x5058 : 0x5058 + len(MANIFEST)] = MANIFEST
+    return data
+
+
 class MappingTests(unittest.TestCase):
+    def test_long_path_manifest(self):
+        with self.assertRaisesRegex(ValueError, "missing manifest"):
+            check_image(fixture(), require_manifest=True)
+        data = manifest_fixture()
+        check_image(data, require_manifest=True)
+        for offset in (16, 20, 40, 64, 72, 76, 88, 4095):
+            with self.subTest(offset=offset):
+                broken = data.copy()
+                broken[0x5000 + offset] ^= 1
+                with self.assertRaisesRegex(ValueError, "manifest resource"):
+                    check_image(broken)
+
+    @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
+    def test_resource_binding_limit(self):
+        from check_mapping import HERE, PROJECT, instance
+
+        claim = instance(manifest_fixture(), 0)
+        # Let binding overwrite one byte of .rsrc in both the theorem
+        # statement and its application. The pre-binding claim still holds.
+        limit = "replacement 69632 (69632 + i)"
+        self.assertEqual(claim.count(limit), 2)
+        with TemporaryDirectory(dir=HERE) as folder:
+            root = Path(folder)
+            project = "antt-project.json"
+            (root / project).write_bytes((PROJECT / project).read_bytes())
+            (root / "src").mkdir()
+            model = (PROJECT / "src/Lib.antt").read_text(encoding="utf-8")
+            for end in (69632, 69633):
+                altered = claim.replace(limit, f"replacement {end} (69632 + i)")
+                (root / "src/Lib.antt").write_text(
+                    model + altered, encoding="utf-8", newline="\n"
+                )
+                result = subprocess.run(
+                    [
+                        os.environ["MAPPING_ANTT"],
+                        "check",
+                        "--no-cache",
+                        "-j",
+                        "4",
+                        root / "src",
+                    ],
+                    check=False,
+                    capture_output=True,
+                )
+                self.assertEqual(
+                    result.returncode, int(end > 69632), result.stdout[:1000]
+                )
+                if end > 69632:
+                    self.assertIn(b"boundResource0", result.stdout)
+
     def test_layout(self):
         data = fixture()
         check_image(data)

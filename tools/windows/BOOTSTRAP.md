@@ -81,10 +81,14 @@ the bank example in Dev, explicit `--baseline` and `-O3` modes with target check
 copy includes an explicit Windows target declaration. Each program must
 exit successfully with the exact expected output.
 
-The PE layout test checks the current four-section console format, entry
+The PE layout test checks the console layout, entry
 point, permissions, import descriptors and address tables. The runtime
 initializes its own pointers. This layout has no base relocation directory.
-The test rejects modifications to six layout fields. It cannot detect an
+The seed may emit four sections. Later stages and bank images must include
+a fifth, read-only resource section with the exact application manifest.
+The manifest opts into long paths on hosts with LongPathsEnabled set.
+The compiler never changes host policy. See [Microsoft’s path length requirements](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation).
+The test rejects changes to the layout and manifest. It cannot detect an
 arbitrary instruction change or prove that runtime fixups are correct.
 
 The final compiler must reject unsupported proof commands, omitted
@@ -95,7 +99,7 @@ require separate work on the target model and the linked bytes.
 ## Checking the resulting programs
 
 After all three stages finish, use an x64 Visual Studio developer PowerShell
-in the exported tree. The mapping check assumes the experimental four-section
+in the exported tree. The mapping check assumes the experimental console
 layout. See [its trust boundary](mapping/README.md).
 
 ```powershell

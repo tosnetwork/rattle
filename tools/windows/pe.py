@@ -5,7 +5,7 @@ This only tests the layout used by codegen/targets/src/pe.rt. It does not
 establish the semantics of any code, including runtime pointer fixups.
 """
 
-from struct import unpack_from
+from struct import pack, unpack_from
 
 PAGE = 4096
 SECTIONS = [
@@ -21,15 +21,35 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check_image(data):
+MANIFEST = (
+    b"<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'>"
+    b"<application xmlns='urn:schemas-microsoft-com:asm.v3'><windowsSettings>"
+    b"<longPathAware xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>"
+    b"true</longPathAware></windowsSettings></application></assembly>"
+)
+
+
+def check_manifest(section, base, directory):
+    entries = b"".join(
+        pack("<14xHII", 1, key, target)
+        for key, target in ((24, 0x80000018), (1, 0x80000030), (0, 72))
+    )
+    payload = entries + pack("<4I", base + 88, len(MANIFEST), 0, 0) + MANIFEST
+    require(directory == (base, len(payload)), "resource directory")
+    require(section == payload.ljust(PAGE, b"\0"), "manifest resource")
+
+
+def check_image(data, *, require_manifest=False):
     require(len(data) >= PAGE and data[:2] == b"MZ", "DOS header")
     pe = unpack_from("<I", data, 60)[0]
     require(pe == 64 and data[pe : pe + 4] == b"PE\0\0", "PE signature")
     machine, count, timestamp, _, _, size, flags = unpack_from("<HHIIIHH", data, pe + 4)
     require(
-        (machine, count, timestamp, size, flags) == (0x8664, 4, 0, 240, 0x22),
+        (machine, timestamp, size, flags) == (0x8664, 0, 240, 0x22) and count in (4, 5),
         "x64 COFF header",
     )
+    # The external seed still emits the four-section first stage.
+    require(not require_manifest or count == 5, "missing manifest")
     opt = pe + 24
     require(unpack_from("<H", data, opt)[0] == 0x20B, "PE32+ magic")
     require(unpack_from("<H", data, opt + 68)[0] == 3, "console subsystem")
@@ -39,7 +59,9 @@ def check_image(data):
     image_size, headers = unpack_from("<II", data, opt + 56)
     require(headers == PAGE, "header size")
     position = address = PAGE
-    for i, (name, rights) in enumerate(SECTIONS):
+    sections = SECTIONS + ([(b".rsrc", 0x40000040)] if count == 5 else [])
+    directories = [unpack_from("<II", data, opt + 112 + 8 * i) for i in range(16)]
+    for i, (name, rights) in enumerate(sections):
         section = opt + size + 40 * i
         label, virtual, rva, length, offset = unpack_from("<8sIIII", data, section)
         require(label.rstrip(b"\0") == name, "section name")
@@ -54,14 +76,19 @@ def check_image(data):
             require(virtual == length, "unexpected zero fill")
         if name == b".text":
             require(code == rva and rva <= entry < rva + length, "entry point")
+        if name == b".idata":
+            imports = data[offset : offset + length]
+            imports_rva = rva
+        if name == b".rsrc":
+            require(length == PAGE, "resource extent")
+            check_manifest(data[offset : offset + length], rva, directories[2])
         position += length
         address += virtual
     require(position == len(data) and address == image_size, "file or image extent")
-    directories = [unpack_from("<II", data, opt + 112 + 8 * i) for i in range(16)]
     for i, pair in enumerate(directories):
-        if i not in (1, 12):
+        if i not in (1, 12) and not (count == 5 and i == 2):
             require(pair == (0, 0), f"unexpected directory {i}")
-    return check_imports(data[offset:], rva, directories[1], directories[12])
+    return check_imports(imports, imports_rva, directories[1], directories[12])
 
 
 def check_imports(section, base, descriptors, table):

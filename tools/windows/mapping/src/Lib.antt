@@ -1,8 +1,8 @@
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 
--- Four-section console layout before the loader resolves imports.
--- Positions are byte offsets. Only the import section moves in memory.
+-- Console layout before the loader resolves imports.
+-- Positions are byte offsets. Imports and any trailing resources move together in memory.
 from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
@@ -68,10 +68,25 @@ entry_at_base s file blank base fits =
     let copy = text_copy s file blank s.entry s.start s.limit in
     let offset : (base + s.entry) - base ≡ s.entry = omega in (omega, copy.0, rw offset copy.1)
 
--- Arbitrary replacement of the entire import section models a loader
--- that confines its writes to that section.
+-- Allow arbitrary replacement from the import section to the image end.
+-- This includes any trailing resources and only preserves earlier cells.
 unfoldable pub resolve : {A : Type 0} → Layout → (ℕ → A) → (ℕ → A) → ℕ → A
 resolve s image replacement i = cond (ltb i s.imports) (image i) (replacement (i - s.imports))
+
+-- A loader whose writes stop at the end of .idata also leaves .rsrc
+-- unchanged. Keep the broader resolve model for the existing text proofs.
+unfoldable pub bind_imports :
+    {A : Type 0} → Layout → (ℕ → A) → (ℕ → A) → ℕ → ℕ → A
+bind_imports s image replacement limit i =
+    cond (ltb i limit) (resolve s image replacement i) (image i)
+
+pub bound_resource :
+    {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    (limit i : ℕ) → s.imports ≤ limit → limit ≤ i → i < s.size
+    → bind_imports s (load s file blank) replacement limit i ≡ file (s.zeros + (i - s.imports))
+unfolding bind_imports
+bound_resource s file blank replacement limit i starts lo hi =
+    rw ((ltb-eq-false_iff i limit).1 lo) (import_copy s file blank i omega hi).1
 
 pub resolved_text :
     {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (replacement : ℕ → A) (i : ℕ)

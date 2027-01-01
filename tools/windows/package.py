@@ -27,7 +27,7 @@ def contents(revision, work):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected the full Git commit")
     compiler = (work / "stage3.exe").read_bytes()
-    check_image(compiler)
+    check_image(compiler, require_manifest=True)
     if compiler != (work / "stage2.exe").read_bytes():
         raise ValueError("optimized compiler stages differ")
     entries = {
@@ -133,7 +133,7 @@ def exercise(entries):
                 env=dict(os.environ, PATH=str(system)),
                 timeout=300,
             )
-            check_image(output.read_bytes())
+            check_image(output.read_bytes(), require_manifest=True)
             result = subprocess.check_output([output], cwd=client, timeout=30)
             if result != entries["example/expected.txt"]:
                 raise ValueError(f"unexpected example output {result!r}")
