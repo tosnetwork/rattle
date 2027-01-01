@@ -99,7 +99,8 @@ class TestReturn(unittest.TestCase):
         log = raised.exception.stdout + raised.exception.stderr
         self.assertEqual(raised.exception.returncode, 1, log)
         self.assertIn(b"TypeMismatch: in `leafFetch0`", log)
-        self.assertIn(b"1 rejected, 0 with holes", log)
+        self.assertIn(b"was not checked: exitRequest0", log)
+        self.assertIn(b"2 rejected, 0 with holes", log)
 
     def test_exit_dispatch(self):
         from functools import partial
@@ -107,9 +108,12 @@ class TestReturn(unittest.TestCase):
 
         from check_mapping import check
         from exit_route import route
+        from leaf_fetch import fetch_inputs
 
         capture = partial(subprocess.run, capture_output=True, timeout=300)
         for offset, expected, changed, failure in (
+            # Change only the exit theorem's premise about the MOV immediate.
+            (None, 3, 7, b"exitRequest0"),
             (288, 202, 231, b"exitChoice0"),
             (1606, 176, 184, b"exitWord0"),
         ):
@@ -129,6 +133,14 @@ class TestReturn(unittest.TestCase):
                     new=changed,
                 ):
                     raw = bytearray(data)
+                    if pos is None:
+                        self.assertEqual(raw[main + 1], old)
+                        raw[main + 1] = new
+                        inputs = fetch_inputs(raw, index, call, main)
+                        with patch("exit_route.fetch_inputs", return_value=inputs):
+                            return route(
+                                data, index, call, dispatch, iat, main, back, baseline
+                            )
                     self.assertEqual(raw[dispatch + pos], old)
                     raw[dispatch + pos] = new
                     return route(raw, index, call, dispatch, iat, main, back, baseline)
@@ -147,6 +159,9 @@ class TestReturn(unittest.TestCase):
                 log = raised.exception.stdout + raised.exception.stderr
                 self.assertEqual(raised.exception.returncode, 1, log)
                 self.assertIn(b"in `" + failure + b"`", log)
+                if offset is None:
+                    self.assertIn(b"1 rejected, 0 with holes", log)
+                    continue
                 if offset == 288:
                     self.assertIn(b"was not checked: exitRequest0", log)
                 else:
@@ -207,13 +222,17 @@ class TestReturn(unittest.TestCase):
                     if name in ("result", "main"):
                         kind = "TypeMismatch" if name == "result" else "TacticRefused"
                         self.assertIn(f"{kind}: in `leafExecution0`".encode(), log)
-                        self.assertIn(b"was not checked: leafFetch0", log)
-                        self.assertIn(b"3 rejected, 0 with holes", log)
+                        self.assertIn(
+                            b"were not checked: leafFetch0, exitRequest0 (via leafFetch0)",
+                            log,
+                        )
+                        self.assertIn(b"4 rejected, 0 with holes", log)
                     elif name in ("mov opcode", "ret opcode"):
                         expected = 184 if name == "mov opcode" else 195
                         self.assertIn(f"file {offset} ≡ {expected}".encode(), log)
                         self.assertIn(b"(in `leafFetch0`)", log)
-                        self.assertIn(b"2 rejected, 0 with holes", log)
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"3 rejected, 0 with holes", log)
                     elif name == "immediate":
                         self.assertIn(b"was not checked: exitRequest0", log)
                         self.assertIn(b"2 rejected, 0 with holes", log)
