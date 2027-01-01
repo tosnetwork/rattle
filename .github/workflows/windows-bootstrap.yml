@@ -142,7 +142,16 @@ jobs:
         run: python -B -u ../tools/windows/corpus.py build/windows-native/stage3.exe build/corpus.jsonl
       - name: Check Linux-target Rattle contracts with the Windows proof host
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
+        id: contracts
         run: python -B -u D:\rt\tools\windows\prover.py
+      - name: Reject five linked return sample mutations
+        if: ${{ !cancelled() && steps.contracts.outcome == 'success' }}
+        working-directory: D:/rt/rattle
+        env:
+          RETURN_IMAGE: build/proof-host/return-sample/dev.exe
+          RETURN_BLOBS: compiler/backend/runtime_windows/src/blobs.rt
+          RETURN_ANTT: ../antt/target/debug/antt.exe
+        run: python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
       - name: Stage the unproved preview for an independent Windows host
         id: transfer
         if: github.ref == 'refs/heads/windows/clean-install'
