@@ -1,5 +1,5 @@
 # Copyright 2026 TOS Network
-"""Check partial unmap across protection boundaries on native x64 Windows."""
+"""Check partial unmap and deferred thread stack release on native x64 Windows."""
 
 import os
 import subprocess
@@ -21,28 +21,44 @@ def run(checker):
         for key, path, deps in graph(work)
         if key in LIBRARIES.split(",")
     ]
-    inputs.append("decommit=../tools/windows/decommit.rt,core,std")
-    images = []
-    for level in LEVELS:
-        image = work / f"decommit-{level}.exe"
-        compile_program(
-            compiler,
-            image,
-            inputs,
+    images = {}
+    for crate, functions, expected in (
+        (
             "decommit",
-            level,
-            4,
-            dll=Path("kernel32.dll:VirtualProtect,VirtualQuery,VirtualFree"),
-        )
-        images.append(image)
-    check(checker, images, heap=Path("compiler/backend/runtime_windows/src/blobs.rt"))
-    for image in images:
+            "VirtualProtect,VirtualQuery,VirtualFree",
+            b"partial release passed\n",
+        ),
+        (
+            "stack_exit",
+            "GetCurrentThreadId,OpenThread,WaitForSingleObject,CloseHandle,VirtualQuery",
+            b"worker stack released\n",
+        ),
+    ):
+        source = f"{crate}=../tools/windows/{crate}.rt,core,std"
+        for level in LEVELS:
+            image = work / f"{crate}-{level}.exe"
+            compile_program(
+                compiler,
+                image,
+                [*inputs, source],
+                crate,
+                level,
+                4,
+                dll=Path(f"kernel32.dll:{functions}"),
+            )
+            images[image] = expected
+    check(
+        checker,
+        list(images),
+        heap=Path("compiler/backend/runtime_windows/src/blobs.rt"),
+    )
+    for image, expected in images.items():
         result = subprocess.run(
             [image.resolve()], timeout=60, check=True, capture_output=True
         )
-        if result.stderr or result.stdout != b"partial release passed\n":
+        if result.stderr or result.stdout != expected:
             raise ValueError(result)
-        print(image, "partial release passed for 3 and 64 pages", flush=True)
+        print(image, expected.decode().strip(), flush=True)
 
 
 if __name__ == "__main__":
