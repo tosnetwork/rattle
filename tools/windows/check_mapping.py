@@ -250,6 +250,16 @@ def check(
             from heap_cases import selector_checks
 
             model += selector_checks()
+        if baseline_return:
+            from stack_memory import stack_source
+
+            model = (
+                "mod Stack\nfrom WindowsMapping.Stack use StackResult, stack_roundtrip\n"
+                + model
+            )
+            (root / "src/Stack.antt").write_text(
+                stack_source(), encoding="utf-8", newline="\n"
+            )
         digests = []
         for index, image in enumerate(images):
             data = image.read_bytes()

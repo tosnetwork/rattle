@@ -92,3 +92,60 @@ class TestReturn(unittest.TestCase):
                     self.assertIn(diagnostic.encode(), log)
                     if not diagnostic.startswith("ValueError"):
                         self.assertIn(b"1 rejected, 0 with holes", log)
+
+
+class StackModel(unittest.TestCase):
+    def test_changed_assembler(self):
+        from unittest.mock import patch
+
+        import stack_memory
+
+        with TemporaryDirectory() as directory:
+            temp = Path(directory)
+            for rel in ("specs/Machine.antt", "lemmas/Bytes.antt"):
+                path = temp / rel
+                path.parent.mkdir()
+                original = (stack_memory.ASSEMBLER / rel).read_bytes()
+                path.write_bytes(b"\n" + original)
+                with (
+                    patch.object(stack_memory, "ASSEMBLER", temp),
+                    self.assertRaisesRegex(ValueError, rel),
+                ):
+                    stack_memory.stack_source()
+                path.write_bytes(original)
+
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_overlapping_spill(self):
+        from check_mapping import HERE, PROJECT
+        from stack_memory import stack_source
+
+        source = stack_source()
+        self.assertEqual(source.count("(s - 32)"), 2)
+        with TemporaryDirectory(dir=HERE) as directory:
+            root = Path(directory)
+            (root / "antt-project.json").write_bytes(
+                (PROJECT / "antt-project.json").read_bytes()
+            )
+            src = root / "src"
+            src.mkdir()
+            # Alias both the spill and its reload with main's saved RBP.
+            (src / "Lib.antt").write_text(
+                source.replace("(s - 32)", "(s - 8)"), encoding="utf-8", newline="\n"
+            )
+            run = subprocess.run(
+                [
+                    Path(os.environ["RETURN_ANTT"]).resolve(),
+                    "check",
+                    "--no-cache",
+                    "-j",
+                    "4",
+                    src,
+                ],
+                capture_output=True,
+                check=False,
+                timeout=300,
+            )
+            log = run.stdout + run.stderr
+            self.assertEqual(run.returncode, 1, log)
+            self.assertIn(b"in `stack_roundtrip`", log)
+            self.assertIn(b"1 rejected, 0 with holes", log)

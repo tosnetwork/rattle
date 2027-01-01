@@ -1,0 +1,49 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+read_back : (a v : ℕ) (m : ℕ → ℕ) → v < 18446744073709551616
+  → load 8 a (stored 8 a v m) ≡ v
+read_back a v m fits = omega only (load-stored 8 a v m, fits)
+
+keep_word : (a p v : ℕ) (m : ℕ → ℕ) → p + 8 ≤ a
+  → load 8 a (stored 8 p v m) ≡ load 8 a m
+keep_word a p v m below = load_unchanged 8 a (stored_writes 8 p v m) omega
+
+-- s is main's incoming RSP. The caller has just pushed its continuation.
+abbrev pub StackResult : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+StackResult m s bp caller nested value =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    let f = stored 8 (s - 32) (r % 256) e in
+    (r ≡ value)
+      × (load 8 (s - 104) e ≡ s - 8)
+      × (load 8 (s - 96) e ≡ nested)
+      × (load 8 (s - 8) f ≡ bp)
+      × (load 8 s f ≡ caller)
+      × (load 8 (s - 32) f ≡ value)
+
+pub stack_roundtrip : (m : ℕ → ℕ) (s bp caller nested value : ℕ)
+  → 184 ≤ s → s + 8 ≤ 9223372036854775808
+  → bp < 18446744073709551616 → caller < 18446744073709551616
+  → nested < 18446744073709551616 → value < 256
+  → StackResult m s bp caller nested value
+stack_roundtrip m s bp caller nested value room low bp_ok call_ok nest_ok byte =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    let result : r % 256 ≡ value = omega only (read_back (s - 128) value d omega, byte) in
+    (read_back _ _ d omega,
+     keep_word _ _ _ d omega ∙ read_back _ _ c omega,
+     keep_word _ _ _ d omega ∙ keep_word _ _ _ c omega ∙ read_back _ _ b nest_ok,
+     keep_word _ _ _ e omega ∙ keep_word _ _ _ d omega ∙ keep_word _ _ _ c omega
+       ∙ keep_word _ _ _ b omega ∙ read_back _ _ a bp_ok,
+     keep_word _ _ _ e omega ∙ keep_word _ _ _ d omega ∙ keep_word _ _ _ c omega
+       ∙ keep_word _ _ _ b omega ∙ keep_word _ _ _ a omega ∙ read_back _ _ m call_ok,
+     read_back _ _ e omega ∙ result)
