@@ -184,6 +184,16 @@ struct event {
   u64 window, message, wparam, lparam;
 };
 
+/* Stack records for datagram operations that can use the same handle
+ * across several Winsock calls. All list changes hold the descriptor lock.
+ * A closing descriptor is reusable immediately, its HANDLE only after the
+ * last outstanding operation. */
+struct socket_use {
+  struct socket_use *next, **link;
+  HANDLE handle;
+  int closing;
+};
+
 struct state {
   void *lock; /* SRWLOCK */
   void **iat;
@@ -199,6 +209,9 @@ struct state {
   u8 typed[4096];
   void *
       net[NET_FUNCTIONS]; /* Winsock's functions, in the order of the N_ enum */
+  void *multicast_lock;   /* serialize default interface selection with explicit
+                             changes */
+  struct socket_use *active;
   u64 next_pair;
   HANDLE link_kernel;
   struct fd fds[MAX_FDS];
@@ -567,6 +580,16 @@ static void close_endpoint(struct state *st, struct fd *f) {
       st->fds[i].endpoint = 1;
 }
 
+/* Transfer responsibility for close to one active user, if any. */
+static int defer_close(struct state *st, HANDLE handle) {
+  for (struct socket_use *use = st->active; use; use = use->next)
+    if (use->handle == handle) {
+      use->closing = 1;
+      return 1;
+    }
+  return 0;
+}
+
 static i64 do_close(void **iat, struct state *st, i64 fd) {
   fd = (i32)fd;
   struct fd *f = fd_of(st, fd);
@@ -574,9 +597,10 @@ static i64 do_close(void **iat, struct state *st, i64 fd) {
     return -EBADF;
   if (f->endpoint > 1)
     close_endpoint(st, f);
-  if (f->kind == K_SOCKET)
-    close_socket(st, f->handle);
-  else if (fd > 2 && f->handle)
+  if (f->kind == K_SOCKET) {
+    if (!f->datagrams || !defer_close(st, f->handle))
+      close_socket(st, f->handle);
+  } else if (fd > 2 && f->handle)
     CALL(fn_CloseHandle, CloseHandle)(f->handle);
   if (f->dir)
     CALL(fn_VirtualFree, VirtualFree)(f->dir, 0, 0x8000);
@@ -1733,6 +1757,34 @@ static i64 do_poll(void **iat, struct state *st, u8 *entries, u64 count,
   return r < 0 ? r : ready;
 }
 
+/* On a cold Windows host an IPv4 loopback multicast send can fail with
+ * WSAENETUNREACH until the first group membership on that interface.
+ * Join and leave on a private socket before a single retry. Do not change
+ * the sender's TTL, membership, binding or explicitly selected interface. */
+static int loopback_route(struct state *st, HANDLE s, const u8 *address) {
+  if (address[0] != 2 || address[1] || (address[4] & 0xf0) != 0xe0)
+    return 0;
+  u8 local[16] = {0};
+  i32 size = sizeof local;
+  u32 selected = 0;
+  i32 bytes = sizeof selected;
+  if (NET(fn_name, getsockname)(s, local, &size) || size != sizeof local ||
+      rd32(local + 4) != 0x0100007f ||
+      NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes) ||
+      bytes != sizeof selected || selected != 0x0100007f)
+    return 0;
+  HANDLE temp = NET(fn_WSASocketW, WSASocketW)(2, 2, 17, 0, 0, 0x81);
+  if (temp == INVALID_HANDLE)
+    return 0;
+  u8 any[16] = {2};
+  u32 membership[2] = {rd32(address + 4), selected};
+  int ok = !NET(fn_with_address, bind)(temp, any, sizeof any) &&
+           !NET(fn_setsockopt, setsockopt)(temp, 0, 12, membership, 8) &&
+           !NET(fn_setsockopt, setsockopt)(temp, 0, 13, membership, 8);
+  close_socket(st, temp);
+  return ok;
+}
+
 /* The calls on a socket. `f` is a copy of its entry. */
 static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
                        struct fd *f) {
@@ -1786,6 +1838,14 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
     if (n >= 0)
       return n;
     r = net_failed(st);
+    if (r == -101 && nr == 44 && a[4] && f->datagrams && !flags && a[5] == 16 &&
+        loopback_route(st, s, address)) {
+      n = NET(fn_sendto, sendto)(s, (const void *)a[1], length, flags, address,
+                                 (i32)a[5]);
+      if (n >= 0)
+        return n;
+      r = net_failed(st);
+    }
     /* A datagram without an address, on a socket without a peer. */
     return r == -107 && f->datagrams ? -89 : r == -110 ? -EAGAIN : r;
   }
@@ -1824,8 +1884,22 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
   case 49: /* bind */
     if ((r = address_in((const u8 *)a[1], a[2], address)) < 0)
       return r;
-    if (!NET(fn_with_address, bind)(s, address, (i32)a[2]))
+    if (!NET(fn_with_address, bind)(s, address, (i32)a[2])) {
+      /* Winsock can route multicast via a non-loopback adapter even when
+       * bound to 127.0.0.1. Respect a previously selected IP_MULTICAST_IF.
+       * A successful bind stays successful if multicast is unavailable. */
+      if (f->datagrams && (i32)a[2] >= 16 && address[0] == 2 && !address[1] &&
+          rd32(address + 4) == 0x0100007f) {
+        CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->multicast_lock);
+        u32 selected = 0;
+        i32 bytes = sizeof selected;
+        if (!NET(fn_getsockopt, getsockopt)(s, 0, 9, &selected, &bytes) &&
+            bytes == sizeof selected && !selected)
+          NET(fn_setsockopt, setsockopt)(s, 0, 9, address + 4, 4);
+        CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->multicast_lock);
+      }
       return 0;
+    }
     r = net_failed(st);
     return r == -EACCES ? -98
                         : r; /* taken by a program that shares it with no one */
@@ -1845,8 +1919,15 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
       return net_failed(st);
     address_out(address, size, (u8 *)a[1], (i32 *)a[2]);
     return 0;
-  case 54:
-    return do_setsockopt(st, f, (u32)a[1], (u32)a[2], (const u8 *)a[3], a[4]);
+  case 54: {
+    int multicast = option_of((u32)a[1], (u32)a[2]) == 9;
+    if (multicast)
+      CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->multicast_lock);
+    r = do_setsockopt(st, f, (u32)a[1], (u32)a[2], (const u8 *)a[3], a[4]);
+    if (multicast)
+      CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->multicast_lock);
+    return r;
+  }
   case 55:
     return do_getsockopt(st, f, (u32)a[1], (u32)a[2], (u8 *)a[3], (i32 *)a[4]);
   }
@@ -2194,6 +2275,41 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
   int writes = nr == 1 || nr == 20 || ((nr == 296 || nr == 328) && A3 < 0);
   int sockets =
       (nr >= 42 && nr <= 55 && nr != 46 && nr != 47 && nr != 53) || nr == 288;
+  if (nr == 44 || nr == 49 || nr == 54) {
+    struct fd copy;
+    struct socket_use use;
+    CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
+    struct fd *f = fd_of(st, A0);
+    if (!f || f->kind != K_SOCKET) {
+      CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+      return f ? -88 : -EBADF;
+    }
+    copy = *f;
+    if (copy.datagrams) {
+      use.next = st->active;
+      use.link = &st->active;
+      use.handle = copy.handle;
+      use.closing = 0;
+      if (use.next)
+        use.next->link = &use.next;
+      st->active = &use;
+    }
+    CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+    if (!copy.datagrams)
+      return copy.endpoint == 1 && nr == 44
+                 ? -EPIPE
+                 : socket_call(iat, st, nr, a->a, &copy);
+    i64 result = socket_call(iat, st, nr, a->a, &copy);
+    CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
+    *use.link = use.next;
+    if (use.next)
+      use.next->link = use.link;
+    int last = use.closing && !defer_close(st, use.handle);
+    CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+    if (last)
+      close_socket(st, use.handle);
+    return result;
+  }
   if (reads || writes || sockets) {
     struct fd copy;
     CALL(fn_SRWLock, AcquireSRWLockShared)(&st->lock);

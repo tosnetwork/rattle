@@ -16,6 +16,22 @@ on:
 permissions:
   contents: read
 jobs:
+  multicast:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/windows
+      - name: Run the C control before other multicast operations
+        working-directory: tools/windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B -c "from build_runtime import offsets; from pathlib import Path; offsets(Path('port/rattle/compiler/backend/object/src/windows.rt').read_text(encoding='utf-8'),Path('.'))"
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_multicast.c -o multicast.exe
+          ./multicast.exe
   bootstrap:
     runs-on: windows-2025
     timeout-minutes: 120
