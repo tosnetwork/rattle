@@ -116,6 +116,23 @@ function Test-ArmCommand([string]$Command, [string]$Sample) {
             throw "Expected rejection of $output with intact module, got $messages"
         }
     }
+    foreach ($output in 'helper.RS','helper.rS. ') {
+        $file = Join-Path $PWD.Path $(if ($IsWindows) { 'helper.rs' } else { $output })
+        [IO.File]::WriteAllText($file, 'fn helper() {}')
+        $before = (Get-FileHash -LiteralPath $file).Hash
+        $messages = & $Command shims helper.rt --crate-name probe --output $output 2>&1
+        $expected = [regex]::Escape("writing $output would overwrite a source file")
+        if ($LASTEXITCODE -ne 1 -or !($messages -cmatch $expected) -or
+            (Get-FileHash -LiteralPath $file).Hash -cne $before) {
+            throw "Expected source protection for $output, got $messages"
+        }
+    }
+    foreach ($attempt in 1,2) {
+        & $Command shims helper.rt --crate-name probe --output generated.RS
+        if ($LASTEXITCODE -or !(Test-Path -LiteralPath generated.RS)) {
+            throw "Could not write generated shims on attempt $attempt"
+        }
+    }
     $wrong = [IO.File]::ReadAllText($Sample).Replace('"aarch64-windows"', '"x86_64-linux"')
     [IO.File]::WriteAllText((Join-Path $PWD.Path 'wrong.rt'), $wrong)
     $json = & $Command build --unproved --threads 4 --crate-name wrong --output wrong.exe --diagnostic-format json wrong=wrong.rt,core,std 2> wrong.log
