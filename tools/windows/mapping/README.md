@@ -196,3 +196,23 @@ queries return normally. The code does not check the maximum extended
 leaf. These predicates describe the observations the routine tests.
 They do not certify complete ISA support, prove register preservation,
 or model execution inside the imports or the rest of the error handler.
+
+### Main stack allocation
+
+The same `--cpu-start` profile checks the call to VirtualAlloc at
+entry + 219. It requires a null address, 64 MiB, reserve and commit
+flags and read/write protection. It checks the import at IAT + 8,
+the failure bytes at entry + 936 and the instructions through the
+store ending at entry + 255. The TLS writes preserve the import and
+these code bytes under the preceding separation assumption.
+
+Use memory immediately after VirtualAlloc returns as the initial
+state. A null return branches to the failure handler without a store.
+For a nonzero result, assume a fresh allocation of the requested
+size and a separate writable 128-byte Windows frame, both within the
+64-bit address space. The string area begins 63 MiB above the result.
+Its exclusive limit leaves 17,408 bytes above it. The model proves the
+bounds, the eight little-endian bytes written at RSP + 88 and preservation
+of all other bytes by this store. It stops before GetCommandLineW.
+The imports, their side effects and register preservation are assumed.
+The argument and environment copies still need separate proofs.

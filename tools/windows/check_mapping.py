@@ -176,7 +176,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--cpu-start",
         action="store_true",
-        help="include --tls-result and require x64 processor checks",
+        help="include --tls-result and require x64 processor and main stack checks",
     )
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
