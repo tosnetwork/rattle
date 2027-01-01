@@ -63,6 +63,39 @@ pub fn key(stage: u8, calls: &[N]) -> Key {
     }
 }
 
+/// With two independent calls to the same function, matching can pair every occurrence
+/// with every other one. Prefer a call that also mentions a variable fixed by a premise.
+/// For example, keep length(xs) and replace length(t) by index(left, t) when left is
+/// settled. Keep the old cover for a later stage in case the linked call never occurs.
+fn prefer_linked(
+    calls: &mut Vec<N>,
+    all: &[N],
+    settled: &[(u32, N)],
+    mut shows: impl FnMut(N) -> BitSet,
+) -> Option<Vec<N>> {
+    let [first, second, ..] = calls.as_slice() else {
+        return None;
+    };
+    let needed = shows(*second);
+    if shows(*first).meets(&needed) {
+        return None;
+    }
+    let bound = BitSet::from_iter(settled.iter().map(|it| it.0 as usize));
+    if needed.meets(&bound) {
+        return None;
+    }
+    let other = all.iter().copied().find(|&n| {
+        let shown = shows(n);
+        shown.meets(&bound) && within(&needed, &shown)
+    })?;
+    let original = calls.clone();
+    calls.remove(1);
+    if !calls.contains(&other) {
+        calls.push(other);
+    }
+    Some(original)
+}
+
 impl Search<'_, '_, '_> {
     /// The arguments that the type names, of a lemma whose holes begin at `first`.
     pub(super) fn holes_of(&mut self, ty: Val, first: u32) -> BitSet {
@@ -537,11 +570,10 @@ impl Search<'_, '_, '_> {
         if let Some(calls) = one.map(|it| vec![it]).or(several) {
             let fixed = one.and_then(|one| self.fixed_by(it, one));
             keys.extend(fixed.map(|_| key(2, &calls)));
-            let settled = settled.clone();
             keys.insert(
                 fallback,
                 Key {
-                    settled,
+                    settled: settled.clone(),
                     known_equal: fixed,
                     ..key(1, &calls)
                 },
@@ -553,6 +585,21 @@ impl Search<'_, '_, '_> {
                     ..keys[fallback].clone()
                 };
                 keys.push(at_the_greatest);
+            }
+            // Keep both the ordinary and the greatest-bound fallback on the original calls.
+            if !denial
+                && !settled.is_empty()
+                && let [first, second, ..] = keys[fallback].calls.as_slice()
+                && self.top(*first) == self.top(*second)
+                && let Some(calls) = prefer_linked(&mut keys[fallback].calls, &all, &settled, |n| {
+                    self.shows(c, n).0
+                })
+            {
+                keys.push(Key {
+                    stage: 2,
+                    calls,
+                    ..keys[fallback].clone()
+                });
             }
         }
         let two = (end.len() == 2)
@@ -953,5 +1000,41 @@ impl Search<'_, '_, '_> {
             settled,
             ..key(2, &calls)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn independent_calls_prefer_a_link_to_a_settled_variable() {
+        let (xs, t, drop, index) = (N(0), N(1), N(2), N(3));
+        let shows = |n: N| match n {
+            N(0) => BitSet::from_iter([0]),
+            N(1) => BitSet::from_iter([1]),
+            N(2) => BitSet::from_iter([0, 2]),
+            _ => BitSet::from_iter([1, 3]),
+        };
+        let bound = [(3, N(4))];
+        let old = vec![xs, t, drop];
+        let mut calls = old.clone();
+        let fallback = prefer_linked(&mut calls, &[xs, t, drop, index], &bound, shows);
+        assert_eq!(calls, [xs, drop, index]);
+        assert_eq!(fallback, Some(old));
+        assert_eq!(prefer_linked(&mut calls, &[index], &bound, shows), None);
+        assert_eq!(calls, [xs, drop, index]);
+    }
+
+    #[test]
+    fn a_replacement_must_cover_every_variable_of_the_second_call() {
+        let mut calls = vec![N(0), N(1)];
+        let fallback = prefer_linked(&mut calls, &[N(2)], &[(3, N(4))], |n| match n {
+            N(0) => BitSet::from_iter([0]),
+            N(1) => BitSet::from_iter([1, 2]),
+            _ => BitSet::from_iter([1, 3]),
+        });
+        assert_eq!(fallback, None);
+        assert_eq!(calls, [N(0), N(1)]);
     }
 }
