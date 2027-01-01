@@ -293,8 +293,24 @@ and import reads.
 AnTT checks the fixed encodings and little-endian operand bytes at
 these addresses. Changing only one file premise for the nested call
 must fail `frameFetch` and prevent checking `exitRequest`. The path
-and write order are supplied by the projection. This does not prove
-a decoder or execution of all Baseline instructions.
+and write order are supplied by the projection.
+
+The Baseline exit theorem also applies the assembler's projected
+instruction semantics to both calls, both frame setups, the immediate
+move, the byte zero extension and both epilogues. The two relative
+call targets and both return PCs must be user addresses under the
+assembler's 47-bit bound. The comparison and conditional jump in each
+prologue use the separate signed guard lemmas above. The normal-path
+register proof starts before the first call with arbitrary RAX and RBP
+and RSP equal to s + 8. It checks both RET destinations, restores the
+initial RSP and RBP, and leaves RAX equal to the linked immediate and
+memory equal to the stack model's final state. Changing only the RSP
+restore from RBP + 8 to RBP must invalidate the epilogue proof.
+
+These are projections of the assembler model on the three registers
+and memory. The encoded bytes and projected operations are supplied
+separately. No general decoder, hardware refinement, memory permissions
+or absence of faults is established here.
 
 The extracted comparisons form an ordered
 chain through the first 15 equality branches in dispatch. AnTT checks

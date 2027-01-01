@@ -168,6 +168,37 @@ class TestReturn(unittest.TestCase):
                     self.assertIn(b"in `exitRequest0`", log)
                 self.assertIn(b"2 rejected, 0 with holes", log)
 
+    def test_wrong_frame_restore(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from leaf_step import leaf_source
+
+        # Change only the projected LEA that restores RSP, keeping the
+        # instruction bytes and the expected return address unchanged.
+        source = leaf_source(frames=True)
+        self.assertEqual(source.count("Lea Rsp (addr Rbp (pos 8))"), 1)
+        wrong = source.replace(
+            "Lea Rsp (addr Rbp (pos 8))", "Lea Rsp (addr Rbp (pos 0))"
+        )
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("leaf_step.leaf_source", return_value=wrong),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                baseline_return=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"in `finish_ok`", log)
+        self.assertIn(b"was not checked: frame_run", log)
+
     def test_baseline_file_operand(self):
         from functools import partial
         from unittest.mock import patch
@@ -265,6 +296,10 @@ class TestReturn(unittest.TestCase):
                         expected = 184 if name == "mov opcode" else 195
                         self.assertIn(f"file {offset} ≡ {expected}".encode(), log)
                         self.assertIn(b"(in `leafFetch0`)", log)
+                        self.assertIn(b"was not checked: exitRequest0", log)
+                        self.assertIn(b"3 rejected, 0 with holes", log)
+                    elif name == "get target":
+                        self.assertIn(b"in `frameControl0`", log)
                         self.assertIn(b"was not checked: exitRequest0", log)
                         self.assertIn(b"3 rejected, 0 with holes", log)
                     elif name in ("outer guard", "inner guard"):
