@@ -1,6 +1,7 @@
 # Copyright 2026 TOS Network
 """Generate the foreign interface used by the Windows contract checker."""
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -241,6 +242,11 @@ get-returns known = grind_qf
 def main():
     if os.name != "nt":
         raise SystemExit("Windows host required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--winuser-exit", type=Path, metavar="REPOSITORY")
+    repository = parser.parse_args().winuser_exit
+    if repository is not None:
+        repository = repository.resolve(strict=True)
     compiler, libraries = build_host()
     work = compiler.parent
     arguments = ["--logic-hashes", (work / "logic.hashes").as_posix()]
@@ -266,7 +272,12 @@ def main():
     )
     from return_sample import exercise
 
-    test_contracts(compiler.resolve(), work, arguments, on_checked=exercise)
+    test_contracts(
+        compiler.resolve(),
+        work,
+        arguments,
+        on_checked=lambda source: exercise(source, repository=repository),
+    )
     output = work / "unsupported.contracts"
     reject(
         compiler.resolve(),

@@ -143,11 +143,15 @@ jobs:
       - name: Check Linux-target Rattle contracts with the Windows proof host
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         id: contracts
-        run: python -B -u D:\rt\tools\windows\prover.py
+        run: |
+          $options = @()
+          if ('${{ inputs.winuser }}' -eq 'true') { $options = @('--winuser-exit', $PWD.Path) }
+          python -B -u D:\rt\tools\windows\prover.py @options
       - name: Reject linked Dev and Baseline return sample mutations
         if: ${{ !cancelled() && steps.contracts.outcome == 'success' }}
         working-directory: D:/rt/rattle
         env:
+          WINUSER_REPOSITORY: ${{ inputs.winuser && github.workspace || '' }}
           RETURN_IMAGE: build/proof-host/return-sample/dev.exe
           RETURN_BLOBS: compiler/backend/runtime_windows/src/blobs.rt
           RETURN_ANTT: ../antt/target/debug/antt.exe

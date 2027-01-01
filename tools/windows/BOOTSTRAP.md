@@ -261,6 +261,28 @@ that the replacement pointer names the real API, that the API succeeds
 or that Windows reports this exit code. Native execution tests the last
 property separately.
 
+### WinUser exit replay
+
+With the manual workflow's `winuser` option, the proof host also replays
+a single termination event per return fixture. To run this on a fresh
+Windows export, add `--winuser-exit PATH` to the prover command. PATH must
+be a Git checkout containing the WinUser tree pinned in `winuser.py`.
+The workflow fetches revision `b52d69f191` into the original checkout.
+Set `WINUSER_REPOSITORY` to the same checkout for the negative replay test.
+
+The runner hashes each PE before checking, verifies its identity before
+execution, and pairs the digest with the process status. The replay
+rechecks the bytes against the digest. AnTT checks the existing exit
+request together with the WinUser rule for starting TerminateProcess on
+the current process. It asks whether the model permits the observed DWORD.
+Tests reject a changed image, an invalid DWORD and a substituted status
+of 2 for the fixture that returns 3. The model also rejects a zero handle.
+
+This uses the unmodified Foundation rules in a temporary project. A
+single event from the initial model state does not establish the actual
+API trace, the success of every Windows termination request or a theorem
+for arbitrary programs. As elsewhere, use an isolated trusted directory.
+
 ## Local compiler preview archive
 
 Run `python -B tools/windows/package.py COMMIT` after the bootstrap,

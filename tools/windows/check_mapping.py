@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import shutil
 import subprocess
+from contextlib import ExitStack
 from pathlib import Path
 from struct import unpack_from
 from tempfile import TemporaryDirectory
@@ -226,7 +227,12 @@ def check(
     heap=None,
     return_sample=False,
     baseline_return=False,
+    winuser_exit=None,
 ):
+    if winuser_exit is not None and (
+        not images or not (return_sample or baseline_return)
+    ):
+        raise ValueError("exit replay requires return fixtures")
     if return_sample and baseline_return:
         raise ValueError("choose one return fixture")
     if (return_sample or baseline_return) and heap is None:
@@ -237,7 +243,7 @@ def check(
         routines = read_routines(heap)
         cpu_start = True  # includes the kernel32!VirtualAlloc slot at IAT + 8
     # Keep the same relative mounts as the checked-in project.
-    with TemporaryDirectory(dir=HERE) as directory:
+    with ExitStack() as stack, TemporaryDirectory(dir=HERE) as directory:
         root = Path(directory)
         shutil.copyfile(PROJECT / "antt-project.json", root / "antt-project.json")
         (root / "src").mkdir()
@@ -277,7 +283,17 @@ def check(
             if return_sample or baseline_return:
                 from return_sample import claims
 
-                model += claims(data, routines, index, baseline=baseline_return)
+                observed = None
+                if winuser_exit is not None:
+                    from winuser_exit import mount, observation
+
+                    repository, records = winuser_exit
+                    observed = observation(data, records[image])
+                    if index == 0:
+                        model = mount(stack, root, repository, data) + model
+                model += claims(
+                    data, routines, index, baseline=baseline_return, observed=observed
+                )
             digests.append((image, hashlib.sha256(data).hexdigest()))
         (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
         subprocess.run(

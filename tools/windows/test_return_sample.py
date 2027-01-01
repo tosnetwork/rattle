@@ -265,3 +265,63 @@ class StackModel(unittest.TestCase):
             self.assertEqual(run.returncode, 1, log)
             self.assertIn(b"in `stack_roundtrip`", log)
             self.assertIn(b"1 rejected, 0 with holes", log)
+
+
+class ExitReplay(unittest.TestCase):
+    def test_identity_and_dword(self):
+        import hashlib
+
+        from winuser_exit import observation
+
+        digest = hashlib.sha256(b"image").digest()
+        with self.assertRaisesRegex(ValueError, "different image"):
+            observation(b"modified", (digest, 3))
+        for status in (-1, 2**32, True, "3"):
+            with self.assertRaisesRegex(ValueError, "DWORD"):
+                observation(b"image", (digest, status))
+        for status in (0, 3, 2**32 - 1):
+            self.assertEqual(observation(b"image", (digest, status)), status)
+
+    @unittest.skipUnless(
+        all(
+            os.getenv(name)
+            for name in (
+                "WINUSER_REPOSITORY",
+                "RETURN_ANTT",
+                "RETURN_IMAGE",
+                "RETURN_BLOBS",
+            )
+        ),
+        "requires pinned WinUser checkout and linked return fixture",
+    )
+    def test_wrong_observed_exit(self):
+        import hashlib
+        from unittest.mock import patch
+
+        from check_mapping import check
+
+        image = Path(os.environ["RETURN_IMAGE"])
+        digest = hashlib.sha256(image.read_bytes()).digest()
+        repository = Path(os.environ["WINUSER_REPOSITORY"])
+        original = subprocess.run
+
+        def capture(command, **kwargs):
+            if command[1] == "check":
+                kwargs.update(capture_output=True, timeout=300)
+            return original(command, **kwargs)
+
+        with (
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [image],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                return_sample=True,
+                winuser_exit=(repository, {image: (digest, 2)}),
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"TypeMismatch: in `exitRequest0`", log)
+        self.assertIn(b"1 rejected, 0 with holes", log)
