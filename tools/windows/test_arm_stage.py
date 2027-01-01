@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from arm_stage import stage_interpreter
+from arm_stage import stage_driver, stage_interpreter
 
 
 class InterpreterTests(unittest.TestCase):
@@ -32,3 +32,34 @@ class InterpreterTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stage_interpreter(copy)
                 self.assertEqual(copy.read_bytes(), invalid)
+
+
+class DriverTests(unittest.TestCase):
+    def test_reverse_expansion_keeps_body_and_break(self):
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "rattle/compiler/driver/src/checked.rt"
+        )
+        original = source.read_text(encoding="utf-8")
+        line = "        for (id, arm, binding) in self.unreachable.iter_mut().rev() {\n"
+        prefix, found, suffix = original.partition(line)
+        self.assertEqual(found, line)
+        self.assertIn("if *id != item {\n                break;", suffix)
+        with TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "checked.rt"
+            copy.write_bytes(original.encode())
+            stage_driver(copy)
+            self.assertEqual(
+                copy.read_bytes(),
+                (
+                    prefix
+                    + "        for index in (0usize..self.unreachable.len()).rev() {\n"
+                    + "            let (id, arm, binding) = &mut self.unreachable.as_mut_slice()[index];\n"
+                    + suffix
+                ).encode(),
+            )
+            for changed in (prefix + suffix, original + line):
+                copy.write_bytes(changed.encode())
+                with self.assertRaises(ValueError):
+                    stage_driver(copy)
+                self.assertEqual(copy.read_bytes(), changed.encode())

@@ -94,6 +94,12 @@ trailing unit tests in interpreter/src/machine/memory.rt before omitting
 them from the temporary copy. A change to that suffix stops the export.
 The original interpreter source and its test suite remain intact.
 
+The driver maps unreachable match arms back to their source spans in
+reverse order until the item changes. Stage 0 has no reverse iterator for
+mutable slices. The temporary driver iterates over the same indices in
+descending order and takes one mutable tuple reference per iteration.
+The exporter requires the expected loop header exactly once.
+
 The fork also accepts separators just after an integer radix prefix.
 Its expansion crate calls the character form of `trim_start_matches`.
 The bootstrap text library implements that form by advancing over
