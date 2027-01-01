@@ -17,6 +17,11 @@ first failing native command in PowerShell 7.3 and later.
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+$package = 'llvm-mingw-20261215-ucrt-x86_64'
+curl.exe -fsSL --retry 3 -o llvm.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$package.zip"
+if ((Get-FileHash llvm.zip).Hash -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') { throw 'LLVM archive mismatch' }
+tar.exe -xf llvm.zip
+$env:PATH = "$PWD/$package/bin;$env:PATH"
 python -B tools/windows/prototype.py C:\rt
 Push-Location C:\rt\antt
 cargo build --locked -j 4 -p antt --bin antt
@@ -29,8 +34,16 @@ from `tools/windows/port.patch`. These come from the compiler and library parts 
 [proposal 1704](https://github.com/anthropics/rattle/pull/1704)
 at `5cb489f86809b923fb2d2fa3ad480b9d547190c9`, with local notice and
 driver changes. The Windows driver uses bootstrap.py instead of the Linux
-make.sh. The port includes preassembled runtime bytes. See the pinned
-proposal for their assembly sources. The exporter uses a temporary Git
+make.sh. The exporter builds the two runtime routines from the assembly
+and C sources in `tools/windows/runtime` using LLVM MinGW 20261215.
+It derives import slots from `object/src/windows.rt`, checks the object
+relocations, the linked dispatch section and both byte digests, then
+writes `blobs.rt` inside the export. On stages 2 and 3 and all nine
+bank images, the bootstrap also checks the full startup bytes at
+entry + 7 and looks for exactly one copy of the dispatch routine in
+the executable section. This does not prove which code paths reach it. Changes to either digest require
+review of the generated code. The hash identifies bytes and does not
+establish their correctness. The exporter uses a temporary Git
 index and checks both resulting source tree hashes before extraction. It preserves the local
 driver's failure reporting and output collision checks. It exports a clean
 tree with symlink contents materialized. The checkout remains unchanged.
@@ -88,7 +101,9 @@ layout. See [its trust boundary](mapping/README.md).
 ```powershell
 Set-Location C:\rt
 $out = 'rattle\build\windows-native'
-python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe --tls-result "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
 python -B tools/windows/check_abi.py --antt C:\rt\antt\target\debug\antt.exe
 ```
 
@@ -170,9 +185,8 @@ leaves unused register bits unspecified. The subsequent comparison
 still rejects indices at or above 64. Direct access to the first 64
 TEB slots remains a platform assumption.
 
-To reproduce the startup bytes, insert the instruction after the
-TlsAlloc call in proposal 1704's `prestart.S` at `5cb489f86` and use
-its generated offsets. This inserts two bytes at offset 50 of the
+The local `prestart.S` includes the instruction after the TlsAlloc
+call from proposal 1704 at `5cb489f86`. This inserts two bytes at offset 50 of the
 937-byte routine. No other bytes change. The bootstrap checks the
 linked sequence in stages 2 and 3 and all nine bank programs. The
 external seed supplies the runtime in stage 1, so the stage 1 executable
