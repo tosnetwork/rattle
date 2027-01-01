@@ -1,0 +1,18 @@
+# Copyright 2026 TOS Network
+name: Windows loopback multicast comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows/multicast]
+permissions:
+  contents: read
+jobs:
+  loopback:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/windows
+      - run: python -B tools/windows/multicast.py
