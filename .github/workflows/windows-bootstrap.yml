@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density, windows/path-cases]
 permissions:
   contents: read
 jobs:
@@ -55,6 +55,9 @@ jobs:
         id: selfhost
         run: |
           python -u D:\rt\tools\windows\bootstrap.py --antt D:/rt/antt/target/debug/antt.exe --seed kit/rattle-for-windows/rattle.exe
+      - name: Replay programs with the required working directory argument
+        working-directory: D:/rt/rattle
+        run: python -B -u ../tools/windows/directory_cases.py build/windows-native/stage3.exe
       - name: Check PE mapping assumptions on the native images
         run: |
           $out = 'D:\rt\rattle\build\windows-native'
