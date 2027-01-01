@@ -128,4 +128,5 @@ pub data Instruction : Type 0 where
         + (HERE / ("mapping/Frame.antt" if frames else "mapping/Leaf.antt")).read_text(
             encoding="utf-8"
         )
+        + ((HERE / "mapping/Decode.antt").read_text(encoding="utf-8") if frames else "")
     )

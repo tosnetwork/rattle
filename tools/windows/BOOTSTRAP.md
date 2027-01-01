@@ -307,10 +307,20 @@ initial RSP and RBP, and leaves RAX equal to the linked immediate and
 memory equal to the stack model's final state. Changing only the RSP
 restore from RBP + 8 to RBP must invalidate the epilogue proof.
 
-These are projections of the assembler model on the three registers
-and memory. The encoded bytes and projected operations are supplied
-separately. No general decoder, hardware refinement, memory permissions
-or absence of faults is established here.
+For each of the 26 instruction positions, `decodeFrame` takes bytes
+from the corresponding memory state and returns a length and an
+operation. AnTT checks both against the normal path. Only bytes within
+the instruction are used to prove each result. Four-byte operands are
+reconstructed in little-endian order. The fixed-register operations
+use the same instruction constants as the register proof. CMP and JL
+have separate tags for the signed guard checks. Changing the decoded
+RSP restore alone must fail the fetch theorem even when the execution
+model and PE stay unchanged.
+
+The decoder covers only these encodings given byte-valued inputs.
+The generator still selects the path and the memory state for each
+instruction. This does not establish a general x64 decoder, a hardware
+refinement, access permissions or absence of faults.
 
 The extracted comparisons form an ordered
 chain through the first 15 equality branches in dispatch. AnTT checks

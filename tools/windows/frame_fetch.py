@@ -47,6 +47,44 @@ def file_byte(data, pc):
     return data[pc]
 
 
+def decoded_runs(data, index, call, main, get):
+    def operand(pc):
+        return unpack_from("<I", data, pc)[0]
+
+    def guard(base):
+        return [
+            (5, "operation setBp"),
+            (4, "operation candidateSp"),
+            (3, "compareLimit"),
+            (6, f"jumpLess {operand(base + 19)}"),
+            (3, "operation setSp"),
+        ]
+
+    def relative(pc):
+        return (5, f"operation (Relative Call {operand(pc + 1)})")
+
+    restore = [
+        (4, "operation reloadAx"),
+        (4, "operation restoreSp"),
+        (4, "operation restoreBp"),
+        (1, "operation Ret"),
+    ]
+    return [
+        [relative(call)],
+        [(5, "operation saveBp")],
+        [*guard(main), relative(main + 26)],
+        [(5, "operation saveBp")],
+        [
+            *guard(get),
+            (5, f"operation (MovAbs Rax baselineImmediate{index})"),
+            (4, "operation spillAx"),
+        ],
+        restore,
+        [(3, "operation extendAx"), (4, "operation spillAx")],
+        restore,
+    ]
+
+
 def frame_fetch(data, index, call, main, get):
     blocks = frame_blocks(data, index, call, main, get)
     rows = [
@@ -66,6 +104,20 @@ def frame_fetch(data, index, call, main, get):
     evidence = ",\n   ".join(
         f"read{k} {pc} omega omega ∙ h{i}" for i, (k, pc, _) in enumerate(rows)
     )
+    runs = decoded_runs(data, index, call, main, get)
+    for (k, start, raw), ops in zip(blocks, runs, strict=True):
+        pc = start
+        for width, op in ops:
+            args = " ".join(f"(m{k} (b + {pc + j}))" for j in range(6))
+            outputs += sep + f"(decodeFrame {args} ≡ ({width}, {op}))"
+            first = next(i for i, (_, offset, _) in enumerate(rows) if offset == pc)
+            facts = ", ".join(
+                f"read{k} {pc + j} omega omega ∙ h{first + j}" for j in range(width)
+            )
+            evidence += f",\n   rw ({facts}) refl"
+            pc += width
+        if pc != start + len(raw):
+            raise ValueError("Baseline instruction lengths changed")
     memory = ""
     keeps = ""
     layout = f"sample{index}"
@@ -99,6 +151,7 @@ frameFetch{index} : (m0 file replacement : ℕ → ℕ) (b s bp : ℕ)
   → ((i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
      → m0 (b + i) ≡ resolve {layout} (load {layout} file 0) replacement i)
   → frameFile{index} file → frameFetched{index} m0 b s bp
+unfolding WindowsMapping.Frame.decodeFrame
 frameFetch{index} m0 file replacement b s bp room separate mapped ({names}) =
 {memory}  let read0 : (i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
         → m0 (b + i) ≡ file i =

@@ -23,14 +23,41 @@ view c = state (c.register Rsp) (c.register Rbp) (c.register Rax) c.bytes
 abbrev addr : Register → ℤ → Address
 addr r n = record { base = r; offset = n }
 
+abbrev pub saveBp : Instruction
+saveBp = Store Bits64 (addr Rsp (negsuc 7)) Rbp
+
+abbrev pub setBp : Instruction
+setBp = Lea Rbp (addr Rsp (negsuc 7))
+
+abbrev pub candidateSp : Instruction
+candidateSp = Lea Rax (addr Rbp (negsuc 79))
+
+abbrev pub setSp : Instruction
+setSp = Mov Rsp (Reg Rax)
+
+abbrev pub spillAx : Instruction
+spillAx = Store Bits64 (addr Rbp (negsuc 23)) Rax
+
+abbrev pub reloadAx : Instruction
+reloadAx = Mov Rax (Mem (addr Rbp (negsuc 23)))
+
+abbrev pub restoreSp : Instruction
+restoreSp = Lea Rsp (addr Rbp (pos 8))
+
+abbrev pub restoreBp : Instruction
+restoreBp = Mov Rbp (Mem (addr Rbp (pos 0)))
+
+abbrev pub extendAx : Instruction
+extendAx = ZeroExtend Rax Bits8
+
 -- CMP and JL are checked separately. Only the fall-through path continues.
 abbrev enter : View → ℕ → ℕ → View
 enter v next off =
     let a = execute (Relative Call off) next 0 (core v) in
-    let b = execute (Store Bits64 (addr Rsp (negsuc 7)) Rbp) 0 0 a in
-    let c = execute (Lea Rbp (addr Rsp (negsuc 7))) 0 0 b in
-    let d = execute (Lea Rax (addr Rbp (negsuc 79))) 0 0 c in
-    view (execute (Mov Rsp (Reg Rax)) 0 0 d)
+    let b = execute saveBp 0 0 a in
+    let c = execute setBp 0 0 b in
+    let d = execute candidateSp 0 0 c in
+    view (execute setSp 0 0 d)
 
 enter_ok : (sp bp ax next off : ℕ) (m : ℕ → ℕ)
   → 96 ≤ sp → sp ≤ 2 ^ 63
@@ -48,10 +75,10 @@ enter_ok sp bp ax next off m room low =
 
 abbrev finish : View → ℕ × View
 finish v =
-    let a = execute (Store Bits64 (addr Rbp (negsuc 23)) Rax) 0 0 (core v) in
-    let b = execute (Mov Rax (Mem (addr Rbp (negsuc 23)))) 0 0 a in
-    let c = execute (Lea Rsp (addr Rbp (pos 8))) 0 0 b in
-    let d = execute (Mov Rbp (Mem (addr Rbp (pos 0)))) 0 0 c in
+    let a = execute spillAx 0 0 (core v) in
+    let b = execute reloadAx 0 0 a in
+    let c = execute restoreSp 0 0 b in
+    let d = execute restoreBp 0 0 c in
     (destination Ret 0 d, view (execute Ret 0 0 d))
 
 finish_ok : (sp bp ax : ℕ) (m : ℕ → ℕ)
@@ -76,7 +103,7 @@ trace m s bp ax caller nested first second value =
     let outer = enter (state (s + 8) bp ax m) caller first in
     let inner = enter outer nested second in
     let ret = finish (view (execute (MovAbs Rax value) 0 0 (core inner))) in
-    (ret.0, finish (view (execute (ZeroExtend Rax Bits8) 0 0 (core ret.1))))
+    (ret.0, finish (view (execute extendAx 0 0 (core ret.1))))
 
 abbrev pub FrameRun : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 FrameRun m s bp ax caller nested first second value =
@@ -123,7 +150,7 @@ frame_run m s bp ax caller nested first second value room low (_, saved, back, p
         finish_ok (s - 88) (s - 8) (r % 256) e omega omega ∙
           rw (outer_spill, outer_ret, parent, dest, result) refl in
     let resume : ℕ × View → ℕ × (ℕ × View) =
-        λ ret. (ret.0, finish (view (execute (ZeroExtend Rax Bits8) 0 0 (core ret.1)))) in
+        λ ret. (ret.0, finish (view (execute extendAx 0 0 (core ret.1)))) in
     let body : View → ℕ × (ℕ × View) =
         λ v. resume (finish (view (execute (MovAbs Rax value) 0 0 (core v)))) in
     ap (λ v. body (enter v nested second)) outer ∙ ap body inner
