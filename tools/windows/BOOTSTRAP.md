@@ -155,3 +155,23 @@ seconds with repeated allocations, files, channels and local TCP echo.
 It must report a positive number of completed rounds with zero failures.
 This short test does not measure memory growth or cover allocation
 failure. No external network connection is required.
+
+## TLS index at startup
+
+The preassembled x64 startup routine now executes `mov eax,eax`
+(`89 c0`) immediately after the indirect call to
+[TlsAlloc](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-tlsalloc).
+This makes the unsigned DWORD result explicit before the runtime
+uses RAX for 64-bit addressing. The [Windows x64 return convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention#return-values)
+leaves unused register bits unspecified. The subsequent comparison
+still rejects indices at or above 64. Direct access to the first 64
+TEB slots remains a platform assumption.
+
+To reproduce the startup bytes, insert the instruction after the
+TlsAlloc call in proposal 1704's `prestart.S` at `5cb489f86` and use
+its generated offsets. This inserts two bytes at offset 50 of the
+937-byte routine. No other bytes change. The bootstrap checks the
+linked sequence in stages 2 and 3 and all nine bank programs. The
+external seed supplies the runtime in stage 1, so the stage 1 executable
+itself is outside this check. The byte regression complements the
+AnTT model through the call. It does not extend that theorem.

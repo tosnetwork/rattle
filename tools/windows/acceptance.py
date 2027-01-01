@@ -150,11 +150,33 @@ def check_failures(compiler, work, libraries, jobs):
     reject(compiler, args, "expected `i32`, found `&str`", output, preserve=False)
 
 
+def check_tls_index(image):
+    """Require the DWORD normalization in images linked by our compiler."""
+    pe = unpack_from("<I", image, 60)[0]
+    entry = unpack_from("<I", image, pe + 40)[0]
+    # call [r15+160], mov eax,eax, cmp eax,64, jae failed, then two stores.
+    if image[entry + 50 : entry + 81] != bytes.fromhex(
+        "41ff97a0000000 89c0 83f840 0f8364030000 498947f8 6548891cc580140000"
+    ):
+        raise ValueError("unexpected TlsAlloc index handling")
+
+
 def check_mutations(program):
     """Check layout rejection using a real linked bank, without executing mutations."""
 
     image = program.read_bytes()
     check_image(image)
+    check_tls_index(image)
+    unnormalized = bytearray(image)
+    entry = unpack_from("<I", image, unpack_from("<I", image, 60)[0] + 40)[0]
+    unnormalized[entry + 57 : entry + 59] = b"\x90\x90"
+    check_image(unnormalized)
+    try:
+        check_tls_index(unnormalized)
+    except ValueError:
+        print("Rejected missing TlsAlloc index normalization", flush=True)
+    else:
+        raise ValueError("accepted missing TlsAlloc index normalization")
     # The experimental linker emits a 64-byte DOS header and a 240-byte PE32+ header.
     opt = 64 + 24
     sections = opt + 240

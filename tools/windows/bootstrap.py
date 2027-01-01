@@ -11,7 +11,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from acceptance import BANK, bank_source, check_failures, check_mutations
+from acceptance import (
+    BANK,
+    bank_source,
+    check_failures,
+    check_mutations,
+    check_tls_index,
+)
 from pe import check_image
 
 ROOT = Path(__file__).resolve().parents[2] / "rattle"
@@ -211,10 +217,14 @@ def bootstrap(args):
         compile_program(
             compiler, dest, inputs, "rattle", "O3" if stage > 1 else "dev", args.jobs
         )
+        # The external seed links stage 1. Our backend links later stages.
+        if stage > 1:
+            check_tls_index(dest.read_bytes())
         compiler = dest.resolve()
         for level in LEVELS:
             example = work / f"bank-{stage}-{level}.exe"
             compile_program(compiler, example, bank, "bank", level, args.jobs)
+            check_tls_index(example.read_bytes())
             result = subprocess.check_output([example.resolve()], timeout=60)
             if result != (BANK / "expected.txt").read_bytes():
                 raise ValueError(f"unexpected bank output {result!r}")
