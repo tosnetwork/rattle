@@ -1,0 +1,159 @@
+// Copyright 2026 TOS Network
+// Run in an empty temporary directory on native Windows.
+#define memset runtime_memset
+#define memcpy runtime_memcpy
+#include "emu.c"
+
+extern int printf(const char *, ...);
+__declspec(dllimport) HANDLE API LoadLibraryA(const char *);
+__declspec(dllimport) void *API GetProcAddress(HANDLE, const char *);
+__declspec(dllimport) i32 API GetProcessHandleCount(HANDLE, u32 *);
+__declspec(dllimport) HANDLE API GetCurrentProcess(void);
+void window_procedure_entry(void) {}
+
+static struct state state;
+static void *iat[256];
+static u64 cell[2];
+#define REQUEST(nr, ...) emulate(nr, &(struct args){{__VA_ARGS__}}, iat, cell)
+#define EXPECT(want, call)                                                     \
+  do {                                                                         \
+    i64 result = (call);                                                       \
+    if (result != (want)) {                                                    \
+      printf("line %d result %lld expected %lld\n", __LINE__, result,          \
+             (i64)(want));                                                     \
+      return 1;                                                                \
+    }                                                                          \
+  } while (0)
+
+int main(void) {
+  HANDLE kernel = LoadLibraryA("kernel32.dll");
+  if (!kernel)
+    return 2;
+#define IMPORT(name)                                                           \
+  iat[SLOT_##name] = GetProcAddress(kernel, #name);                            \
+  if (!iat[SLOT_##name])                                                       \
+  return 3
+  IMPORT(LoadLibraryA);
+  IMPORT(GetProcAddress);
+  IMPORT(AcquireSRWLockExclusive);
+  IMPORT(ReleaseSRWLockExclusive);
+  IMPORT(GetLastError);
+  IMPORT(MultiByteToWideChar);
+  IMPORT(WideCharToMultiByte);
+  IMPORT(CreateFileW);
+  IMPORT(CloseHandle);
+  IMPORT(GetFileAttributesW);
+  IMPORT(GetFileInformationByHandle);
+  IMPORT(GetFileInformationByHandleEx);
+  IMPORT(DeleteFileW);
+  IMPORT(CreateDirectoryW);
+  IMPORT(RemoveDirectoryW);
+  cell[0] = (u64)&state;
+  char buf[4096];
+  /* Synthetic records exercise the counted-name boundaries independently
+   * of the filesystem. No malformed record may write to the destination. */
+  u8 *raw = (u8 *)state.path_b;
+  buf[0] = '!';
+  EXPECT(-EIO, link_target(iat, &state, 7, buf, 1));
+  EXPECT(-EINVAL, link_target(iat, &state, 24, buf, 1));
+  wr32(raw, 0xa000000c);
+  wr32(raw + 4, 16);
+  wr32(raw + 16, 1);
+  EXPECT(-EIO, link_target(iat, &state, 23, buf, 1));
+  wr16(raw + 8, 1);
+  wr16(raw + 10, 2);
+  EXPECT(-EIO, link_target(iat, &state, 24, buf, 1));
+  wr16(raw + 8, 4);
+  EXPECT(-EIO, link_target(iat, &state, 24, buf, 1));
+  wr16(raw + 8, 2);
+  EXPECT(-EIO, link_target(iat, &state, 24, buf, 1));
+  if (buf[0] != '!')
+    return 9;
+  wr16(raw + 22, 'x');
+  EXPECT(1, link_target(iat, &state, 24, buf, 1));
+  if (buf[0] != 'x')
+    return 10;
+  /* External links can exceed std's final 4096-byte buffer. */
+  wr16(raw + 8, 0);
+  for (int i = 0; i < 1500; ++i)
+    wr16(raw + 20 + 2 * i, 0x4e00);
+  wr32(raw + 4, 3012);
+  wr16(raw + 10, 3000);
+  buf[0] = '!';
+  EXPECT(-ENAMETOOLONG, link_target(iat, &state, 3020, buf, 256));
+  EXPECT(-ENAMETOOLONG, link_target(iat, &state, 3020, buf, sizeof buf));
+  if (buf[0] != '!')
+    return 14;
+  wr32(raw + 4, 2742);
+  wr16(raw + 10, 2730);
+  EXPECT(4095, link_target(iat, &state, 2750, 0, 0));
+  EXPECT(256, link_target(iat, &state, 2750, buf, 256));
+  char target[1024];
+  for (int i = 0; i < 1023; i++)
+    target[i] = 't';
+  target[1023] = 0;
+  EXPECT(0, REQUEST(83, (i64) "sub"));
+  EXPECT(0, REQUEST(83, (i64) "data"));
+  EXPECT(0, REQUEST(88, (i64) "../data", (i64) "sub/link"));
+  EXPECT(-EEXIST, REQUEST(88, (i64) "../data", (i64) "sub/link"));
+  EXPECT(7, REQUEST(89, (i64) "sub/link", (i64)buf, sizeof buf));
+  buf[7] = 0;
+  if (!same_text(buf, "../data"))
+    return 4;
+  EXPECT(0, REQUEST(83, (i64) "sub/link/child"));
+  EXPECT(0, REQUEST(84, (i64) "data/child"));
+  EXPECT(0, REQUEST(87, (i64) "sub/link"));
+  EXPECT(0, REQUEST(88, (i64) "../data/", (i64) "sub/trailing"));
+  EXPECT(8, REQUEST(89, (i64) "sub/trailing", (i64)buf, sizeof buf));
+  buf[8] = 0;
+  if (!same_text(buf, "../data/"))
+    return 15;
+  EXPECT(0, REQUEST(83, (i64) "sub/trailing/child"));
+  EXPECT(0, REQUEST(84, (i64) "data/child"));
+  EXPECT(0, REQUEST(87, (i64) "sub/trailing"));
+  EXPECT(0, REQUEST(84, (i64) "data"));
+  EXPECT(0, REQUEST(84, (i64) "sub"));
+  EXPECT(0, REQUEST(266, (i64)target, AT_FDCWD, (i64) "broken"));
+  buf[255] = '!';
+  EXPECT(255, REQUEST(267, AT_FDCWD, (i64) "broken", (i64)buf, 255));
+  if (buf[255] != '!')
+    return 5;
+  EXPECT(1023, REQUEST(89, (i64) "broken", (i64)buf, sizeof buf));
+  buf[1023] = 0;
+  if (!same_text(buf, target))
+    return 6;
+  EXPECT(-EINVAL, REQUEST(89, (i64) "broken", (i64)buf, 0));
+  EXPECT(0, REQUEST(87, (i64) "broken"));
+  EXPECT(-ENOENT, REQUEST(89, (i64) "broken", (i64)buf, sizeof buf));
+  EXPECT(0, REQUEST(88, (i64) "a/\xc3\xa9", (i64) "unicode"));
+  buf[3] = '!';
+  EXPECT(3, REQUEST(89, (i64) "unicode", (i64)buf, 3));
+  if ((u8)buf[2] != 0xc3 || buf[3] != '!')
+    return 11;
+  EXPECT(4, REQUEST(89, (i64) "unicode", (i64)buf, sizeof buf));
+  buf[4] = 0;
+  if (!same_text(buf, "a/\xc3\xa9"))
+    return 7;
+  u32 before, after;
+  if (!GetProcessHandleCount(GetCurrentProcess(), &before))
+    return 12;
+  for (int i = 0; i < 512; i++) {
+    EXPECT(4, REQUEST(89, (i64) "unicode", (i64)buf, sizeof buf));
+    EXPECT(-ENOENT, REQUEST(89, (i64) "absent", (i64)buf, sizeof buf));
+  }
+  if (!GetProcessHandleCount(GetCurrentProcess(), &after) || after > before)
+    return 13;
+  EXPECT(0, REQUEST(87, (i64) "unicode"));
+  HANDLE h = CALL(fn_CreateFileW, CreateFileW)((const wchar *)L"file",
+                                               GENERIC_WRITE, 7, 0, 1, 0, 0);
+  if (h == INVALID_HANDLE)
+    return 8;
+  CALL(fn_CloseHandle, CloseHandle)(h);
+  EXPECT(-EINVAL, REQUEST(89, (i64) "file", (i64)buf, sizeof buf));
+  EXPECT(0, REQUEST(265, AT_FDCWD, (i64) "file", AT_FDCWD, (i64) "same", 0));
+  EXPECT(-EEXIST, REQUEST(86, (i64) "file", (i64) "same"));
+  EXPECT(0, REQUEST(87, (i64) "same"));
+  EXPECT(0, REQUEST(87, (i64) "file"));
+  printf("Windows link operations passed\n");
+  return 0;
+}

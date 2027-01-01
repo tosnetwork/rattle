@@ -1,0 +1,47 @@
+// Copyright 2026 TOS Network
+#![dialect(Rust)]
+#![targets("x86_64-linux", "x86_64-windows")]
+
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::{MetadataExt, symlink};
+
+fn main() -> io::Result<()> {
+    fs::create_dir("parent")?;
+    fs::create_dir("target")?;
+    fs::write("target/data", "first")?;
+    symlink("../target", "parent/dir")?;
+    assert_eq!(fs::read_link("parent/dir")?.to_str(), Some("../target"));
+    assert_eq!(fs::read_to_string("parent/dir/data")?, "first");
+    fs::remove_file("parent/dir")?;
+    symlink("../target/", "parent/trailing")?;
+    assert_eq!(fs::read_link("parent/trailing")?.to_str(), Some("../target/"));
+    assert_eq!(fs::symlink_metadata("parent/trailing")?.len(), 10);
+    assert_eq!(fs::read_to_string("parent/trailing/data")?, "first");
+    fs::remove_file("parent/trailing")?;
+    fs::hard_link("target/data", "other")?;
+    assert_eq!(fs::metadata("other")?.nlink(), 2);
+    fs::write("other", "second")?;
+    assert_eq!(fs::read_to_string("target/data")?, "second");
+    fs::remove_file("other")?;
+    assert_eq!(fs::metadata("target/data")?.nlink(), 1);
+
+    for count in [1, 255, 256, 257, 1023] {
+        let target = "x".repeat(count);
+        symlink(&target, "missing")?;
+        assert_eq!(fs::read_link("missing")?.to_str(), Some(target.as_str()));
+        assert!(fs::symlink_metadata("missing")?.is_symlink());
+        assert_eq!(fs::symlink_metadata("missing")?.len(), count as u64);
+        fs::remove_file("missing")?;
+    }
+    symlink("missing/é", "unicode")?;
+    assert_eq!(fs::read_link("unicode")?.to_str(), Some("missing/é"));
+    assert_eq!(symlink("other", "unicode").unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert_eq!(fs::read_link("target/data").unwrap_err().kind(), ErrorKind::InvalidInput);
+    fs::remove_file("unicode")?;
+    fs::remove_file("target/data")?;
+    fs::remove_dir("parent")?;
+    fs::remove_dir("target")?;
+    println!("file links passed");
+    Ok(())
+}

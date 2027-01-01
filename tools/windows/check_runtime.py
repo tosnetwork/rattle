@@ -60,10 +60,13 @@ def exercise(program, fixture):
 
 
 def check_library_cases(compiler, work, libs, sources):
-    for name in ("threads", "sockets", "stream_pair", "rebuild"):
+    for name in ("threads", "sockets", "stream_pair", "rebuild", "file_links"):
         if name == "stream_pair":
             source = Path("../tools/windows/stream_pair.rt")
             expected = ["stream pairs passed"]
+        elif name == "file_links":
+            source = Path("../tools/windows/file_links.rt")
+            expected = ["file links passed"]
         elif name == "rebuild":
             source = copy_case(
                 Path("tests/library/pointers/heap/rebuild.rt"), sources / name
