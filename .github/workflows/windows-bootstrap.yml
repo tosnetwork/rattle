@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ci/windows-bootstrap, windows/corpus]
+    branches: [ci/windows-bootstrap, windows/corpus, windows/fixtures]
 permissions:
   contents: read
 jobs:
@@ -61,6 +61,10 @@ jobs:
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA
+      - name: Check project dependencies and expected diagnostics on Windows
+        if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
+        working-directory: D:/rt/rattle
+        run: python -B -u ../tools/windows/projects.py build/windows-native/stage3.exe
       - name: Measure standalone Windows behavior at baseline and O3
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' && (github.ref == 'refs/heads/windows/corpus' || inputs.corpus) }}
         working-directory: D:/rt/rattle
