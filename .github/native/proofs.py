@@ -47,6 +47,9 @@ def report(exe, cache, path, *, reject=False, warm=False, marker=False, missing=
     require(("incr.Top" in trust.get("elaboration_from_cache", [])) == warm, trust)
     rows = doc["declarations"]
     require(rows, path)
+    if path.name.startswith("AnOpaqueDefinition"):
+        (proof,) = [row for row in rows if row["name"] == "double-one"]
+        require(proof["kernel_checked"] and not proof["reused"], proof)
     if path.name == "Top.antt":
         (decl,) = rows
         require(
@@ -83,6 +86,21 @@ def main(exe):
             reject=True,
         )
         top = FIXTURES / "libraries/incr/src/Top.antt"
+        limited = subprocess.run(
+            [exe, "report", "--process-memory", "1MiB", top.name],
+            cwd=top.parent,
+            capture_output=True,
+            check=False,
+            timeout=120,
+            env=dict(os.environ, ANTT_CACHE_DIR=str(cache / "limited")),
+        )
+        require(
+            limited.returncode == 3
+            and not limited.stdout
+            and b"out of room" in limited.stderr,
+            limited,
+        )
+        print("1 MiB process limit stopped the checker without a verdict")
         cold = report(exe, cache, top)
         require(report(exe, cache, top, warm=True) == cold, "unstable kernel identity")
         if os.name == "nt":

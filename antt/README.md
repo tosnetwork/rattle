@@ -84,7 +84,7 @@ if ($LASTEXITCODE) { throw "AnTT acceptance failed" }
 
 The script checks both versions of a lemma. Omitting the required unfolding clause must reject `double-one` with `TypeMismatch`. It also checks a cold and a warm project load and compares the reported executable identity with the SHA-256 of the local binary. The test uses only local fixtures. Libraries that rely on symbolic links need a checkout with working links.
 
-Use a trusted, stable installation path and private cache (see [packaging](docs/packaging.md)). Use `--no-cache` for independent checking. The Windows port uses conservative arena sizing. The Unix terminal and out-of-memory hooks and resident-memory watcher are unavailable on this host. This checks AnTT proofs only. See the [roadmap](../ROADMAP.md) for the separate work on the Rattle compiler and verified Windows targets.
+Use a trusted, stable installation path and private cache (see [packaging](docs/packaging.md)). Use `--no-cache` for independent checking. The Windows port uses conservative arena sizing. The process watcher samples the Windows working set. The Unix terminal and allocator failure hooks are unavailable on this host. This checks AnTT proofs only. See the [roadmap](../ROADMAP.md) for the separate work on the Rattle compiler and verified Windows targets.
 
 ## Standalone Linux checker
 

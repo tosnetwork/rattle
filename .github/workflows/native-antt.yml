@@ -38,9 +38,9 @@ jobs:
       - name: Exercise memory management and folder identity
         working-directory: antt
         run: >-
-          cargo test --locked -j 4 -p antt-appendvec -p antt-values -p antt-elab --lib --
+          cargo test --locked -j 4 -p antt-appendvec -p antt-values -p antt-elab -p antt-meter --lib --
           writing_across_a_chunk_boundary cells_cut_a_place
-          a_folder_that_was_replaced the_build_stamp_names
+          a_folder_that_was_replaced the_build_stamp_names what_is_touched_is_seen
       - name: Check changed and missing build identities
         run: python .github/native/windows_cache.py antt/target/debug/antt.exe
 

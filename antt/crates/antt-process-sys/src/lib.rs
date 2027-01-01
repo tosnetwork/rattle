@@ -6,9 +6,64 @@
 
 //! The process-level system calls that std does not offer safely: an exit status in place of an abort where memory runs out
 //! ([`exit_where_memory_ran_out`]), no huge pages ([`no_huge_pages`]), an exit that runs nothing more ([`exit_now`]), two
-//! questions about processes, and on macOS memory sizes (`resident_bytes`, `physical_memory`) and the load commands of the running executable (`own_load_commands`). Each unsafe block carries its safety argument; nothing here touches antt's own data.
+//! questions about processes, memory sizes on Windows and macOS and, on macOS, the load commands of the running executable (`own_load_commands`). Each unsafe block carries its safety argument; nothing here touches antt's own data.
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
+
+/// The current working set, excluding address space that is merely reserved.
+/// Layout follows PROCESS_MEMORY_COUNTERS in psapi.h.
+#[cfg(windows)]
+pub fn resident_bytes() -> Option<u64> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Counters {
+        size: u32,
+        faults: u32,
+        peak: usize,
+        working_set: usize,
+        quota_and_pagefile: [usize; 6],
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32GetProcessMemoryInfo(process: *mut c_void, info: *mut Counters, size: u32) -> i32;
+    }
+    let size = u32::try_from(size_of::<Counters>()).ok()?;
+    let mut info = Counters {
+        size,
+        ..Default::default()
+    };
+    // SAFETY: the pseudo-handle refers to this process and needs no close.
+    // The output is writable for exactly size bytes for the duration of the call.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut info, size) };
+    (ok != 0).then_some(info.working_set as u64)
+}
+
+/// Total and available physical bytes, from MEMORYSTATUSEX in sysinfoapi.h.
+#[cfg(windows)]
+pub fn physical_bytes() -> Option<(u64, u64)> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Status {
+        size: u32,
+        load: u32,
+        total: u64,
+        available: u64,
+        pagefile_and_virtual: [u64; 5],
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(info: *mut Status) -> i32;
+    }
+    let mut info = Status {
+        size: u32::try_from(size_of::<Status>()).ok()?,
+        ..Default::default()
+    };
+    // SAFETY: the size field describes the entire writable structure.
+    let ok = unsafe { GlobalMemoryStatusEx(&mut info) };
+    (ok != 0).then_some((info.total, info.available))
+}
 
 #[cfg(windows)]
 pub fn is_a_background_job() -> bool {
@@ -46,10 +101,6 @@ pub fn exit_now(code: u8) -> ! {
     // SAFETY: _exit never returns and touches no Rust state.
     unsafe { libc::_exit(i32::from(code)) }
 }
-
-/// The emergency path must never block on a redirected Windows pipe.
-#[cfg(windows)]
-pub fn try_stderr(_: &'static str) {}
 
 #[cfg(unix)]
 /// Try one short warning without allocating or locking the Rust stream. Skip a full pipe.
