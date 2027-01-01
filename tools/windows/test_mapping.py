@@ -82,6 +82,31 @@ def startup_fixture():
 
 
 class MappingTests(unittest.TestCase):
+    def test_long_path_manifest(self):
+        from pe import MANIFEST
+
+        data = fixture()
+        with self.assertRaisesRegex(ValueError, "missing manifest"):
+            check_image(data, require_manifest=True)
+        data.extend(bytes(4096))
+        pack_into("<H", data, 70, 5)
+        pack_into("<I", data, 144, 0x12000)
+        pack_into("<II", data, 216, 0x11000, 88 + len(MANIFEST))
+        pack_into(
+            "<8sIIII12xI", data, 488, b".rsrc", 4096, 0x11000, 4096, 0x5000, 0x40000040
+        )
+        for i, (key, target) in enumerate(((24, 0x80000018), (1, 0x80000030), (0, 72))):
+            pack_into("<HII", data, 0x500E + 24 * i, 1, key, target)
+        pack_into("<II", data, 0x5048, 0x11058, len(MANIFEST))
+        data[0x5058 : 0x5058 + len(MANIFEST)] = MANIFEST
+        check_image(data, require_manifest=True)
+        for offset in (16, 20, 40, 64, 72, 76, 88, 4095):
+            with self.subTest(offset=offset):
+                broken = data.copy()
+                broken[0x5000 + offset] ^= 1
+                with self.assertRaisesRegex(ValueError, "manifest resource"):
+                    check_image(broken)
+
     def test_layout(self):
         data = fixture()
         check_image(data)

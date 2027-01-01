@@ -1,8 +1,8 @@
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 
--- Four-section console layout before the loader resolves imports.
--- Positions are byte offsets. Only the import section moves in memory.
+-- Console layout before the loader resolves imports.
+-- Positions are byte offsets. Imports and any trailing resources move together in memory.
 from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
@@ -68,8 +68,8 @@ entry_at_base s file blank base fits =
     let copy = text_copy s file blank s.entry s.start s.limit in
     let offset : (base + s.entry) - base ≡ s.entry = omega in (omega, copy.0, rw offset copy.1)
 
--- Arbitrary replacement of the entire import section models a loader
--- that confines its writes to that section.
+-- Allow arbitrary replacement from the import section to the image end.
+-- This includes any trailing resources and only preserves earlier cells.
 unfoldable pub resolve : {A : Type 0} → Layout → (ℕ → A) → (ℕ → A) → ℕ → A
 resolve s image replacement i = cond (ltb i s.imports) (image i) (replacement (i - s.imports))
 

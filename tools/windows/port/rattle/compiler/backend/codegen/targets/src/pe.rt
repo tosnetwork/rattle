@@ -4,7 +4,7 @@
 
 //! Writes an x86-64 Windows executable (PE32+) with the same layout as the ELF one, so that every
 //! address the layout computed stays right. Each section's offset in the file is its address, except
-//! for the imports, which come last in the file but after the thread locals in memory.
+//! for the imports and resources, which follow the thread locals in memory.
 //!
 //! | Section  | Rights        | Holds                                                  |
 //! |----------|---------------|--------------------------------------------------------|
@@ -12,6 +12,7 @@
 //! | `.text`  | Read, execute | The code                                               |
 //! | `.data`  | Read, write   | Statics, then zeros for `.bss`, tables, thread locals  |
 //! | `.idata` | Read, write   | The runtime's cell, the import address table, then what describes it |
+//! | `.rsrc`  | Read          | The application manifest for long paths              |
 //!
 //! The runtime fills in its own pointers, so the image has no base relocations and loads at any
 //! address. The stack's reserve is all committed, so the runtime never needs to probe it.
@@ -36,7 +37,7 @@ const OPTIONAL_HEADER_BYTES: u16 = 240;
 
 const SECTION_HEADER_BYTES: u32 = 40;
 
-const SECTION_COUNT: u16 = 4;
+const SECTION_COUNT: u16 = 5;
 
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 
@@ -62,6 +63,10 @@ pub const MAIN_STACK_BYTES: u64 = 1 << 20;
 const DIRECTORY_COUNT: u32 = 16;
 
 const DIRECTORY_IMPORT: u32 = 1;
+
+const DIRECTORY_RESOURCE: u32 = 2;
+const MANIFEST: &[u8] = b"<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'><application xmlns='urn:schemas-microsoft-com:asm.v3'><windowsSettings><longPathAware xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>true</longPathAware></windowsSettings></application></assembly>";
+const MANIFEST_OFFSET: u32 = 88;
 
 const DIRECTORY_IAT: u32 = 12;
 
@@ -135,7 +140,34 @@ fn write(sizes: &Sizes, entry: u64, has_windows: bool, dlls: &[(String, Vec<Name
     let mut tables = imports.bytes;
     tables.resize(imports_size as usize, 0);
     file.push(tables);
+    file.push(resources(imports_start + imports_size));
     file
+}
+
+// Three one-entry IMAGE_RESOURCE_DIRECTORY tables. Offsets to the next
+// table are relative to the resource root. The data entry uses an RVA.
+fn resources(start: u64) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(PAGE_BYTES as usize);
+    resource_level(&mut bytes, 24, 0x80000018); // RT_MANIFEST
+    resource_level(&mut bytes, 1, 0x80000030); // process manifest
+    resource_level(&mut bytes, 0, 72); // neutral language
+    put_u32(&mut bytes, start as u32 + MANIFEST_OFFSET);
+    put_u32(&mut bytes, MANIFEST.len() as u32);
+    put_u32(&mut bytes, 0);
+    put_u32(&mut bytes, 0);
+    bytes.extend_from_slice(MANIFEST);
+    bytes.resize(PAGE_BYTES as usize, 0);
+    bytes
+}
+
+fn resource_level(bytes: &mut Vec<u8>, id: u32, child: u32) {
+    put_u32(bytes, 0);
+    put_u32(bytes, 0);
+    put_u32(bytes, 0);
+    put_u16(bytes, 0);
+    put_u16(bytes, 1);
+    put_u32(bytes, id);
+    put_u32(bytes, child);
 }
 
 fn first_page(sizes: &Sizes, entry: u64, has_windows: bool, imports: &Imports, imports_size: u64) -> Vec<u8> {
@@ -144,7 +176,8 @@ fn first_page(sizes: &Sizes, entry: u64, has_windows: bool, imports: &Imports, i
     let data = sizes.start(Section::Data);
     let zeros = sizes.start(Section::Bss);
     let imports_start = sizes.locals_end();
-    let image_end = imports_start + imports_size;
+    let resources_start = imports_start + imports_size;
+    let image_end = resources_start + PAGE_BYTES;
 
     let mut page = Vec::with_capacity(PAGE_BYTES as usize);
 
@@ -163,7 +196,7 @@ fn first_page(sizes: &Sizes, entry: u64, has_windows: bool, imports: &Imports, i
     put_u16(&mut page, COFF_CHARACTERISTICS);
 
     let code_size = data - text;
-    let initialized = (text - rdata) + (zeros - data) + imports_size;
+    let initialized = (text - rdata) + (zeros - data) + imports_size + PAGE_BYTES;
     put_u16(&mut page, PE32_PLUS_MAGIC);
     page.push(14); // The linker's version, which nothing checks.
     page.push(0);
@@ -199,6 +232,9 @@ fn first_page(sizes: &Sizes, entry: u64, has_windows: bool, imports: &Imports, i
         if directory == DIRECTORY_IMPORT {
             put_u32(&mut page, (imports_start + imports.descriptors) as u32);
             put_u32(&mut page, imports.descriptors_size as u32);
+        } else if directory == DIRECTORY_RESOURCE {
+            put_u32(&mut page, resources_start as u32);
+            put_u32(&mut page, MANIFEST_OFFSET + MANIFEST.len() as u32);
         } else if directory == DIRECTORY_IAT {
             put_u32(&mut page, (imports_start + CELL_BYTES) as u32);
             put_u32(&mut page, imports.table_size as u32);
@@ -209,7 +245,7 @@ fn first_page(sizes: &Sizes, entry: u64, has_windows: bool, imports: &Imports, i
         directory += 1;
     }
 
-    // The file has the headers' page and the body at their addresses, then the imports.
+    // The file has the headers' page and the body at their addresses, then the imports and resources.
     section_header(&mut page, b".rdata\0\0", rdata, text - rdata, text - rdata, rdata, SCN_INITIALIZED_DATA | SCN_READ);
     section_header(&mut page, b".text\0\0\0", text, code_size, code_size, text, SCN_CODE | SCN_EXECUTE | SCN_READ);
     section_header(
@@ -231,6 +267,15 @@ fn first_page(sizes: &Sizes, entry: u64, has_windows: bool, imports: &Imports, i
         SCN_INITIALIZED_DATA | SCN_READ | SCN_WRITE,
     );
 
+    section_header(
+        &mut page,
+        b".rsrc\0\0\0",
+        resources_start,
+        PAGE_BYTES,
+        PAGE_BYTES,
+        zeros + imports_size,
+        SCN_INITIALIZED_DATA | SCN_READ,
+    );
     page.resize(PAGE_BYTES as usize, 0);
     page
 }

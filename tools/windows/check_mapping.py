@@ -1,5 +1,5 @@
 # Copyright 2026 TOS Network
-"""Check the four-section layout assumptions of experimental x64 images in AnTT."""
+"""Check the console layout assumptions of experimental x64 images in AnTT."""
 
 import argparse
 import hashlib
@@ -123,6 +123,19 @@ after{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ 
   → resolve sample{index} (load sample{index} file blank) replacement {entry} ≡ file {entry}
 after{index} file blank replacement =
   resolved_text sample{index} file blank replacement {entry} omega omega
+"""
+
+    resource, extent = unpack_from("<II", data, opt + 112 + 2 * 8)
+    if extent:
+        raw = unpack_from("<I", data, sections + 160 + 20)[0]
+        model += f"""
+resource{index} : {{A : Type 0}} (file : ℕ → A) (blank : A)
+  → (i : ℕ) → i < {extent}
+  → ({raw} + i < {len(data)}) × (load sample{index} file blank ({resource} + i) ≡ file ({raw} + i))
+resource{index} file blank i small =
+    let copy = import_copy sample{index} file blank ({resource} + i) omega omega in
+    let offset : {raw} + i ≡ {zeros} + ({resource} + i - {imports}) = omega in
+    (omega, rw offset copy.1)
 """
 
     if tls_result or cpu_start:

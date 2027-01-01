@@ -162,8 +162,8 @@ def check_tls_index(image):
 
 
 def check_linked_runtime(image, routines):
-    """Match both routines in the checked four-section PE layout."""
-    check_image(image)
+    """Match both routines in the checked five-section PE layout."""
+    check_image(image, require_manifest=True)
     check_tls_index(image)
     pe = unpack_from("<I", image, 60)[0]
     entry = unpack_from("<I", image, pe + 40)[0]
@@ -217,6 +217,9 @@ def check_mutations(program, routines):
         (sections + 40 + 39, "section permissions", 0x80),
         (sections + 3 * 40 + 20, "noncontiguous sections", 1),
         (imports + 16, "IAT copy", 1),
+        (opt + 112 + 2 * 8, "resource directory", 1),
+        (sections + 4 * 40 + 39, "section permissions", 0x80),
+        (len(image) - 4096 + 88, "manifest resource", 1),
     ]
     for offset, expected, mask in cases:
         altered = bytearray(image)

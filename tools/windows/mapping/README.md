@@ -1,4 +1,4 @@
-# Four-section Windows x64 image mapping
+# Windows x64 image mapping
 
 Copyright 2026 TOS Network
 
@@ -14,6 +14,18 @@ inequalities in [Layout](src/Lib.antt).
 - At any base where the image fits in the 64-bit address space, the entry
   address fits and reads the linked entry cell.
 - Replacing any or all import cells leaves all text cells unchanged.
+
+## Application manifest
+
+The seed can emit four sections. The new linker appends a read-only
+resource page after the imports. Both move by the same distance across
+the zero-filled region. The image-specific resource claim checks the raw
+file offset and loaded value of every byte in the resource directory,
+including the XML. The PE checker requires the fixed manifest and rejects
+unexpected entries, payloads and nonzero padding. Import references must
+still stay within the import section. The broad replacement model allows
+changes throughout the tail, so this mapping claim applies before binding.
+It makes no claim about Windows interpreting the XML.
 
 ## Entry address calculations
 
