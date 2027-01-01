@@ -213,7 +213,7 @@ struct state {
                              changes */
   struct socket_use *active;
   u64 next_pair;
-  HANDLE link_kernel;
+  HANDLE file_kernel;
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
   wchar path_b[PATH_UNITS];
@@ -831,14 +831,9 @@ static i64 meta_of(void **iat, struct fd *f, struct meta *m) {
 }
 
 static void split_time(u64 filetime, i64 *sec, u32 *nsec) {
-  if (filetime < UNIX_EPOCH) {
-    *sec = 0;
-    *nsec = 0;
-    return;
-  }
-  u64 t = filetime - UNIX_EPOCH;
-  *sec = (i64)(t / 10000000);
-  *nsec = (u32)(t % 10000000) * 100;
+  /* Divide first so pre-1970 times keep a nonnegative fraction. */
+  *sec = filetime ? (i64)(filetime / 10000000) - 11644473600LL : 0;
+  *nsec = (u32)(filetime % 10000000) * 100;
 }
 
 static void fill_stat(u8 *out, struct meta *m) {
@@ -900,11 +895,11 @@ typedef i32(API *fn_DeviceIoControl)(HANDLE, u32, void *, u32, void *, u32,
 
 /* Resolve these optional APIs under the state lock. Keep just one module
  * reference for the lifetime of the runtime, including on lookup failure. */
-static void *link_api(void **iat, struct state *st, const char *name) {
-  if (!st->link_kernel)
-    st->link_kernel = CALL(fn_LoadLibraryA, LoadLibraryA)("kernel32.dll");
-  return st->link_kernel
-             ? CALL(fn_GetProcAddress, GetProcAddress)(st->link_kernel, name)
+static void *file_api(void **iat, struct state *st, const char *name) {
+  if (!st->file_kernel)
+    st->file_kernel = CALL(fn_LoadLibraryA, LoadLibraryA)("kernel32.dll");
+  return st->file_kernel
+             ? CALL(fn_GetProcAddress, GetProcAddress)(st->file_kernel, name)
              : 0;
 }
 
@@ -931,7 +926,7 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
     return m;
   if (!symbolic) {
     fn_CreateHardLinkW hard =
-        (fn_CreateHardLinkW)link_api(iat, st, "CreateHardLinkW");
+        (fn_CreateHardLinkW)file_api(iat, st, "CreateHardLinkW");
     if (!hard)
       return -ENOSYS;
     if (hard(st->path_a, st->path_b, 0))
@@ -939,7 +934,7 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
     return errno_of(CALL(fn_GetLastError, GetLastError)());
   }
   fn_CreateSymbolicLinkW sym =
-      (fn_CreateSymbolicLinkW)link_api(iat, st, "CreateSymbolicLinkW");
+      (fn_CreateSymbolicLinkW)file_api(iat, st, "CreateSymbolicLinkW");
   if (!sym)
     return -ENOSYS;
 
@@ -1034,7 +1029,7 @@ static i64 link_target(void **iat, struct state *st, u32 bytes, char *buf,
 static i64 read_link_handle(void **iat, struct state *st, HANDLE h, char *buf,
                             u64 cap) {
   fn_DeviceIoControl ioctl =
-      (fn_DeviceIoControl)link_api(iat, st, "DeviceIoControl");
+      (fn_DeviceIoControl)file_api(iat, st, "DeviceIoControl");
   if (!ioctl)
     return -ENOSYS;
   u32 bytes = 0;
@@ -1132,25 +1127,41 @@ static HANDLE open_attributes(void **iat, const wchar *path) {
 
 /* Sets a file's access and write times from Linux's two timespecs, or without
    them, whether it's read-only from `mode`. */
-static i64 change_attributes(void **iat, HANDLE h, const i64 *times, u32 mode) {
-  HANDLE kernel = CALL(fn_LoadLibraryA, LoadLibraryA)("kernel32.dll");
-  fn_SetFileInformationByHandle set = (fn_SetFileInformationByHandle)CALL(
-      fn_GetProcAddress, GetProcAddress)(kernel, "SetFileInformationByHandle");
+static i64 change_attributes(void **iat, struct state *st, HANDLE h,
+                             const i64 *times, u32 mode) {
+  if (times && times[1] == 0x3ffffffe && times[3] == 0x3ffffffe)
+    return 0;
+  fn_SetFileInformationByHandle set = (fn_SetFileInformationByHandle)file_api(
+      iat, st, "SetFileInformationByHandle");
   if (!set)
     return -ENOSYS;
   /* FILE_BASIC_INFO: created, accessed, written, changed, attributes; 0 leaves
    * one as it is. */
   u64 info[5] = {0, 0, 0, 0, 0};
   if (times) {
+    u64 now = 0;
     for (u32 i = 0; i < 2; i++) {
       i64 seconds = times[2 * i], nanos = times[2 * i + 1];
       if (nanos == 0x3ffffffe)
-        continue; /* UTIME_OMIT */
-      if (nanos == 0x3fffffff)
-        CALL(fn_GetSystemTimePreciseAsFileTime,
-             GetSystemTimePreciseAsFileTime)(&info[1 + i]);
-      else
-        info[1 + i] = (u64)(seconds * 10000000 + nanos / 100) + UNIX_EPOCH;
+        continue;                /* UTIME_OMIT */
+      if (nanos == 0x3fffffff) { /* UTIME_NOW */
+        if (!now)
+          CALL(fn_GetSystemTimePreciseAsFileTime,
+               GetSystemTimePreciseAsFileTime)(&now);
+        info[1 + i] = now;
+        continue;
+      }
+      if (nanos < 0 || nanos >= 1000000000)
+        return -EINVAL;
+      /* FILE_BASIC_INFO uses signed 100 ns ticks. Zero means preserve. */
+      u64 fraction = (u64)nanos / 100;
+      if (seconds < -11644473600LL ||
+          seconds > (i64)((0x7fffffffffffffffULL - fraction) / 10000000) -
+                        11644473600LL)
+        return -ERANGE;
+      info[1 + i] = (u64)(seconds + 11644473600LL) * 10000000 + fraction;
+      if (!info[1 + i])
+        return -ERANGE;
     }
   } else {
     u8 now[52];
@@ -2778,8 +2789,9 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     if (nr == 91) {
       if (!(f = fd_of(st, A0)))
         return -EBADF;
-      return f->kind == K_FILE ? change_attributes(iat, f->handle, 0, (u32)A1)
-                               : 0;
+      return f->kind == K_FILE
+                 ? change_attributes(iat, st, f->handle, 0, (u32)A1)
+                 : 0;
     }
     const wchar *base = nr == 90 ? 0 : dir_base(st, A0, &error);
     if (nr != 90 && error)
@@ -2790,17 +2802,22 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     HANDLE h = open_attributes(iat, st->path_a);
     if (h == INVALID_HANDLE)
       return errno_of(CALL(fn_GetLastError, GetLastError)());
-    r = change_attributes(iat, h, 0, (u32)(nr == 90 ? A1 : A2));
+    r = change_attributes(iat, st, h, 0, (u32)(nr == 90 ? A1 : A2));
     CALL(fn_CloseHandle, CloseHandle)(h);
     return r;
   }
   case 280: { /* utimensat, and futimens with no path */
-    if (!A1) {
+    const i64 now[4] = {0, 0x3fffffff, 0, 0x3fffffff};
+    const i64 *times = A2 ? (const i64 *)A2 : now;
+    if (A3 & ~AT_EMPTY_PATH)
+      return -EINVAL;
+    if (A1 && !*(const char *)A1 && !(A3 & AT_EMPTY_PATH))
+      return -ENOENT;
+    if (!A1 || !*(const char *)A1) {
       if (!(f = fd_of(st, A0)))
         return -EBADF;
-      return f->kind == K_FILE
-                 ? change_attributes(iat, f->handle, (const i64 *)A2, 0)
-                 : -EINVAL;
+      return f->kind == K_FILE ? change_attributes(iat, st, f->handle, times, 0)
+                               : -EINVAL;
     }
     const wchar *base = dir_base(st, A0, &error);
     if (error)
@@ -2810,7 +2827,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     HANDLE h = open_attributes(iat, st->path_a);
     if (h == INVALID_HANDLE)
       return errno_of(CALL(fn_GetLastError, GetLastError)());
-    r = change_attributes(iat, h, (const i64 *)A2, 0);
+    r = change_attributes(iat, st, h, times, 0);
     CALL(fn_CloseHandle, CloseHandle)(h);
     return r;
   }

@@ -515,3 +515,17 @@ Reads on a write-only descriptor, writes on a read-only descriptor,
 and I/O using `O_PATH` return `EBADF`. The exact path `/dev/null` and
 its descriptor report a character device with major 1 and minor 3.
 The runtime supplies these values for Rattle's Linux-compatible interface.
+
+### Updating file times on x64
+
+`File::set_times` supplies an empty path and `AT_EMPTY_PATH`. The
+runtime updates the existing file handle, so renaming the file cannot
+redirect the update. The handle must allow attribute writes. Omitting
+one timestamp preserves it. Omitting both skips the Windows write.
+Requests for the current time use a single clock sample for both fields.
+
+The runtime rounds down to 100 ns ticks, including before 1970.
+It rejects out-of-range values and an explicit time that would encode
+as zero, which Windows reserves for leaving the field unchanged.
+Filesystem precision can be coarser. The Linux nanosecond and numeric
+ownership expectations in `tests/library/paths/attributes.rt` remain open.

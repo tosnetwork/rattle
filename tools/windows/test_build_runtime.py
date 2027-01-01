@@ -39,6 +39,12 @@ class RuntimeTests(unittest.TestCase):
     def test_file_access(self):
         self.run_mock("test_file_access")
 
+    @unittest.skipUnless(
+        os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
+    )
+    def test_file_times(self):
+        self.run_mock("test_file_times")
+
     def run_mock(self, name):
         here = Path(__file__).resolve().parent
         source = here / "port/rattle/compiler/backend/object/src/windows.rt"
