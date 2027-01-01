@@ -26,6 +26,9 @@ $bin = (Resolve-Path -LiteralPath "$dest/$package/bin").Path
 if (!(Test-Path -LiteralPath "$bin/clang.exe" -PathType Leaf)) { throw 'Missing clang' }
 $env:PATH = "$bin;$env:PATH"
 clang.exe --version
+$reader = (Resolve-Path -LiteralPath "$bin/llvm-readobj.exe").Path
+if ($env:GITHUB_PATH) { $bin >> $env:GITHUB_PATH }
+if ($env:GITHUB_ENV) { "ARM_READER=$reader" >> $env:GITHUB_ENV }
 if ($ToolsOnly) { return }
 $checkerPath = (Resolve-Path -LiteralPath $Checker).Path
 $tools = (New-Item -ItemType Directory -Path "$win/tools").FullName
@@ -38,4 +41,3 @@ if (@($result).Count -ne 1 -or $result.Target -cne 'aarch64-windows' -or
 . "$PSScriptRoot/arm_image.ps1"
 Assert-ArmExecutable $result.Executable
 Write-Host "LLVM sample exit 42, SHA256 $((Get-FileHash -LiteralPath $result.Executable).Hash)"
-if ($env:GITHUB_PATH) { $bin >> $env:GITHUB_PATH }

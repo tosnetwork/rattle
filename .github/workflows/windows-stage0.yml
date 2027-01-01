@@ -133,4 +133,8 @@ jobs:
         env:
           DRIVER_SHA: ${{ needs.proof.outputs.driver_sha }}
         run: |
+          $actual = (Get-Command llvm-readobj.exe -ErrorAction Stop).Path
+          if (!$env:ARM_READER -or $actual -ine $env:ARM_READER) {
+            throw "Expected pinned LLVM reader, got $actual"
+          }
           ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -DriverInput "$env:RUNNER_TEMP/handoff/arm-driver.exe" -ExpectedHash $env:DRIVER_SHA -Link -Backend
