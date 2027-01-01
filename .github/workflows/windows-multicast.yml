@@ -16,3 +16,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/windows
       - run: python -B tools/windows/multicast.py
+      - name: Compare the Windows runtime dispatch paths
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: tools/windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B -c "from build_runtime import offsets; from pathlib import Path; offsets(Path('port/rattle/compiler/backend/object/src/windows.rt').read_text(encoding='utf-8'),Path('.'))"
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_multicast.c -o multicast.exe
+          ./multicast.exe
