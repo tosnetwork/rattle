@@ -114,3 +114,17 @@ The new driver and the DLL themselves have no correctness theorem.
 The host trusts the seed, the compiler, Rust shims, DLL, enabled AnTT
 extensions and logic generation scripts. This experiment follows the
 separate proof command approach in proposal 1659.
+
+## Local compiler preview archive
+
+Run `python -B tools/windows/package.py COMMIT` after the bootstrap,
+using the full commit ID of the source checkout used for the experiment.
+The command requires Windows. It produces a ZIP and a SHA-256 sidecar
+under `rattle/build/windows-native` after testing baseline and optimized
+builds in a separate temporary directory with a restricted PATH.
+The test uses Windows PowerShell and an example compiled from the seven
+packaged libraries. It does not test a separate clean operating system.
+
+This archive is limited to the unproved compiler. The proof driver and
+its DLL are experimental and stay outside the archive. No release is
+published by the workflow.

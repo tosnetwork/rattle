@@ -49,6 +49,9 @@ jobs:
           if (!$install) { throw 'Visual Studio x64 tools missing' }
           & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           python -B -u D:\rt\tools\windows\check_abi.py
+      - name: Build and exercise a relocated Windows x64 preview package
+        if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
+        run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA
       - name: Check Linux-target Rattle contracts with the Windows proof host
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\prover.py
