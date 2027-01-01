@@ -15,7 +15,6 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: tools/windows
-      - run: python -B tools/windows/multicast.py
       - name: Compare the Windows runtime dispatch paths
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -28,3 +27,10 @@ jobs:
           ./adapter.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_multicast.c -o multicast.exe
           ./multicast.exe
+      - name: Compare Winsock before and after membership
+        if: ${{ !cancelled() }}
+        run: python -B tools/windows/multicast.py
+      - name: Repeat the runtime probes after the native control
+        if: ${{ !cancelled() }}
+        working-directory: tools/windows
+        run: ./multicast.exe

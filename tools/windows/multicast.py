@@ -11,7 +11,7 @@ LOCAL = "127.0.0.1"
 GROUP = "239.1.2.3"
 
 
-def probe(explicit, host_only):
+def probe(explicit, host_only, *, join_first=False):
     step = "create"
     label = "explicit" if explicit else "bound"
     label += " TTL=0" if host_only else " default TTL"
@@ -38,8 +38,9 @@ def probe(explicit, host_only):
             if explicit:
                 step = "select interface"
                 sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, interface)
-            step = "send before membership"
-            sender.sendto(b"1", destination)
+            if not join_first:
+                step = "send before membership"
+                sender.sendto(b"1", destination)
             step = "join"
             membership = socket.inet_aton(GROUP) + interface
             member.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
@@ -60,7 +61,13 @@ def probe(explicit, host_only):
 
 if __name__ == "__main__":
     print(sys.platform, platform.machine(), platform.version(), flush=True)
+    default = probe(True, False)
+    local = probe(True, True)
+    print("join before sending", flush=True)
+    joined = probe(True, False, join_first=True)
+    print("repeat after membership", flush=True)
+    repeat = probe(True, False)
     probe(False, True)
     probe(False, False)
-    if not probe(True, True) or not probe(True, False):
+    if not all((default, local, joined, repeat)):
         raise SystemExit("explicit loopback multicast failed")

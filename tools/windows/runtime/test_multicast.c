@@ -84,5 +84,7 @@ int main(void) {
   IMPORT(ReleaseSRWLockShared);
   IMPORT(AcquireSRWLockExclusive);
   IMPORT(ReleaseSRWLockExclusive);
-  return !probe(0) || !probe(1);
+  int bound = probe(0);
+  int explicit_route = probe(1);
+  return !bound || !explicit_route;
 }
