@@ -84,6 +84,8 @@ function New-ArmGeneration([string]$Root, [string]$Driver, [string]$Tool, [int]$
 }
 
 function Assert-ArmGenerations([string]$First, [string]$Second) {
+    python -B "$PSScriptRoot/arm_compare.py" --generations $First $Second | Out-Host
+    if ($LASTEXITCODE) { throw 'ARM64 generations differ or comparison failed' }
     $files = @(Get-ChildItem -LiteralPath $First -Recurse -File)
     if ($files.Count -ne 82 -or @(Get-ChildItem -LiteralPath $Second -Recurse -File).Count -ne 82) {
         throw 'Expected 80 MIR files and two executables per generation'

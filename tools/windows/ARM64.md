@@ -190,8 +190,8 @@ Following the [first backend bootstrap](https://github.com/anthropics/rattle/blo
 the driver interprets the backend as a filter. It reads a crate name
 and the Windows units, then writes the first native backend. That image
 must build a second image from the same Windows units, and the second
-must build a third. All three ARM64 PE images must have identical SHA256
-digests. The third must turn the eight library probe files into a native
+must build a third. All three ARM64 PE images must match byte for byte and have identical
+SHA256 digests. The third must turn the eight library probe files into a native
 Vec executable that returns 42.
 
 The interpreter can take hours. A failure or timeout leaves this step
@@ -209,7 +209,17 @@ because serialized units can include source names.
 
 The LLVM-built driver and the bootstrapped backend build generation two.
 Generation two then compiles and links both tools again. All 42 driver
-MIR files, 38 backend MIR files and both executables must match by SHA256.
+MIR files, 38 backend MIR files and both executables must match byte for
+byte and by SHA256. The comparison prints sorted hashes with paths relative
+to each generation. A failure reports the first differing byte offset,
+starting at zero. To repeat the comparison from the repository root on
+the same Windows machine, use the existing export directories.
+
+```powershell
+$root = 'C:/driver/rattle/windows-arm64/build/self-probe'
+python -B tools/windows/arm_compare.py --generations "$root/generation-2" "$root/generation-3"
+```
+
 Generation three must compile, link and run the Vec probe with exit 42.
 A successful run covers the two bootstrap tools. Reproducing the full
 user command, cross-machine packaging, optimization and the Windows
@@ -224,7 +234,7 @@ overlay to this fork's build diagnostics and file alias checks. The
 Windows checks compare the volume and file index in open file metadata.
 
 The third bootstrap pair builds a 66-crate command. The command must
-then rebuild itself twice with the same SHA256. The test copies the
+then rebuild itself twice with identical bytes and SHA256. The test copies the
 last image and the seven library sources to `build/command-probe/Rattle ARM64`.
 Run a build from another directory with the library next to the compiler.
 

@@ -62,7 +62,7 @@ jobs:
           if ($version -notcontains 'host: aarch64-pc-windows-msvc') { throw 'Wrong Rust host' }
       - name: Check the interpreter source projection
         if: env.DRIVER == 'true'
-        run: python -B -m unittest discover -s tools/windows -p test_arm_stage.py
+        run: python -B -m unittest discover -s tools/windows -p 'test_arm*.py'
       - name: Build AnTT on ARM64
         working-directory: antt
         run: |

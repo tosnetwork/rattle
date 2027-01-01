@@ -172,6 +172,8 @@ function Invoke-ArmCommand([string]$Win) {
             & $exe build --unproved --threads 4 --crate-name rattle --output $next --library-crates $library @words
             if ($LASTEXITCODE) { throw "Command generation $generation failed" }
             Assert-ArmExecutable $next
+            python -B "$PSScriptRoot/arm_compare.py" $exe $next | Out-Host
+            if ($LASTEXITCODE) { throw "ARM64 command generation $generation comparison failed" }
             if ((Get-FileHash -LiteralPath $next).Hash -cne $hash) { throw "Command generation $generation differs" }
             $exe = $next
         }

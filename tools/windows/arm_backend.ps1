@@ -121,6 +121,8 @@ function Invoke-ArmBackend([string]$Win, [string]$Driver) {
             & $tool rattle_arm64 $next @units
             if ($LASTEXITCODE) { throw "Backend generation $generation failed ($LASTEXITCODE)" }
             Assert-ArmExecutable $next
+            python -B "$PSScriptRoot/arm_compare.py" $tool $next | Out-Host
+            if ($LASTEXITCODE) { throw "ARM64 backend generation $generation comparison failed" }
             $digest = (Get-FileHash -LiteralPath $next).Hash
             if ($digest -cne $previous) { throw "Backend generation $generation differs" }
             $tool = $next
