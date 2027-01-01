@@ -2,6 +2,8 @@
 
 [TOS Network](https://github.com/tosnetwork) independently maintains this fork of [Rattle](https://github.com/anthropics/rattle), originally developed by Anthropic PBC.
 
+Our [roadmap](ROADMAP.md) sets out the goal of full native Windows support, including formal verification of Windows executables. Today, Windows checkout is tested and the compiler targets x86-64 Linux.
+
 Rattle is a Rust-like, dependently-typed language with the following goals:
 
 - **Correctness**: Rattle enables end-to-end verification of general-purpose programs, all the way down to their executable's bytes running on the target processor. It includes memory safety by default but scales up to functional correctness proofs of large systems, and it clearly states its assumptions on its environment.
