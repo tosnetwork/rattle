@@ -1,0 +1,97 @@
+# Copyright 2026 TOS Network
+"""Check the four-section layout assumptions of experimental x64 images in AnTT."""
+
+import argparse
+import hashlib
+import shutil
+import subprocess
+from pathlib import Path
+from struct import unpack_from
+from tempfile import TemporaryDirectory
+
+from pe import check_image
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE / "mapping"
+
+
+def instance(data, index):
+    check_image(data)
+    pe = unpack_from("<I", data, 60)[0]
+    opt = pe + 24
+    sections = opt + 240
+    text = unpack_from("<I", data, sections + 40 + 12)[0]
+    writable = unpack_from("<I", data, sections + 80 + 12)[0]
+    imports = unpack_from("<I", data, sections + 120 + 12)[0]
+    zeros = unpack_from("<I", data, sections + 120 + 20)[0]
+    size = unpack_from("<I", data, opt + 56)[0]
+    entry = unpack_from("<I", data, opt + 16)[0]
+    base = unpack_from("<Q", data, opt + 24)[0]
+    iat, width = unpack_from("<II", data, opt + 112 + 12 * 8)
+    # Only decimal numerals from validated, fixed-width fields enter source.
+    return f"""
+abbrev sample{index} : Layout
+sample{index} = record {{
+  text = {text};
+  writable = {writable};
+  zeros = {zeros};
+  imports = {imports};
+  size = {size};
+  entry = {entry};
+  headers = omega;
+  start = omega;
+  limit = omega;
+  initialized = omega;
+  ordered = omega;
+  present = omega;
+  fits = omega }}
+
+length{index} : file_size sample{index} ≡ {len(data)}
+length{index} = refl
+
+slot{index} : ({entry} < {iat}) × ({iat} + {width} ≤ {size})
+  × ({zeros} + {iat - imports} + {width} ≤ {len(data)})
+slot{index} = import_slot sample{index} {iat - imports} {width} omega omega
+
+first{index} : {{A : Type 0}} (file : ℕ → A) (blank : A)
+  → ({base} + {entry} < 18446744073709551616)
+    × ({entry} < {len(data)})
+    × (load sample{index} file blank (({base} + {entry}) - {base}) ≡ file {entry})
+first{index} file blank = entry_at_base sample{index} file blank {base} omega
+
+after{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → resolve sample{index} (load sample{index} file blank) replacement {entry} ≡ file {entry}
+after{index} file blank replacement =
+  resolved_text sample{index} file blank replacement {entry} omega omega
+"""
+
+
+def check(antt, images):
+    # Keep the same relative mounts as the checked-in project.
+    with TemporaryDirectory(dir=HERE) as directory:
+        root = Path(directory)
+        shutil.copyfile(PROJECT / "antt-project.json", root / "antt-project.json")
+        (root / "src").mkdir()
+        model = (PROJECT / "src/Lib.antt").read_text(encoding="utf-8")
+        digests = []
+        for index, image in enumerate(images):
+            data = image.read_bytes()
+            model += instance(data, index)
+            digests.append((image, hashlib.sha256(data).hexdigest()))
+        (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
+        subprocess.run(
+            [antt, "check", "--no-cache", "-j", "4", root / "src"], check=True
+        )
+        for path, digest in digests:
+            print(f"Layout only  {digest}  {path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--antt", type=Path, required=True)
+    parser.add_argument("images", type=Path, nargs="+")
+    args = parser.parse_args()
+    try:
+        check(args.antt.resolve(strict=True), args.images)
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(error.returncode) from error

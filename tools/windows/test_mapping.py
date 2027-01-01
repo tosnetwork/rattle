@@ -1,0 +1,97 @@
+# Copyright 2026 TOS Network
+"""Regression cases for the experimental console layout only."""
+
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from struct import pack_into
+from tempfile import TemporaryDirectory
+
+from pe import check_image
+
+
+def fixture():
+    # Only the layout is populated. This fixture cannot run.
+    data = bytearray(0x5000)
+    data[:2] = b"MZ"
+    pack_into("<I", data, 60, 64)
+    pack_into("<4sHHIIIHH", data, 64, b"PE\0\0", 0x8664, 4, 0, 0, 0, 240, 0x22)
+    opt = 88
+    pack_into("<H", data, opt, 0x20B)
+    pack_into("<IIQII", data, opt + 16, 0x2000, 0x2000, 0x140000000, 4096, 4096)
+    pack_into("<II", data, opt + 56, 0x11000, 4096)
+    pack_into("<H", data, opt + 68, 3)
+    pack_into("<I", data, opt + 108, 16)
+    pack_into("<II", data, opt + 120, 0x10020, 40)
+    pack_into("<II", data, opt + 208, 0x10010, 16)
+    for index, (name, address, size, rights) in enumerate(
+        [
+            (b".rdata", 0x1000, 4096, 0x40000040),
+            (b".text", 0x2000, 4096, 0x60000020),
+            (b".data", 0x3000, 0xD000, 0xC0000040),
+            (b".idata", 0x10000, 4096, 0xC0000040),
+        ]
+    ):
+        pack_into(
+            "<8sIIII12xI",
+            data,
+            opt + 240 + 40 * index,
+            name,
+            size,
+            address,
+            4096,
+            4096 * (index + 1),
+            rights,
+        )
+    pack_into("<Q", data, 0x4010, 0x10058)
+    pack_into("<IIIII", data, 0x4020, 0x10048, 0, 0, 0x10060, 0x10010)
+    pack_into("<Q", data, 0x4048, 0x10058)
+    data[0x405A:0x405E] = b"Func"
+    data[0x4060:0x4065] = b"a.dll"
+    return data
+
+
+class MappingTests(unittest.TestCase):
+    def test_layout(self):
+        data = fixture()
+        check_image(data)
+        for offset, reason in [
+            (68, "x64 COFF header"),
+            (107, "entry point"),
+            (240, "unexpected directory 5"),
+            (407, "section permissions"),
+            (468, "noncontiguous sections"),
+            (0x4010, "IAT copy"),
+        ]:
+            with self.subTest(offset=offset):
+                broken = data.copy()
+                broken[offset] ^= 128
+                with self.assertRaisesRegex(ValueError, reason):
+                    check_image(broken)
+
+    @unittest.skipUnless(
+        os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT to run the proof pair"
+    )
+    def test_base_overflow(self):
+        with TemporaryDirectory() as folder:
+            sample = Path(folder) / "image.exe"
+            data = fixture()
+            cmd = [
+                sys.executable,
+                "-B",
+                Path(__file__).with_name("check_mapping.py"),
+                "--antt",
+                os.environ["MAPPING_ANTT"],
+                sample,
+            ]
+            sample.write_bytes(data)
+            subprocess.run(cmd, check=True)
+            pack_into("<Q", data, 112, 2**64 - 65536)
+            check_image(data)
+            sample.write_bytes(data)
+            refused = subprocess.run(cmd, check=False, capture_output=True)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(b"TacticRefused", refused.stdout)
+            self.assertIn(b"first0", refused.stdout)
