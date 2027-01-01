@@ -102,6 +102,20 @@ function Test-ArmCommand([string]$Command, [string]$Sample) {
         (Get-FileHash -LiteralPath $source).Hash -cne $original) {
         throw "Expected input alias rejection, got $messages"
     }
+    # The module is read through mod, so it has no explicit input identity.
+    $module = Join-Path $PWD.Path 'helper.rt'
+    [IO.File]::WriteAllText($module, 'pub fn answer() -> u8 { 42 }')
+    $root = '#![targets("aarch64-windows")]' + "`nmod helper;`nfn main() -> u8 { helper::answer() }"
+    [IO.File]::WriteAllText((Join-Path $PWD.Path 'entry.rt'), $root)
+    $before = (Get-FileHash -LiteralPath $module).Hash
+    foreach ($output in 'helper.RT','helper.Rt. ','implicit.Rs','proof.AnTT','library.RtI','library.RTc','library.RTO','library.Rtg','library.RtS','library.rTB') {
+        $messages = & $Command build --unproved --threads 4 --crate-name entry --output $output entry=entry.rt,core,std 2>&1
+        $expected = [regex]::Escape("writing $output would overwrite an input")
+        if ($LASTEXITCODE -ne 1 -or !($messages -cmatch $expected) -or
+            (Get-FileHash -LiteralPath $module).Hash -cne $before) {
+            throw "Expected rejection of $output with intact module, got $messages"
+        }
+    }
     $wrong = [IO.File]::ReadAllText($Sample).Replace('"aarch64-windows"', '"x86_64-linux"')
     [IO.File]::WriteAllText((Join-Path $PWD.Path 'wrong.rt'), $wrong)
     $json = & $Command build --unproved --threads 4 --crate-name wrong --output wrong.exe --diagnostic-format json wrong=wrong.rt,core,std 2> wrong.log
