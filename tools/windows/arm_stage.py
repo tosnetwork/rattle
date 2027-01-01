@@ -2,6 +2,7 @@
 """Materialize the experimental ARM64 reference compiler in a separate source tree."""
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -96,8 +97,25 @@ def prototype(destination, *, driver=False):
         source = Path(tmp) / "src"
         with ZipFile(snapshot) as archive:
             materialize(archive, source)
+        if driver:
+            stage_interpreter(
+                source / "rattle/compiler/interpreter/src/machine/memory.rt"
+            )
         prepare(source / "rattle/windows-arm64")
         source.rename(destination)
+
+
+def stage_interpreter(path):
+    # The reference front end rejects #[test]. Only the ten reviewed
+    # unit tests at EOF are outside the compiler's production crate.
+    prefix, marker, rest = path.read_bytes().partition(b"#[test]\n")
+    tail = marker + rest
+    if (
+        hashlib.sha256(tail).hexdigest()
+        != "78c3874138674a4c0634d238c9706877719d590e8acf3357510e2c211e308b1d"
+    ):
+        raise ValueError("unexpected interpreter test suffix")
+    path.write_bytes(prefix)
 
 
 def prepare(root):

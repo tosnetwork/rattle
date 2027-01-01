@@ -88,6 +88,12 @@ interpreter. The stage library lacks reverse map iteration, so the
 adaptation scans each map up to the exclusive upper bound, keeping
 the original choice between the two predecessors.
 
+The reference front end does not accept the test attribute. For the
+driver export only, the exporter checks the exact digest of the ten
+trailing unit tests in interpreter/src/machine/memory.rt before omitting
+them from the temporary copy. A change to that suffix stops the export.
+The original interpreter source and its test suite remain intact.
+
 The fork also accepts separators just after an integer radix prefix.
 Its expansion crate calls the character form of `trim_start_matches`.
 The bootstrap text library implements that form by advancing over
