@@ -164,7 +164,11 @@ builds in a separate temporary directory with a restricted PATH.
 The test runs [the preview installer](INSTALL.md) with the digest of a second
 identical archive. It checks each installed file against the build inputs
 and uses Windows PowerShell to compile an example with the seven
-packaged libraries. It does not test a separate clean operating system.
+packaged libraries. It moves the installation to a different path containing
+spaces and Unicode, repeats all three builds, and checks executable bytes
+and program output for each mode. This comparison covers the packaged
+example. External source paths can still appear in compiler output.
+The packaging test runs on the same operating system as the build.
 
 This archive is limited to the unproved compiler. The proof driver and
 its DLL are experimental and stay outside the archive. No release is
