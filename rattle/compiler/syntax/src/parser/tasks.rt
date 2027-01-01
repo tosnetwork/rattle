@@ -63,7 +63,7 @@ pub(crate) enum Task {
     FurtherAlternatives(u32),
     Alternative,
     AfterPatternPath(Mark),
-    RangePattern(Mark),
+    RequiredRange(Mark),
     MorePatterns(TokenKind, u32),
     MoreFieldPatterns(u32),
     TuplePatternRest(Mark),
@@ -199,7 +199,7 @@ fn step(parser: &mut Parser<'_>, task: Task)
         Task::PatternRest(start) => patterns::pattern_rest(parser, start),
         Task::FurtherAlternatives(limit) => patterns::further_alternatives(parser, limit),
         Task::Alternative => patterns::alternative(parser),
-        Task::RangePattern(start) => patterns::range_pattern(parser, start),
+        Task::RequiredRange(start) => patterns::required_range(parser, start),
         Task::AfterPatternPath(start) => patterns::after_pattern_path(parser, start),
         Task::MorePatterns(closer, limit) => {
             parser.comma(closer);

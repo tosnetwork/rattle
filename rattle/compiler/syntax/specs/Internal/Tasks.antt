@@ -17,7 +17,7 @@ from Rattle.syntax.specs.Internal.Productions use
     field_patterns_up_to, field_values_up_to, finally, further_alternatives_up_to,
     further_segments_up_to, generic_argument, generic_arguments_up_to, import, imports_up_to,
     initializer, input_list, inputs_up_to, let_else, method_arguments, operators_up_to, path,
-    pattern, pattern_rest, patterns_up_to, plain_parameter, plus, range_pattern,
+    pattern, pattern_rest, patterns_up_to, plain_parameter, plus, required_range,
     result_type, segment, semicolon, statements_up_to, struct_base, trait_path, tuple_pattern_rest,
     tuple_rest, tuple_type_rest, ty, types_up_to
 from Rattle.syntax.specs.Internal.Spans use Gap, gap_of, with_gap
@@ -63,7 +63,7 @@ rule_of Task.Pattern = pattern
 rule_of (Task.PatternRest start) = pattern_rest start.stack_len
 rule_of (Task.FurtherAlternatives limit) = further_alternatives_up_to limit
 rule_of Task.Alternative = alternative
-rule_of (Task.RangePattern start) = range_pattern start.stack_len
+rule_of (Task.RequiredRange start) = required_range start.stack_len
 rule_of (Task.AfterPatternPath start) = after_pattern_path start.stack_len
 rule_of (Task.MorePatterns closer limit) = comma closer >> patterns_up_to limit closer
 rule_of (Task.MoreFieldPatterns limit) = comma CloseBrace >> field_patterns_up_to limit
@@ -123,7 +123,7 @@ mark_of (Task.AfterTypeArguments start) = Some start.stack_len
 mark_of (Task.TupleTypeRest start) = Some start.stack_len
 mark_of (Task.ArrayTypeRest start) = Some start.stack_len
 mark_of (Task.PatternRest start) = Some start.stack_len
-mark_of (Task.RangePattern start) = Some start.stack_len
+mark_of (Task.RequiredRange start) = Some start.stack_len
 mark_of (Task.AfterPatternPath start) = Some start.stack_len
 mark_of (Task.TuplePatternRest start) = Some start.stack_len
 mark_of (Task.Operators start _ _ _) = Some start.stack_len
@@ -148,7 +148,7 @@ start_of (Task.AfterTypeArguments start) = Some (gap_of start)
 start_of (Task.TupleTypeRest start) = Some (gap_of start)
 start_of (Task.ArrayTypeRest start) = Some (gap_of start)
 start_of (Task.PatternRest start) = Some (gap_of start)
-start_of (Task.RangePattern start) = Some (gap_of start)
+start_of (Task.RequiredRange start) = Some (gap_of start)
 start_of (Task.AfterPatternPath start) = Some (gap_of start)
 start_of (Task.TuplePatternRest start) = Some (gap_of start)
 start_of (Task.Operators start _ _ _) = Some (gap_of start)

@@ -683,6 +683,9 @@ range_pattern_rest start = keep >> optional_constant >> close start Form.RangePa
 abbrev pub range_pattern : (start : Mark) → Rule
 range_pattern start = at_range ⇒ range_pattern_rest start ∣ nothing
 
+abbrev pub required_range : (start : Mark) → Rule
+required_range start = at_range ⇒ range_pattern_rest start ∣ fail
+
 abbrev path_pattern_steps : Rule
 path_pattern_steps =
     at Identifier and second_is At ⇒ marked (λ start. keep >> subpattern start)
@@ -749,7 +752,9 @@ any_pattern_steps =
     ∣ at OpenBracket ⇒ slice_pattern
     ∣ at_byte b'&' ⇒ reference_pattern
     ∣ after OpenPattern (pattern >> expect CloseFragment)
-    ∣ at OpenExpression ⇒ marked (λ start. constant_fragment >> range_pattern start)
+    ∣ at OpenExpression ⇒ marked (λ start. skip >>
+        (at_path ⇒ path false >> expect CloseFragment >> required_range start
+        ∣ literal_pattern >> expect CloseFragment >> range_pattern start))
     ∣ marked λ start. literal_pattern >> range_pattern start
 
 any_pattern_gives : Gives any_pattern_steps (as_a Sort.pat) G.any_alternative

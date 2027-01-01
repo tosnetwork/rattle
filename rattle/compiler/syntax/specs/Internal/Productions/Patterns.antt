@@ -1,4 +1,6 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- Modified by TOS Network in 2026.
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The part of `Productions` that reads patterns.
@@ -84,6 +86,9 @@ range_pattern_rest start = keep >> optional_constant >> close start Form.RangePa
 unfoldable pub range_pattern : (start : Mark) → Rule
 range_pattern start = at_range ⇒ range_pattern_rest start ∣ nothing
 
+abbrev pub required_range : (start : Mark) → Rule
+required_range start = at_range ⇒ range_pattern_rest start ∣ fail
+
 abbrev pub after_pattern_path : (start : Mark) → Rule
 after_pattern_path start =
     at OpenParen ⇒ pattern_list >> close start Form.VariantPattern
@@ -131,5 +136,7 @@ any_pattern =
     ∣ at OpenBracket ⇒ slice_pattern
     ∣ at_byte b'&' ⇒ reference_pattern
     ∣ after OpenPattern (pattern >> expect CloseFragment)
-    ∣ at OpenExpression ⇒ marked (λ start. constant_fragment >> range_pattern start)
+    ∣ at OpenExpression ⇒ marked (λ start. skip >>
+        (at_path ⇒ path false >> expect CloseFragment >> required_range start
+        ∣ literal_pattern >> expect CloseFragment >> range_pattern start))
     ∣ marked λ start. literal_pattern >> range_pattern start

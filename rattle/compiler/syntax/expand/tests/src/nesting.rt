@@ -341,3 +341,36 @@ fn a_range_or_a_break_ends_before_what_can_not_belong_to_it() {
         assert!(expand(rules, arguments).is_err(), "{arguments}");
     }
 }
+
+#[test]
+fn forwarded_expressions_match_before_pattern_separators() {
+    for matcher in ["pat", "pat_param"] {
+        for separator in ["=", "if", "in", ",", "=>"] {
+            let rules = format!(
+                "{{ (start $e:expr) => {{ m! {{ $e {separator} }} }}; ($p:{matcher} {separator}) => {{ struct Hit; }}; ($($t:tt)*) => {{ struct Miss; }} }}"
+            );
+            for value in ["[1]", "1 + 1", "7", "LIMIT"] {
+                let input = format!("start {value}");
+                assert_eq!(expand(&rules, &input), Ok("struct Hit ;".to_string()), "{rules} {input}");
+            }
+        }
+    }
+    let rules = "{ (start $e:expr) => { m! { $e | } }; ($p:pat_param |) => { struct Hit; } }";
+    assert_eq!(expand(rules, "start [1]"), Ok("struct Hit ;".to_string()));
+}
+
+#[test]
+fn a_forwarded_expression_still_has_to_be_a_pattern_when_used() {
+    let rules = "{ (start $e:expr) => { m! { $e , } }; ($p:pat ,) => { fn f($p: u8) {} } }";
+    assert!(expand(rules, "start 7").is_ok());
+    assert!(expand(rules, "LIMIT ,").is_ok());
+    for input in ["start LIMIT", "start [1]", "start 1 + 1"] {
+        assert!(matches!(expand(rules, input), Err(Error::Syntax(_))), "{input}");
+    }
+
+    // Keep expression paths valid at either end of a range.
+    let range = "{ ($e:expr) => { fn f($e..=10: u8, 0..=$e: u8) {} } }";
+    assert!(expand(range, "LIMIT").is_ok());
+    assert!(expand(range, "7").is_ok());
+    assert!(matches!(expand(range, "1 + 1"), Err(Error::Syntax(_))));
+}
