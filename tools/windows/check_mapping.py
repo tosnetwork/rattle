@@ -175,22 +175,25 @@ def heap_claims(data, routines, index):
     from itertools import pairwise
 
     from acceptance import check_linked_runtime
+    from release_check import release_claims
 
     # Offset in the digest-pinned system_call blob, never an unconstrained
     # search for an instruction sequence elsewhere in the executable.
     _, dispatch = check_linked_runtime(data, routines)
     start = dispatch + 564
     offsets = (0, 7, 11, 17, 20, 24, 26, 30, 35, 39, 45, 49)
-    if len(routines[1]) < 627:
-        raise ValueError("heap selector outside dispatch")
+    if len(routines[1]) < 1594:
+        raise ValueError("release check outside dispatch")
     parts = tuple(tuple(data[start + a : start + b]) for a, b in pairwise(offsets))
     gate = tuple(data[dispatch + 175 : dispatch + 188])
     error = tuple(data[dispatch + 408 : dispatch + 417])
     branches = tuple(data[dispatch + 613 : dispatch + 627])
-    return f"""
+    return (
+        release_claims(data, dispatch, index)
+        + f"""
 mmapTargets{index} : (b : ℕ) → b + sample{index}.size ≤ 18446744073709551616
     → let pc = b + {dispatch} in
-       (pc + 627 < 18446744073709551616)
+       (pc + 1594 < 18446744073709551616)
        × (pc + 188 + mmap_forward ≡ pc + 564)
        × (pc + 622 + mmap_to_error - 4294967296 ≡ pc + 408)
        × (pc + 627 + mmap_to_done - 4294967296 ≡ pc + 417)
@@ -209,12 +212,13 @@ heapBytes{index} : heap_encoding ≡ {parts}
 heapBytes{index} = refl
 
 heapText{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
-    → (i : ℕ) → i < 627
+    → (i : ℕ) → i < 1594
     → resolve sample{index} (load sample{index} file blank) replacement ({dispatch} + i)
       ≡ file ({dispatch} + i)
 heapText{index} file blank replacement i bound =
     resolved_text sample{index} file blank replacement ({dispatch} + i) omega omega
 """
+    )
 
 
 def check(
@@ -340,7 +344,7 @@ if __name__ == "__main__":
         "--heap",
         type=Path,
         metavar="BLOBS",
-        help="include --cpu-start and check sys_mmap against the generated blobs.rt",
+        help="include --cpu-start and check sys_mmap and sys_munmap against the generated blobs.rt",
     )
     parser.add_argument(
         "--return-sample",

@@ -434,6 +434,22 @@ This archive is limited to the unproved compiler. The proof driver and
 its DLL are experimental and stay outside the archive. No release is
 published by the workflow.
 
+### Rebuild the preview on a second Windows x64 VM
+
+Select `reseed` when dispatching `windows-bootstrap.yml`. The first VM
+uses the pinned external seed and transfers the unproved archive as a
+one-day workflow artifact. A different VM checks the archive against the
+builder's digest, verifies the installed contents and requires the same
+source revision. It uses the installer from its own checkout. It repeats
+the source export, runtime and AnTT builds, three compiler stages and
+packaging with the installed compiler as its only compiler seed.
+Both the optimized compiler and the complete ZIP must match byte for byte.
+
+Both builds use the same export path and toolchain pins. This checks
+whether the kit can reproduce itself across hosts. It still trusts the
+first seed and the workflow. The rebuild downloads build dependencies.
+Only the separate installation smoke test runs without network access.
+
 ## Runtime smoke tests
 
 Run `python -B tools/windows/check_runtime.py --antt D:/rt/antt/target/debug/antt.exe` in the exported tree
@@ -592,3 +608,12 @@ about the reported records. They trust the fixture, successful 48-byte
 queries, field decoding, native nat extension and OS observations.
 They leave concurrent reuse, partial unmaps, other addresses and
 instruction-level correctness of the query routine open.
+
+### File descriptor access in the x64 preview
+
+The runtime checks the open mode of regular files and the emulated
+`/dev/null` before scalar and vectored I/O, even for an empty request.
+Reads on a write-only descriptor, writes on a read-only descriptor,
+and I/O using `O_PATH` return `EBADF`. The exact path `/dev/null` and
+its descriptor report a character device with major 1 and minor 3.
+The runtime supplies these values for Rattle's Linux-compatible interface.

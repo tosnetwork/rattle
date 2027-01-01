@@ -663,3 +663,534 @@ pub mmap_not_error : (ptr : ℕ) → 0 < ptr → ptr + 4096 ≤ 1844674407370955
     → mmap_result ptr < 18446744073709551616 - 4095
 mmap_not_error ptr positive fits =
     rw ((mmap_success ptr positive omega).1) omega
+
+-- sys_munmap in the linked x64 dispatch. The saved stack pointer and
+-- all addresses are unsigned. The caller supplies a nonempty range
+-- whose end and end + 4095 fit in a word. Query answers are inputs.
+abbrev pub release_entry : ℕ → ℕ
+release_entry raw = cond (eqb (normalized raw) 11) (197 + (627 - 197)) 197
+
+pub release_select : (high : ℕ) → high < 4294967296
+    → release_entry (4294967296 * high + 11) ≡ 627
+release_select high fits = rw (tls_dword high 11 fits omega) refl
+
+-- Deferred stack release starts at 646. Other requests reach the
+-- allocation checks at 666. The decommit fallback starts at 747.
+abbrev pub release_stack : ℕ → ℕ → ℕ → ℕ
+release_stack sp base n =
+    cond (ltb sp base) 666 (cond (ltb sp (base + n)) 646 666)
+
+pub release_deferred : (sp base n : ℕ) → base ≤ sp → sp < base + n
+    → release_stack sp base n ≡ 646
+release_deferred sp base n lo hi =
+    rw ((ltb-eq-false_iff sp base).1 lo, (ltb-eq-true_iff sp (base + n)).1 hi) refl
+
+pub release_outside : (sp base n : ℕ) → (sp < base ⊎ base + n ≤ sp)
+    → release_stack sp base n ≡ 666
+release_outside sp base n (inl lo) = rw ((ltb-eq-true_iff sp base).1 lo) refl
+release_outside sp base n (inr hi) =
+    rw ((ltb-eq-false_iff sp base).1 omega, (ltb-eq-false_iff sp (base + n)).1 hi) refl
+
+-- allocation_of reads AllocationBase only for a successful non-free query.
+abbrev pub release_owner : ℕ → ℕ → ℕ → ℕ
+release_owner written state allocation =
+    cond (eqb written 0) 0 (cond (eqb state 65536) 0 allocation)
+
+pub release_unknown : (state allocation written : ℕ) → 0 < written
+    → (release_owner 0 state allocation ≡ 0)
+      × (release_owner written 65536 allocation ≡ 0)
+release_unknown state allocation written pos =
+    (refl, rw ((eqb-eq-false_iff written 0).1 (λ h. omega)) refl)
+
+abbrev pub release_end : ℕ → ℕ → ℕ
+release_end base n = (base + n + 4095) / 4096 * 4096
+
+abbrev pub release_path : ℕ → ℕ → ℕ → ℕ → ℕ
+release_path base first last beyond =
+    cond (eqb first base)
+        (cond (eqb last base) (cond (eqb beyond base) 747 724) 747) 747
+
+abbrev pub release_query : (ℕ → ℕ) → ℕ → ℕ → ℕ
+release_query owner base n =
+    release_path base (owner base) (owner (base + n - 1)) (owner (release_end base n))
+
+pub release_whole : (owner : ℕ → ℕ) (base n : ℕ)
+    → 0 < n → base + n + 4095 < 18446744073709551616
+    → owner base ≡ base → owner (base + n - 1) ≡ base
+    → eqb (owner (release_end base n)) base ≡ false
+    → release_query owner base n ≡ 724
+release_whole owner base n pos fits first last outside =
+    rw ((eqb-eq-true_iff (owner base) base).1 first,
+        (eqb-eq-true_iff (owner (base + n - 1)) base).1 last,
+        outside) refl
+
+abbrev pub release_return : ℕ → ℕ
+release_return raw = cond (eqb (normalized raw) 0) 747 404
+
+pub release_same : (b : Bool) → cond {A = ℕ} b 747 747 ≡ 747
+release_same true = refl
+release_same false = refl
+
+pub release_partial : (base first last beyond : ℕ)
+    → (eqb first base ≡ false ⊎ eqb last base ≡ false ⊎ beyond ≡ base)
+    → release_path base first last beyond ≡ 747
+release_partial base first last beyond (inl miss) = rw (miss) refl
+release_partial base first last beyond (inr (inl miss)) =
+    rw (miss) (release_same (eqb first base))
+release_partial base first last beyond (inr (inr same)) =
+    rw ((eqb-eq-true_iff beyond base).1 same, release_same (eqb last base))
+      (release_same (eqb first base))
+
+pub release_success : (high low : ℕ) → high < 4294967296 → low < 4294967296 → 0 < low
+    → release_return (4294967296 * high + low) ≡ 404
+release_success high low top fits pos =
+    rw (tls_dword high low top fits, (eqb-eq-false_iff low 0).1 (λ h. omega)) refl
+
+abbrev pub release_code_gate :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_gate =
+    ((131, 248, 11, 15, 132),
+     cpu_word (627 - 197))
+
+abbrev pub release_code_zero :
+    (ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_zero =
+    ((49, 192),
+     (235, 417 - 408))
+
+abbrev pub release_code_stack :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_stack =
+    ((72, 139, 76, 36, 96),
+     (72, 57, 249, 114, 666 - 637),
+     (72, 141, 20, 55),
+     (72, 57, 209, 115, 666 - 646))
+
+abbrev pub release_code_defer :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_defer =
+    ((72, 141, 132, 36, 192, 1, 0, 0),
+     (72, 137, 56, 72, 137, 112, 8, 233),
+     cpu_word (4294967296 + 404 - 666))
+
+abbrev pub release_code_first :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_first =
+    ((73, 137, 252, 76, 141, 44, 55),
+     (76, 137, 225, 232),
+     cpu_word (769 - 681),
+     (76, 57, 224, 117, 747 - 686))
+
+abbrev pub release_code_last :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_last =
+    ((73, 141, 77, 255, 232),
+     cpu_word (769 - 695),
+     (76, 57, 224, 117, 747 - 700))
+
+abbrev pub release_code_end :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_end =
+    ((73, 141, 141),
+     cpu_word (4095),
+     (72, 129, 225),
+     cpu_word (4294967296 - 4096),
+     232,
+     cpu_word (769 - 719),
+     (76, 57, 224, 116, 747 - 724))
+
+abbrev pub release_code_free :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_free =
+    ((76, 137, 225, 49, 210, 65, 184),
+     cpu_word (32768),
+     (65, 255, 87, 16),
+     (133, 192, 15, 133),
+     cpu_word (4294967296 + 404 - 747))
+
+abbrev pub release_code_query :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_query =
+    ((72, 131, 236, 40, 72, 141, 148, 36),
+     cpu_word (352),
+     (65, 184),
+     cpu_word (48),
+     (65, 255, 87, 24))
+
+abbrev pub release_code_owner :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_owner =
+    ((72, 133, 192, 116, 818 - 796),
+     (49, 192),
+     (129, 188, 36),
+     cpu_word (352 + 32),
+     cpu_word (65536),
+     (72, 15, 69, 132, 36),
+     cpu_word (352 + 8),
+     (72, 131, 196, 40, 195))
+
+-- decommit walks [cursor, stop) using BaseAddress + RegionSize.
+-- Each successful query must cover cursor without wrapping, including
+-- for reserved regions. A failed query exits without processing the tail.
+abbrev pub region_clip : ℕ → ℕ → ℕ
+region_clip stop limit = cond (ltb stop limit) stop limit
+
+pub region_bounds : (cursor stop limit : ℕ) (b : Bool)
+    → cursor < stop → cursor < limit → ltb stop limit ≡ b
+    → (cursor < cond b stop limit) × (cond b stop limit ≤ stop)
+      × (cond b stop limit ≤ limit)
+region_bounds cursor stop limit true active inside test =
+    let h = (ltb-eq-true_iff stop limit).0 test in
+    (active, omega, omega)
+region_bounds cursor stop limit false active inside test =
+    let h = (ltb-eq-false_iff stop limit).0 test in
+    (inside, omega, omega)
+
+pub region_progress : (cursor stop base size : ℕ)
+    → cursor < stop → base ≤ cursor → cursor < base + size
+    → base + size < 18446744073709551616 → stop < 18446744073709551616
+    → let next = region_clip stop (base + size) in
+      (0 < next - cursor) × (cursor + (next - cursor) ≡ next)
+      × (next ≤ stop) × (next ≤ base + size)
+      × (stop - next < stop - cursor)
+region_progress cursor stop base size active lower inside fits high =
+    let h = region_bounds cursor stop (base + size) _ active inside refl in
+    let lt = h.0 in
+    let le = h.1 in
+    (omega, omega, le, h.2, omega)
+
+abbrev pub region_query : ℕ → ℕ → ℕ → ℕ
+region_query cursor stop written =
+    cond (ltb cursor stop) (cond (eqb written 0) 978 889) 978
+
+abbrev pub region_action : ℕ → ℕ
+region_action state = cond (eqb state 4096) 925 973
+
+abbrev pub region_after : ℕ → ℕ
+region_after raw = cond (eqb (normalized raw) 0) 973 948
+
+pub region_finished : (cursor stop written : ℕ) → stop ≤ cursor
+    → region_query cursor stop written ≡ 978
+region_finished cursor stop written done =
+    rw ((ltb-eq-false_iff cursor stop).1 done) refl
+
+pub region_refused : (cursor stop : ℕ) → cursor < stop
+    → region_query cursor stop 0 ≡ 978
+region_refused cursor stop active =
+    rw ((ltb-eq-true_iff cursor stop).1 active) refl
+
+pub region_reserved : (state : ℕ) → eqb state 4096 ≡ false
+    → region_action state ≡ 973
+region_reserved state other = rw (other) refl
+
+pub region_unmap : (region_action 4096 ≡ 925) × (region_after 0 ≡ 973)
+    × (region_after 1 ≡ 948)
+region_unmap = (refl, refl, refl)
+
+abbrev pub release_code_fallback :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_fallback =
+    ((72, 139, 124, 36, 104),
+     (72, 139, 116, 36, 112),
+     (49, 219, 232),
+     cpu_word (847 - 764),
+     233,
+     cpu_word (4294967296 + 404 - 769))
+
+abbrev pub release_code_advice :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_advice =
+    ((131, 250, 4, 15, 133),
+     cpu_word (4294967296 + 404 - 832),
+     187,
+     cpu_word (1),
+     232,
+     cpu_word (847 - 842),
+     233,
+     cpu_word (4294967296 + 404 - 847))
+
+abbrev pub release_code_walk :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_walk =
+    ((72, 131, 236, 40),
+     (73, 137, 252, 76, 141, 44, 55),
+     (77, 57, 236, 115, 978 - 863))
+
+abbrev pub release_code_lookup :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_lookup =
+    ((76, 137, 225, 72, 141, 148, 36),
+     cpu_word (352),
+     (65, 184),
+     cpu_word (48),
+     (65, 255, 87, 24),
+     (72, 133, 192, 116, 978 - 889))
+
+abbrev pub release_code_clip :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_clip =
+    ((76, 139, 180, 36),
+     cpu_word (352),
+     (76, 3, 180, 36),
+     cpu_word (352 + 24),
+     (77, 57, 238),
+     (77, 15, 71, 245))
+
+abbrev pub release_code_state :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_state =
+    ((129, 188, 36),
+     cpu_word (352 + 32),
+     cpu_word (4096),
+     (117, 973 - 925))
+
+abbrev pub release_code_drop :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_drop =
+    ((76, 137, 225, 76, 137, 242, 76, 41, 226),
+     (65, 184),
+     cpu_word (16384),
+     (65, 255, 87, 16),
+     (133, 219, 116, 973 - 948))
+
+abbrev pub release_code_commit :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_commit =
+    ((76, 137, 225, 76, 137, 242, 76, 41, 226),
+     (65, 184),
+     cpu_word (4096),
+     (65, 185),
+     cpu_word (4),
+     (65, 255, 87, 8))
+
+abbrev pub release_code_advance :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_advance =
+    ((77, 137, 244),
+     (235, 256 + 858 - 978),
+     (72, 131, 196, 40, 195))
+
+-- A deferred stack unmap writes the first two words of the Windows
+-- thread block W. The rest, including W+16, retains its previous bytes.
+abbrev pub pending_words : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ
+pending_words mem w base n =
+    put8 (put8 mem w (little base)) (w + 8) (little n)
+
+pub pending_read : (mem : ℕ → ℕ) (w base n k : ℕ) → k < 8
+    → let after = pending_words mem w base n in
+      (after (w + k) ≡ little base k)
+      × (after (w + 8 + k) ≡ little n k)
+pending_read mem w base n k small =
+    let first = put8 mem w (little base) in
+    (rw (put8_outside first (w + 8) (little n) (w + k) (inl omega))
+        (put8_inside mem w (little base) k small),
+     put8_inside first (w + 8) (little n) k small)
+
+pub pending_frame : (mem : ℕ → ℕ) (w base n i : ℕ) → (i < w ⊎ w + 16 ≤ i)
+    → pending_words mem w base n i ≡ mem i
+pending_frame mem w base n i (inl lo) =
+    rw (put8_outside (put8 mem w (little base)) (w + 8) (little n) i (inl omega))
+        (put8_outside mem w (little base) i (inl lo))
+pending_frame mem w base n i (inr hi) =
+    rw (put8_outside (put8 mem w (little base)) (w + 8) (little n) i (inr omega))
+        (put8_outside mem w (little base) i (inr omega))
+
+-- W is the value loaded from TLS. F_RDI holds the caller's status
+-- at exit, below the 16-byte pair. The helper's query buffer ends
+-- before W, even with the call return address and its own shadow area.
+pub pending_offsets : (w : ℕ) → 496 ≤ w → w + 64 ≤ 18446744073709551616
+    → let frame = w - 448 in
+      (frame + 448 ≡ w) × (frame + 104 + 8 ≤ w)
+      × (frame - 48 + 352 + 48 ≤ w) × (w + 16 ≤ 18446744073709551616)
+pending_offsets w room fits = (omega, omega, omega, omega)
+
+-- At the comparison with syscall 60, branch to sys_exit. A null
+-- pending pointer skips VirtualFree. Otherwise the low DWORD of the
+-- result decides between decommit and loading the saved exit status.
+abbrev pub thread_exit_entry : ℕ → ℕ
+thread_exit_entry raw = cond (eqb (normalized raw) 60) (269 + (1530 - 269)) 269
+
+abbrev pub thread_exit_path : ℕ → ℕ → ℕ
+thread_exit_path ptr raw =
+    cond (eqb ptr 0) 1584 (cond (eqb (normalized raw) 0) 1562 1584)
+
+pub thread_exit_select : (high : ℕ) → high < 4294967296
+    → thread_exit_entry (4294967296 * high + 60) ≡ 1530
+thread_exit_select high fits = rw (tls_dword high 60 fits omega) refl
+
+pub thread_exit_empty : (raw : ℕ) → thread_exit_path 0 raw ≡ 1584
+thread_exit_empty raw = refl
+
+pub thread_exit_fallback : (ptr high : ℕ) → 0 < ptr → high < 4294967296
+    → thread_exit_path ptr (4294967296 * high + 0) ≡ 1562
+thread_exit_fallback ptr high valid fits =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega), tls_dword high 0 fits omega) refl
+
+pub thread_exit_freed : (ptr high low : ℕ)
+    → 0 < ptr → high < 4294967296 → low < 4294967296 → 0 < low
+    → thread_exit_path ptr (4294967296 * high + low) ≡ 1584
+thread_exit_freed ptr high low valid top fits ok =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega), tls_dword high low top fits,
+        (eqb-eq-false_iff low 0).1 (λ h. omega)) refl
+
+abbrev pub release_code_switch :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_switch =
+    ((73, 137, 227, 72, 137, 204),
+     (72, 139, 73, 8),
+     (101, 72, 139, 12, 205),
+     cpu_word (5248),
+     (72, 135, 225, 72, 129, 236),
+     cpu_word (448),
+     (76, 137, 92, 36, 96),
+     (72, 137, 124, 36, 104),
+     (72, 137, 116, 36, 112))
+
+abbrev pub release_code_exit_gate :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_exit_gate =
+    ((131, 248, 60, 15, 132),
+     cpu_word (1530 - 269))
+
+abbrev pub release_code_child :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_child =
+    ((72, 131, 228, 240),
+     (72, 131, 236, 64),
+     (49, 192, 72, 137, 4, 36),
+     (72, 137, 68, 36, 8),
+     (72, 137, 68, 36, 16),
+     (72, 139, 65, 112, 72, 139, 64, 248),
+     (101, 72, 137, 36, 197),
+     cpu_word (5248))
+
+abbrev pub release_code_pending :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_pending =
+    ((72, 141, 132, 36),
+     cpu_word (448),
+     (72, 139, 8),
+     (72, 133, 201, 116, 1584 - 1546))
+
+abbrev pub release_code_dispose :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_dispose =
+    ((49, 210, 65, 184),
+     cpu_word (32768),
+     (65, 255, 87, 16),
+     (133, 192, 117, 1584 - 1562))
+
+abbrev pub release_code_retry :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_retry =
+    ((72, 141, 132, 36),
+     cpu_word (448),
+     (72, 139, 56, 72, 139, 112, 8),
+     (49, 219, 232),
+     cpu_word (4294967296 + 847 - 1584))
+
+abbrev pub release_code_terminate :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_terminate =
+    ((139, 76, 36, 104),
+     (65, 255, 87, 40),
+     (15, 11))

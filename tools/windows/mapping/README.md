@@ -256,7 +256,7 @@ check. The checker locates the unique digest-pinned dispatch routine in
 text. AnTT compares all 49 bytes at dispatch offset 564 with the expected
 selector. It checks the preceding IAT setup and syscall comparison at
 dispatch offset 175, the allocation result test at 613 and the error block
-at 408. Loading and replacing imports preserve the first 627 bytes of
+at 408. Loading and replacing imports preserve the first 1,594 bytes of
 dispatch, including these blocks. For every base where the image fits,
 the signed relative branches land at the expected addresses without
 wrapping the instruction pointer.
@@ -275,6 +275,80 @@ at the restore block. It assumes the frame setup, return from VirtualAlloc
 to offset 613, the instruction meanings, the IAT base in R15 and the
 import binding. It does not prove reachability,
 allocation success, placement or WinUser support for MEM_TOP_DOWN.
+
+### Whole-allocation release
+
+The same option checks the syscall 11 gate at 188, the stack and allocation
+branches at 627–746, the allocation query helper at 769–822 and the zero
+return at 404. The PE reader requires kernel32.dll VirtualFree and
+VirtualQuery at IAT offsets 16 and 24. Additional imports of the same
+names elsewhere cannot satisfy those checks.
+
+Assume a nonempty range with no overflow in base + length + 4095, the
+saved stack pointer at frame offset 96 and ABI-preserving API calls.
+A stack pointer in the half-open range selects deferred release. Otherwise
+the model tests allocation owners at the base, the last requested byte
+and the next page boundary at or after the end. A failed query or a
+MEM_FREE response gives owner zero. Other successful queries supply the
+AllocationBase field. When the first two owners equal the base and the
+third differs, control reaches VirtualFree(base, 0, MEM_RELEASE).
+A nonzero low DWORD selects the zero return. An owner mismatch or a zero
+result reaches the fallback at 747.
+
+These claims assume x64 instruction semantics, valid query buffers,
+the loader bindings and the reported query results. The whole-release decision ends at the fallback entry. The model assumes Windows API semantics and no concurrent changes.
+
+### Partial release across regions
+
+The fallback at 747 sets EBX to zero. The advice path at 823 sets EBX
+to one for MADV_DONTNEED. Both call the helper at 847. The model checks
+the linked instructions through its return at 982. For an active cursor,
+assume VirtualQuery returns a region containing the cursor and that its
+end and the request end fit in a 64-bit address. The helper clips the
+region end to the request end. AnTT proves each such step has positive
+length, fits both bounds and strictly decreases the remaining byte count.
+
+Only MEM_COMMIT selects VirtualFree with MEM_DECOMMIT. The advice path
+also requests recommit with read/write protection. A failed query stops
+the walk. The helper ignores the results of decommit and recommit.
+Progress through the region list does not establish that either operation
+succeeded. The proof assumes the x64 instruction semantics and ABI,
+including preservation of the cursor and limit across calls.
+
+The native decommit.rt fixture sets the second page read-only, then
+unmaps a prefix spanning three protection regions. The 3-page prefix
+uses the direct path. The 64-page prefix reaches the discard threshold.
+For both sizes it checks the reservation and state of each requested
+page and the protection of the remaining committed page before releasing
+the entire reservation. This samples observable results in three compiler
+modes. It does not trace intermediate calls or establish a general
+VirtualQuery contract.
+
+### Deferred stack release
+
+The child starts with zeroed pending words in the 64-byte block W on its
+Windows stack. During dispatch, the TLS slot supplies W and the function
+reserves a 448-byte frame below it. When sys_munmap defers a release, the
+model checks that the address and length occupy W and W+8 in little-endian
+order and that no other bytes change in those two stores. The saved exit
+status and the query buffer are below W.
+
+The checker binds the switch, child initialization, syscall 60 comparison
+and thread exit blocks to the linked dispatch. A zero pending address skips
+VirtualFree. Otherwise a nonzero low DWORD selects the exit block. A zero
+result selects the decommit fallback. The final call loads the saved exit
+code and uses kernel32.dll ExitThread at IAT offset 40. The proof assumes
+a valid TLS slot and stack, ABI-preserving calls and an unchanged pending
+record between dispatches. It does not prove the lifetime of the thread,
+reachability of each block, or the semantics of ExitThread.
+
+The stack_exit.rt fixture requests a 5 MiB worker stack to avoid the two
+default-size reuse slots. It queries the worker's local array and its
+allocation base. The parent joins, waits for the Windows thread handle
+to signal, closes the handle and checks for MEM_FREE at the former array
+address without dereferencing it. This is a point observation. Address
+reuse before the query could cause a failure. It cannot identify the
+specific release path taken.
 
 ## Direct import and stack argument audit
 
