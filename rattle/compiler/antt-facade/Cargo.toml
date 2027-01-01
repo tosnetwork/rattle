@@ -1,0 +1,27 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+
+# Test the compiler's proof interface directly without Bazel or a bootstrap seed.
+[package]
+name = "antt-facade"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+antt-elab = { path = "../../../antt/crates/antt-elab" }
+antt-meter = { path = "../../../antt/crates/antt-meter" }
+antt-native = { path = "../../../antt/crates/antt-native" }
+antt-process-sys = { path = "../../../antt/crates/antt-process-sys" }
+antt-terms = { path = "../../../antt/crates/antt-terms" }
+antt-text = { path = "../../../antt/crates/antt-text" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+overflow-checks = true
+package.antt-appendvec.debug-assertions = true
