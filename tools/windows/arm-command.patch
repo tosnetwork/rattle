@@ -11,6 +11,12 @@
 +
 --- a/rattle/windows-arm64/native/command/Command.ps1
 +++ b/rattle/windows-arm64/native/command/Command.ps1
+@@ -32 +32 @@
+-    $lines = foreach ($folder in [IO.Path]::GetFullPath("$PSScriptRoot/../../../compiler"),[IO.Path]::GetFullPath("$PSScriptRoot/..")) {
++    [string[]]$lines = foreach ($folder in [IO.Path]::GetFullPath("$PSScriptRoot/../../../compiler"),[IO.Path]::GetFullPath("$PSScriptRoot/..")) {
+@@ -39 +39 @@
+-    [Array]::Sort([string[]]$lines, [StringComparer]::Ordinal)
++    [Array]::Sort($lines, [StringComparer]::Ordinal)
 @@ -57 +57 @@
 -    foreach ($name in 'bodies','build/crates','build/jobs','build/schedule','expand','foreign','interpret','testing') {
 +    foreach ($name in 'bodies','build/crates','build/jobs','build/failure','build/schedule','expand','foreign','interpret','testing') {

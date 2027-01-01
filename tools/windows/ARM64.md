@@ -233,6 +233,15 @@ from the same prototype. The export pins the tree and adapts the
 overlay to this fork's build diagnostics and file alias checks. The
 Windows checks compare the volume and file index in open file metadata.
 
+Both the command and the proof host embed a source identifier. The
+overlay sorts normalized path and content hash records in ordinal order
+before computing this identifier. Keep files from earlier previews
+separate because the identifier can change with this correction. Run
+`./tools/windows/test_arm_hash.ps1 -Root C:/driver` after the driver export
+to test both identifiers with a deliberately reversed input order. The
+driver and backend jobs compare these two identifiers before using
+the transferred executable. They do not cover every build input.
+
 The third bootstrap pair builds a 71-crate command. The command must
 then rebuild itself twice with identical bytes and SHA256. The test copies the
 last image and the seven library sources to `build/command-probe/Rattle ARM64`.

@@ -34,6 +34,7 @@ env:
 jobs:
   proof:
     outputs:
+      source_ids: ${{ steps.source_ids.outputs.ids }}
       driver_sha: ${{ steps.handoff.outputs.sha }}
       artifact: ${{ steps.handoff.outputs.artifact }}
     runs-on: windows-11-arm
@@ -83,6 +84,14 @@ jobs:
           $options = @()
           if ($env:DRIVER -eq 'true') { $options += '--driver' }
           python -B tools/windows/arm_stage.py "$env:RUNNER_TEMP/rt" @options
+      - name: Check source identities for the ARM64 command and proof host
+        if: env.DRIVER == 'true'
+        shell: pwsh
+        id: source_ids
+        run: |
+          $ids = ./tools/windows/test_arm_hash.ps1 -Root "$env:RUNNER_TEMP/rt"
+          Write-Host "ARM64 command and proof host source identifiers $ids"
+          "ids=$ids" >> $env:GITHUB_OUTPUT
       - name: Compile, check linked ARM64 bytes, reject a changed entry and compare with Windows
         shell: pwsh
         run: ./tools/windows/arm_sample.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Native
@@ -156,6 +165,14 @@ jobs:
           python -B tools/windows/arm_stage.py "$env:RUNNER_TEMP/rt" --driver
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/windows/arm_llvm.ps1 -Root "$env:RUNNER_TEMP/rt" -ToolsOnly
+      - name: Compare the two ARM64 source identifiers with the driver job
+        env:
+          EXPECTED_IDS: ${{ needs.proof.outputs.source_ids }}
+        run: |
+          $ids = ./tools/windows/test_arm_hash.ps1 -Root "$env:RUNNER_TEMP/rt"
+          if (!$env:EXPECTED_IDS -or $ids -cne $env:EXPECTED_IDS) {
+            throw "ARM64 source identifiers differ ($ids versus $env:EXPECTED_IDS)"
+          }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ needs.proof.outputs.artifact }}
