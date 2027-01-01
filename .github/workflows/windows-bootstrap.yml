@@ -43,6 +43,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check preview relocation with a held Windows directory handle
+        run: python -B -m unittest discover -s tools/windows -p test_relocation.py -v
       - name: Prepare isolated pinned experimental compiler sources
         run: |
           $ErrorActionPreference = 'Stop'

@@ -8,6 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import sleep
 from zipfile import ZipFile, ZipInfo
 
 from acceptance import BANK
@@ -75,6 +76,22 @@ def archive(output, entries):
             package.writestr(info, data)
 
 
+def relocate(kit, target):
+    """Allow Windows a bounded interval to release the just-used kit."""
+    for delay in (0.1, 0.2, 0.4, 0.8, 1.6):
+        try:
+            return kit.rename(target)
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in (5, 32):
+                raise
+            print(
+                f"Kit rename hit WinError {error.winerror}, retrying in {delay}s",
+                flush=True,
+            )
+            sleep(delay)
+    return kit.rename(target)
+
+
 def exercise(entries):
     with TemporaryDirectory(prefix="Rattle test ") as temp:
         folder = Path(temp)
@@ -113,7 +130,7 @@ def exercise(entries):
                 raise ValueError(f"changed after installation: {name}")
         for prefix in ("initial", "moved"):
             if prefix == "moved":
-                kit = kit.rename(folder / "另一份 Rattle kit")
+                kit = relocate(kit, folder / "另一份 Rattle kit")
             for name, mode in (
                 ("dev", []),
                 ("baseline", ["-Baseline"]),
