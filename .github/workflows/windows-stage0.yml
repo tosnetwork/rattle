@@ -5,7 +5,7 @@ on:
     inputs:
       command:
         type: boolean
-        description: Reproduce the Windows ARM64 command and exercise its adjacent library
+        description: Reproduce the Windows ARM64 command and check its adjacent library and Linux proof host
         default: false
       self_build:
         type: boolean
@@ -62,7 +62,7 @@ jobs:
           if ($version -notcontains 'host: aarch64-pc-windows-msvc') { throw 'Wrong Rust host' }
       - name: Check the interpreter source projection
         if: env.DRIVER == 'true'
-        run: python -B -m unittest discover -s tools/windows -p test_arm_stage.py
+        run: python -B -m unittest discover -s tools/windows -p 'test_arm*.py'
       - name: Build AnTT on ARM64
         working-directory: antt
         run: |
@@ -94,3 +94,6 @@ jobs:
         shell: pwsh
         run: |
           ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true') -Backend:($env:BUILD_BACKEND -eq 'true') -SelfBuild:($env:SELF_BUILD -eq 'true') -BuildCommand:($env:BUILD_COMMAND -eq 'true')
+      - name: Check Linux-target contracts using the native ARM64 proof host
+        if: inputs.command
+        run: python -B -u tools/windows/arm_proof.py "$env:RUNNER_TEMP/rt" $env:CHECKER
