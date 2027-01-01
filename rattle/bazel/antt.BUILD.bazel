@@ -1,5 +1,7 @@
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
+# Modified by TOS Network in 2026.
 
 """antt's crates, as the one package of @antt_src. Adapted from the earlier Rattle's build."""
 
@@ -64,7 +66,7 @@ LIBRARIES = {
         "//third_party/serde_json",
     ],
     "matches": [],
-    "meter": [],
+    "meter": [":antt_process_sys"],
     "native": [
         ":antt_terms",
         ":antt_text",

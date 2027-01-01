@@ -17,6 +17,23 @@ pub fn exit_now(code: u8) -> ! {
     unsafe { libc::_exit(i32::from(code)) }
 }
 
+/// Try one short warning without allocating or locking the Rust stream. Skip a full pipe.
+/// Another writer may still fill it between poll and write. Changing the file status flags
+/// would affect every process that shares the open file description.
+pub fn try_stderr(says: &'static str) {
+    let mut err = libc::pollfd {
+        fd: libc::STDERR_FILENO,
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    // SAFETY: poll has one writable pollfd. The string is readable for its length.
+    unsafe {
+        if libc::poll(&mut err, 1, 0) == 1 && err.revents == libc::POLLOUT {
+            libc::write(err.fd, says.as_ptr().cast(), says.len());
+        }
+    }
+}
+
 /// Install `handler` for `sig` (SIG_IGN, SIG_DFL or a function), asserting in debug builds that the
 /// kernel accepted it.
 fn set_signal(sig: libc::c_int, handler: libc::sighandler_t) {
