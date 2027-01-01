@@ -10,9 +10,9 @@ use base::{ItemId, SourceFile, Span, checked};
 use driver::{Diagnostic, Error, Session};
 use syntax::TokenKind;
 
-pub fn warnings(session: &Session) -> String {
+pub fn warnings(session: &Session, warnings: &[(ItemId, Span, Span)]) -> String {
     let mut report = String::new();
-    for (module, arm, binding) in session.unreachable_arms() {
+    for &(module, arm, binding) in warnings {
         let here = excerpt_in(session, module, arm, None);
         if !here.is_empty() {
             report.push_str("warning: unreachable match arm\n");

@@ -123,7 +123,8 @@ fn add_layouts(versions: &mut Versions, interface: &Interface, layouts: &Arc<Uni
 /// Warnings go to stderr like other source excerpts. They never change the result of a step.
 #[unconfined]
 pub fn print_warnings(session: &Session) {
-    let report = render::warnings(session);
+    let warnings = session.unreachable_arms();
+    let report = render::warnings(session, &warnings);
     if !report.is_empty() {
         let _ = std::io::stderr().write_all(report.as_bytes());
     }
