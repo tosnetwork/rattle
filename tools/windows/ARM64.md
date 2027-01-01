@@ -257,7 +257,8 @@ images in their own modes, and exit 42 from every sample build.
 Use `-O3` with `build --unproved` for the per-crate MIR optimizer. The
 command uses the large optimization budget, applies checked rewrites
 before ARM64 specialization and reports how many function bodies the
-optimizer emitted. The count includes the standard library. The command
+optimizer emitted. The count includes the standard library. Explicit
+`--notes` requests per-function diagnostics and is rejected. The command
 keeps atomic operations and rejects `--whole-program`, `--no-fallback`
 and `--profile`. It uses the ARM64 generator for optimized MIR. The x64
 machine-code optimizer and its Linux executable proofs do not run here.

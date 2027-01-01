@@ -120,6 +120,11 @@ function Test-ArmCommand([string]$Command, [string]$Sample) {
     Assert-ArmExecutable (Resolve-Path -LiteralPath optimized.exe).Path
     & ./optimized.exe
     if ($LASTEXITCODE -ne 42) { throw "Optimized sample returned $LASTEXITCODE" }
+    $messages = & $Command @argsList -O3 --notes --output notes.exe 2>&1
+    if ($LASTEXITCODE -ne 1 -or !($messages -cmatch 'does not support per-function --notes') -or
+        (Test-Path -LiteralPath notes.exe)) {
+        throw "Expected explicit --notes rejection, got $messages"
+    }
     foreach ($extra in @('--whole-program'),@('--no-fallback'),@('--profile','missing.prof')) {
         $messages = & $Command @argsList -O3 @extra --output unsupported.exe 2>&1
         if ($LASTEXITCODE -ne 1 -or !($messages -cmatch 'only per-crate MIR optimization') -or

@@ -14,7 +14,8 @@
 @@ -57 +57 @@
 -    foreach ($name in 'bodies','build/crates','build/jobs','build/schedule','expand','foreign','interpret','testing') {
 +    foreach ($name in 'bodies','build/crates','build/jobs','build/failure','build/schedule','expand','foreign','interpret','testing') {
-@@ -99,0 +100,28 @@
+@@ -99,0 +100,29 @@
++    Edit-Text "$Cli/arguments.rt" '    asks_for_notes: bool,' '    pub asks_for_notes: bool,'
 +    Edit-Text "$Cli/arguments.rt" "use std::os::unix::fs::MetadataExt;`n" ''
 +    Edit-Text "$Cli/arguments.rt" 'one.dev() == other.dev() && one.ino() == other.ino()' 'one.same_identity(&other)'
 +    Edit-Text "$Cli/arguments.rt" @'
@@ -154,8 +155,8 @@
 @@ -110,2 +122,2 @@
 -    if arguments.wants_notes() {
 -        return Err(String::from("error: `--notes` isn't there on Windows, where no pass gives up"));
-+    if arguments.wants_notes() && !matches!(arguments.level(), Level::O3) {
-+        return Err(String::from("error: `--notes` isn't there on Windows, except in -O3 builds"));
++    if arguments.asks_for_notes {
++        return Err(String::from("error: ARM64 does not support per-function --notes"));
 --- a/rattle/windows-arm64/native/command/upstream.txt
 +++ b/rattle/windows-arm64/native/command/upstream.txt
 @@ -1,2 +1,2 @@

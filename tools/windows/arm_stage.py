@@ -127,7 +127,7 @@ def prototype(destination, *, driver=False):
             )
             if (
                 hashlib.sha256(command_patch).hexdigest()
-                != "7b1e81f6fe738a840c2ce98e42392bd52a858e50fc2f8222d93348c6b0aab2ff"
+                != "941ed0a0c3a430953362a5dd327f8ba5036d6e4b9dd939679ef95e28a678f188"
             ):
                 raise ValueError("unexpected ARM64 command patch")
             git("apply", "--cached", "--unidiff-zero", data=command_patch)
