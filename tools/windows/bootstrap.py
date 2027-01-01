@@ -158,7 +158,7 @@ def prepare(work, antt):
     return [f"{key}={','.join([path.as_posix(), *deps])}" for key, path, deps in inputs]
 
 
-def compile_program(compiler, output, inputs, crate, optimize, jobs):
+def compile_program(compiler, output, inputs, crate, optimize, jobs, *, dll=None):
     args = [
         "build",
         "--unproved",
@@ -173,6 +173,7 @@ def compile_program(compiler, output, inputs, crate, optimize, jobs):
         output.as_posix(),
         "--library-crates",
         LIBRARIES,
+        *(["--dll", dll.as_posix()] if dll is not None else []),
         *inputs,
     ]
     if optimize:

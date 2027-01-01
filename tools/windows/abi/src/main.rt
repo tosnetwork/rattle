@@ -1,0 +1,55 @@
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Triple {
+    left: u64,
+    middle: f64,
+    right: u64,
+}
+
+unsafe extern "C" {
+    fn mixed(a: u64, b: f64, c: i32, d: f32, e: u64, f: f64) -> f64;
+    fn transform(input: Triple, a: u64, b: f64, c: i32, d: u64) -> Triple;
+    fn invoke(
+        scalar: extern "C" fn(u64, f64, i32, f32, u64, f64) -> f64,
+        aggregate: extern "C" fn(Triple, u64, f64, i32, u64) -> Triple,
+    ) -> i32;
+}
+
+extern "C" fn scalar(a: u64, b: f64, c: i32, d: f32, e: u64, f: f64) -> f64 {
+    if a == 0x8000000000000001 && b == -7.25 && c == -44 && d == 2.5 && e == 1234 && f == -18.5 {
+        92.25
+    } else {
+        -1.0
+    }
+}
+
+extern "C" fn aggregate(input: Triple, a: u64, b: f64, c: i32, d: u64) -> Triple {
+    if input.left == 72 && input.middle == -6.25 && input.right == 99
+        && a == 48 && b == 12.25 && c == -42 && d == 0xfeed000000000003
+    {
+        Triple { left: input.right, middle: input.middle + b, right: d }
+    } else {
+        Triple { left: 0, middle: 0.0, right: 0 }
+    }
+}
+
+fn main() {
+    let input = Triple { left: 11, middle: -0.5, right: 33 };
+    // The test DLL implements these exact declarations and calls both
+    // function pointers synchronously with arguments of the declared types.
+    unsafe {
+        assert_eq!(mixed(0xfedcba9876543210, 3.25, -12345, -2.5, 0x123456789abcdef0, 17.75), 123.5);
+        let out = transform(input, 42, 5.25, -7, 0xf000000000000003);
+        assert_eq!(out.left, 33);
+        assert_eq!(out.middle, 4.75);
+        assert_eq!(out.right, 0xf000000000000003);
+        assert_eq!(invoke(scalar, aggregate), 0);
+    }
+    println!("mixed arguments and aggregate callbacks passed");
+}

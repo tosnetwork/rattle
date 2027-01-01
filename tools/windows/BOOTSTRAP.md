@@ -75,3 +75,23 @@ The final compiler must reject unsupported proof commands, omitted
 `--unproved`, a Linux-only input and a type error. The experiment does
 not include the Rust proof interface in the compiler. End-to-end proofs
 require separate work on the target model and the linked bytes.
+
+## Checking the resulting programs
+
+After all three stages finish, use an x64 Visual Studio developer PowerShell
+in the exported tree. The mapping check assumes the experimental four-section
+layout. See [its trust boundary](mapping/README.md).
+
+```powershell
+Set-Location C:\rt
+$out = 'rattle\build\windows-native'
+python -B tools/windows/check_mapping.py --antt C:\checker\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-base.exe" "$out\bank-3-O3.exe"
+python -B tools/windows/check_abi.py
+```
+
+The ABI test builds a DLL twice with MSVC, once as C and once as C++
+with a C interface. The third-stage Rattle compiler builds each caller
+at baseline and O3. Each direction checks mixed integer and floating
+arguments, stack arguments, a 24-byte structure passed and returned by
+value, and synchronous callbacks. A separate link must reject a missing
+export. These examples do not establish the complete calling convention.
