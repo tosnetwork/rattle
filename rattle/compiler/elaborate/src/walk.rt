@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Turning a typed tree into drafts: one for the function, and one for each closure in it.
 //!
@@ -138,6 +140,7 @@ pub(crate) struct Walk<'a> {
     is_outermost: bool,
     /// The span of each `prove!`'s clause.
     clauses: Vec<Span>,
+    pub(crate) unreachable: Vec<(Span, Span)>,
 }
 
 impl<'a> Walk<'a> {
@@ -161,6 +164,7 @@ impl<'a> Walk<'a> {
             outermost: None,
             is_outermost: false,
             clauses: Vec::new(),
+            unreachable: Vec::new(),
         }
     }
 

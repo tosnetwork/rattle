@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What each step reads and writes.
 
@@ -21,6 +23,7 @@ use object::Object;
 use pool::Pool;
 use resolve::Interface;
 use std::collections::HashMap;
+use std::io::Write;
 use std::sync::Arc;
 
 #[unconfined]
@@ -117,6 +120,16 @@ fn add_layouts(versions: &mut Versions, interface: &Interface, layouts: &Arc<Uni
     versions.add_codegen_interface(interface.krate(), &part);
 }
 
+/// Warnings go to stderr like other source excerpts. They never change the result of a step.
+#[unconfined]
+pub fn print_warnings(session: &Session) {
+    let warnings = session.unreachable_arms();
+    let report = render::warnings(session, &warnings);
+    if !report.is_empty() {
+        let _ = std::io::stderr().write_all(report.as_bytes());
+    }
+}
+
 #[unconfined]
 pub fn mir(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let mut session = open(arguments, pool)?;
@@ -127,6 +140,9 @@ pub fn mir(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         )),
         Err(errors) => Err(errors),
     };
+    if mir.is_ok() {
+        print_warnings(&session);
+    }
     finish(arguments, session, mir)
 }
 
@@ -138,6 +154,7 @@ pub fn object(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let outcome = session.object(pool);
     check_layouts(arguments, &session)?;
     let object = outcome.map_err(|errors| render::errors(&session, &errors))?;
+    print_warnings(&session);
     let outcome = with_own_versions(&mut session, used, pool);
     check_layouts(arguments, &session)?;
     let versions = outcome?;

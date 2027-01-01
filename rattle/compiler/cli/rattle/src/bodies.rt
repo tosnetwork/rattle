@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The steps that write a crate's bodies, and an optimized object from those. Only `link` takes such an
 //! object, so it gets no verdict.
@@ -38,6 +40,7 @@ pub fn bodies(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         Ok(all) => all,
         Err(errors) => return Err(render::errors(&session, &errors)),
     };
+    cli::steps::print_warnings(&session);
     add_own_versions(&mut versions, &interface, &layouts);
     let parts = mir_library::to_parts(&bodies, false);
     let has_directory = arguments.export_output.is_some();

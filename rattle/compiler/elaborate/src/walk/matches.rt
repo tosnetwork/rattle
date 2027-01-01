@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! `match`, and the single patterns of `let` and `if let`.
 
@@ -119,8 +121,10 @@ impl<'a> Walk<'a> {
     {
         let arms = self.tree.arms(arms);
         let mut need = Need::Read;
+        let mut binding = None;
         for arm in arms {
-            need = need.max(self.need_of(arm.pattern()));
+            let guarded = arm.guard().is_some();
+            need = need.max(self.need_for_arm(arm.pattern(), guarded, origin, &mut binding));
         }
         let switch = self.as_one_switch(arms);
         if switch.is_none() || !self.has_variants(self.tree.ty(scrutinee), arms.len()) {
@@ -131,6 +135,29 @@ impl<'a> Walk<'a> {
         then!(self, todo, after self.subject_place(todo, scrutinee, need, used_at), [
             Task::ChooseArm(destination, span, origin, scrutinee, arms, switch)
         ]);
+    }
+
+    /// Inspect each resolved pattern as we determine how the match uses its subject.
+    fn need_for_arm(
+        &mut self,
+        pattern: Pattern,
+        guarded: bool,
+        origin: Origin,
+        binding: &mut Option<Span>,
+    ) -> Need
+        requires known { IsReady self.old × HasPattern self.old pattern }
+        ensures { Keeps self.old self.new }
+    {
+        if matches!(origin, Origin::AsIs) && self.unreachable.len() < limits::MAX_PRINTED_ERRORS {
+            if let Some(first) = *binding {
+                self.unreachable.push((self.tree.pattern_span(pattern), first));
+            } else if !guarded
+                && matches!(self.tree.pattern_kind(pattern), PatternKind::Binding(_, _, None))
+            {
+                *binding = Some(self.tree.pattern_span(pattern));
+            }
+        }
+        self.need_of(pattern)
     }
 
     fn unguarded(&self, arms: &[Arm]) -> SmallVec<Pattern>

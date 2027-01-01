@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Matches {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -17,7 +19,7 @@ from Rattle.elaborate.crate.needs {𝓁} use
     walk-matches-impl-Walk-a-has_only_keys-loop-arm-preserved-goal,
     walk-matches-impl-Walk-a-keys_before-pattern_kind-requires-goal,
     walk-matches-impl-Walk-a-match_arms-loop-arm-preserved-goal,
-    walk-matches-impl-Walk-a-match_arms-need_of-requires-clause-known-goal,
+    walk-matches-impl-Walk-a-match_arms-need_for_arm-requires-clause-known-goal,
     walk-matches-impl-Walk-a-switch_arms-switch_arm-requires-clause-it-goal,
     walk-matches-impl-Walk-a-unguarded-loop-arm-preserved-goal
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
@@ -188,9 +190,9 @@ walk-matches-impl-Walk-a-keys_before-pattern_kind-requires known =
     first_of
       (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
 
-pub walk-matches-impl-Walk-a-match_arms-need_of-requires-clause-known :
-    walk-matches-impl-Walk-a-match_arms-need_of-requires-clause-known-goal
-walk-matches-impl-Walk-a-match_arms-need_of-requires-clause-known known =
+pub walk-matches-impl-Walk-a-match_arms-need_for_arm-requires-clause-known :
+    walk-matches-impl-Walk-a-match_arms-need_for_arm-requires-clause-known-goal
+walk-matches-impl-Walk-a-match_arms-need_for_arm-requires-clause-known known =
     let arm-same : known.into_iter.result ≡ known.arms-arms.result.now = grind_qf in
     let arm-loop = known.loop-arm.invariant in
     let arm-holds = arm-loop.holds in

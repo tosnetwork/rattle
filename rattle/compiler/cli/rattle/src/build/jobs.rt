@@ -287,7 +287,11 @@ impl Finish<'_> {
         } else {
             pool
         };
-        (position, compile(&mut parsed.session, level, pool, json_diagnostics))
+        let outcome = compile(&mut parsed.session, level, pool, json_diagnostics);
+        if outcome.is_ok() {
+            cli::steps::print_warnings(&parsed.session);
+        }
+        (position, outcome)
     }
 }
 

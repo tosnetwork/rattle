@@ -522,3 +522,33 @@ fn a_test_comes_and_goes_with_its_second_name() {
         assert!(interface.is_same(&clean.interface(&pool).expect("it compiles")));
     }
 }
+
+#[test]
+fn unreachable_arms_follow_their_binding_across_edits() {
+    let mut editor = Editor::new();
+    let code = "pub fn f(x: u8) -> u8 { match x { other => 0, 3 => 1, _ => 2 } }";
+    for prefix in ["", "// moved\n", ""] {
+        editor.save(ROOT, &format!("{prefix}{code}"));
+        assert!(editor.compiles());
+        let warnings = editor.session.unreachable_arms();
+        assert_eq!(warnings.len(), 2);
+        let start = prefix.len() as u32;
+        assert_eq!(warnings[0].1.start(), start + 46);
+        assert_eq!(warnings[1].1.start(), start + 54);
+        assert_eq!(warnings[0].2.start(), start + 34);
+        assert_eq!(warnings[0].2.len(), 5);
+        assert_eq!(warnings[1].2, warnings[0].2);
+    }
+
+    for source in [
+        "pub fn f(x: u8) -> u8 { match x { other if other < 3 => 0, 3 => 1, _ => 2 } }",
+        "pub fn f(x: u8) -> u8 { match x { other @ 1..=2 => other, 3 => 1, _ => 2 } }",
+        "pub fn f(x: u8) -> u8 { match x { 3 => 1, other => other } }",
+        "const other: u8 = 0; pub fn f(x: u8) -> u8 { match x { other => 0, 3 => 1, _ => 2 } }",
+        "pub enum E { A, B } pub fn f(x: E) -> u8 { match x { E::A => 0, E::B => 1 } }",
+    ] {
+        editor.save(ROOT, source);
+        assert!(editor.compiles());
+        assert!(editor.session.unreachable_arms().is_empty());
+    }
+}

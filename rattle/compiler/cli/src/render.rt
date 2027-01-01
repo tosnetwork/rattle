@@ -10,6 +10,24 @@ use base::{ItemId, SourceFile, Span, checked};
 use driver::{Diagnostic, Error, Session};
 use syntax::TokenKind;
 
+pub fn warnings(session: &Session, warnings: &[(ItemId, Span, Span)]) -> String {
+    let mut report = String::new();
+    for &(module, arm, binding) in warnings {
+        let here = excerpt_in(session, module, arm, None);
+        if !here.is_empty() {
+            report.push_str("warning: unreachable match arm\n");
+            report.push_str(&here);
+            if arm == binding {
+                report.push_str("note: this macro also generates a binding that matches every value\n");
+                continue;
+            }
+            let reason = "this binding matches every value";
+            report.push_str(&excerpt_in(session, module, binding, Some(reason)));
+        }
+    }
+    report
+}
+
 pub fn errors(session: &Session, errors: &[Diagnostic]) -> String {
     let mut report = String::new();
     for found in errors.iter().take(limits::MAX_PRINTED_ERRORS) {

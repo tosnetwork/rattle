@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! The statics that type checking moved values to. Each has a body of its own.
 
@@ -58,6 +60,7 @@ pub fn elaborate_number<'a>(
         has_checked_borrows: false,
         holdings: Holdings::new(item),
         assumed_at: Vec::new(),
+        unreachable: Vec::new(),
         variant: None,
     };
     add_promoted(&mut walk, emitter, tree, &mut all);
