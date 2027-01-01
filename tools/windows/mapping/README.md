@@ -333,6 +333,17 @@ distinct aligned address, interior release and double release. These
 probes do not trace the Rattle process or establish allocation success
 for other inputs.
 
+The same optional workflow then builds `heap_api.rt` with stage 3 in
+Dev, Baseline and O3. Each Rattle process calls VirtualAlloc and VirtualFree
+directly for those five size and flag pairs. Only this fixture permits two
+additional kernel32.dll imports at IAT offsets 512 and 520. The harness
+checks the ordered requests, reads the actual base and release result and
+replays them in a fresh extended project per executable. Addresses may be
+reused across probes because each mapping is released before the next call.
+This checks the explicit API calls reported by the fixture. It assumes the
+fixture and compiler faithfully report them. It cannot establish the calls
+made internally by map_pages or prove that the executable implements MIR.
+
 A successful audit still lists 21 gaps, including TlsAlloc. DLL identity
 alone says nothing about the arguments of the other functions. Dynamic
 resolution, extra DLLs, execution of the startup path and conformance of

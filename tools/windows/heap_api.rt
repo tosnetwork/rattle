@@ -1,0 +1,26 @@
+// Copyright 2026 TOS Network
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+unsafe extern "C" {
+    fn VirtualAlloc(address: usize, size: usize, flags: u32, protection: u32) -> usize;
+    fn VirtualFree(address: usize, size: usize, flags: u32) -> i32;
+}
+
+fn probe(size: usize, flags: u32) {
+    let base = unsafe { VirtualAlloc(0, size, flags, 4) };
+    assert_ne!(base, 0);
+    // Release exactly this allocation before formatting the observation.
+    let result = unsafe { VirtualFree(base, 0, 0x8000) };
+    assert_ne!(result, 0);
+    println!("{} {} {} {}", size, flags, base, result as u32);
+}
+
+fn main() {
+    probe(2097135, 0x3000);
+    probe(2097136, 0x103000);
+    probe(4194303, 0x103000);
+    probe(4194304, 0x3000);
+    // The stack case uses the same length but no MEM_TOP_DOWN.
+    probe(2097136, 0x3000);
+}
