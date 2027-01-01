@@ -8,6 +8,10 @@ permissions:
   contents: read
 jobs:
   loopback:
+    strategy:
+      fail-fast: false
+      matrix:
+        control: [ttl, membership]
     runs-on: windows-2025
     timeout-minutes: 5
     steps:
@@ -29,9 +33,7 @@ jobs:
           ./multicast.exe
       - name: Compare Winsock before and after membership
         if: ${{ !cancelled() }}
-        run: |
-          $index = (Get-NetIPAddress -IPAddress 127.0.0.1).InterfaceIndex
-          python -B tools/windows/multicast.py $index
+        run: python -B tools/windows/multicast.py ${{ matrix.control }}
       - name: Repeat the runtime probes after the native control
         if: ${{ !cancelled() }}
         working-directory: tools/windows
