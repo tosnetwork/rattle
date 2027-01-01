@@ -1,5 +1,5 @@
 # Copyright 2026 TOS Network
-"""Check the standard library, loopback stress and unnamed stream pairs."""
+"""Check the standard library, heap density, loopback and unnamed stream pairs."""
 
 import os
 import re
@@ -60,11 +60,28 @@ def exercise(program, fixture):
             print(program, lines[0], flush=True)
 
 
-def check_pairs(compiler, work, libs, sources):
-    for name in ("threads", "sockets", "stream_pair", "options"):
+def check_library_cases(compiler, work, libs, sources):
+    for name in (
+        "threads",
+        "sockets",
+        "stream_pair",
+        "rebuild",
+        "file_links",
+        "options",
+    ):
         if name == "stream_pair":
             source = Path("../tools/windows/stream_pair.rt")
             expected = ["stream pairs passed"]
+        elif name == "file_links":
+            source = Path("../tools/windows/file_links.rt")
+            expected = ["file links passed"]
+        elif name == "rebuild":
+            source = copy_case(
+                Path("tests/library/pointers/heap/rebuild.rt"), sources / name
+            )
+            expected = (
+                source.with_suffix(".stdout").read_text(encoding="utf-8").splitlines()
+            )
         else:
             source = copy_case(Path(f"tests/library/net/{name}.rt"), sources / name)
             suffix = ".stdout" if name == "options" else ".output"
@@ -81,7 +98,7 @@ def check_pairs(compiler, work, libs, sources):
                     ttl = udp.getsockopt(socket.IPPROTO_IP, socket.IP_TTL)
                 expected[0] = f"{ttl} 1"
         for level in LEVELS:
-            output = work / f"net-{name}-{level}.exe"
+            output = work / f"library-{name}-{level}.exe"
             inputs = [*libs, f"{name}={source.as_posix()},core,std"]
             compile_program(compiler, output, inputs, name, level, 4)
             with TemporaryDirectory() as directory:
@@ -98,7 +115,7 @@ def check_pairs(compiler, work, libs, sources):
                 or run.stdout.decode("utf-8").splitlines() != expected
             ):
                 raise ValueError(f"{output}: {run!r}")
-            print(output, "stream checks passed", flush=True)
+            print(output, "library checks passed", flush=True)
 
 
 def run():
@@ -113,7 +130,7 @@ def run():
         if key in LIBRARIES.split(",")
     ]
     with TemporaryDirectory(dir=work) as sources:
-        check_pairs(compiler, work, libs, Path(sources))
+        check_library_cases(compiler, work, libs, Path(sources))
     for fixture in ("everyday", "soak"):
         inputs = [*libs, f"{fixture}=tests/windows/{fixture}/src/main.rt,core,std"]
         for level in LEVELS:

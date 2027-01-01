@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/multicast]
+    branches: [ci/windows-bootstrap, windows/clean-install, windows/abi-native, windows/corpus, windows/fixtures, windows/local-sources, windows/tls-result, windows/runtime-source, windows/tls-memory, windows/cpu-start, windows/stream-pair, windows/heap-density, windows/native-links, windows/multicast]
 permissions:
   contents: read
 jobs:
@@ -68,7 +68,7 @@ jobs:
           if (!$install) { throw 'Visual Studio x64 tools missing' }
           & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           python -B -u D:\rt\tools\windows\check_abi.py --antt D:/rt/antt/target/debug/antt.exe
-      - name: Check standard library, stream pairs, threads and TCP loopback
+      - name: Check standard library, heap density, stream pairs, threads and TCP loopback
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\check_runtime.py
       - name: Build and exercise a relocated Windows x64 preview package

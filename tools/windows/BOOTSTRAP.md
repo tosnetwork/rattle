@@ -229,3 +229,41 @@ external seed supplies the runtime in stage 1, so the stage 1 executable
 itself is outside this check. In addition to the byte regression,
 the workflow applies the [conditional AnTT return model](mapping/README.md#return-from-tlsalloc)
 to stages 2 and 3 and the three final bank images.
+
+## Heap segment alignment on x64
+
+The segment allocator in `library/heap/src/vacant.rt` retries an
+unaligned mapping by adding the excess above the previous 2 MiB
+boundary to its length. This works best when the next mapping ends
+at the same address. For private anonymous requests from 2 MiB minus
+16 bytes up to but excluding 4 MiB, the dispatcher asks VirtualAlloc
+for top-down placement. This includes other anonymous requests of
+those sizes. Thread stack requests retain the default placement.
+The existing allocator fallback still handles gaps and races.
+
+The native bootstrap compares the complete output of
+`tests/library/pointers/heap/rebuild.rt` against `rebuild.stdout` in
+all three modes. This includes the adjacency threshold, concurrent
+allocation and reclamation, and a large allocation across rebuilds.
+
+## Native x64 file links
+
+The experimental dispatcher uses CreateSymbolicLinkW, CreateHardLinkW
+and FSCTL_GET_REPARSE_POINT. Creating symbolic links needs the Windows
+privilege or [Developer Mode](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createsymboliclinkw).
+The runtime returns a permission error if the host denies creation.
+It chooses directory links for targets that are already directories
+relative to the link's parent, and file links for missing targets.
+The directory probe ignores trailing separators while the stored symbolic
+target retains them.
+A dangling file link cannot later become a directory link automatically.
+
+The read operation supports relative symlinks and drive-qualified targets
+in the runtime's /c/ form. It converts the counted target to UTF-8 before
+truncating, without adding a terminator. The standard library reserves
+4096 bytes including the terminator. Creation and reads reject targets
+above 4095 UTF-8 bytes with ENAMETOOLONG. Link metadata can still
+report the full encoded length of an external target. Junctions and UNC targets are
+outside this model. Only zero flags are accepted for linkat. The native
+tests exercise real link operations in temporary directories. The runtime
+does not yet have a Windows filesystem theorem.
