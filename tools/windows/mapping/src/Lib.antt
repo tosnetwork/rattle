@@ -861,3 +861,182 @@ release_code_owner =
      (72, 15, 69, 132, 36),
      cpu_word (352 + 8),
      (72, 131, 196, 40, 195))
+
+-- decommit walks [cursor, stop) using BaseAddress + RegionSize.
+-- Each successful query must cover cursor without wrapping, including
+-- for reserved regions. A failed query exits without processing the tail.
+abbrev pub region_clip : ℕ → ℕ → ℕ
+region_clip stop limit = cond (ltb stop limit) stop limit
+
+pub region_bounds : (cursor stop limit : ℕ) (b : Bool)
+    → cursor < stop → cursor < limit → ltb stop limit ≡ b
+    → (cursor < cond b stop limit) × (cond b stop limit ≤ stop)
+      × (cond b stop limit ≤ limit)
+region_bounds cursor stop limit true active inside test =
+    let h = (ltb-eq-true_iff stop limit).0 test in
+    (active, omega, omega)
+region_bounds cursor stop limit false active inside test =
+    let h = (ltb-eq-false_iff stop limit).0 test in
+    (inside, omega, omega)
+
+pub region_progress : (cursor stop base size : ℕ)
+    → cursor < stop → base ≤ cursor → cursor < base + size
+    → base + size < 18446744073709551616 → stop < 18446744073709551616
+    → let next = region_clip stop (base + size) in
+      (0 < next - cursor) × (cursor + (next - cursor) ≡ next)
+      × (next ≤ stop) × (next ≤ base + size)
+      × (stop - next < stop - cursor)
+region_progress cursor stop base size active lower inside fits high =
+    let h = region_bounds cursor stop (base + size) _ active inside refl in
+    let lt = h.0 in
+    let le = h.1 in
+    (omega, omega, le, h.2, omega)
+
+abbrev pub region_query : ℕ → ℕ → ℕ → ℕ
+region_query cursor stop written =
+    cond (ltb cursor stop) (cond (eqb written 0) 978 889) 978
+
+abbrev pub region_action : ℕ → ℕ
+region_action state = cond (eqb state 4096) 925 973
+
+abbrev pub region_after : ℕ → ℕ
+region_after raw = cond (eqb (normalized raw) 0) 973 948
+
+pub region_finished : (cursor stop written : ℕ) → stop ≤ cursor
+    → region_query cursor stop written ≡ 978
+region_finished cursor stop written done =
+    rw ((ltb-eq-false_iff cursor stop).1 done) refl
+
+pub region_refused : (cursor stop : ℕ) → cursor < stop
+    → region_query cursor stop 0 ≡ 978
+region_refused cursor stop active =
+    rw ((ltb-eq-true_iff cursor stop).1 active) refl
+
+pub region_reserved : (state : ℕ) → eqb state 4096 ≡ false
+    → region_action state ≡ 973
+region_reserved state other = rw (other) refl
+
+pub region_unmap : (region_action 4096 ≡ 925) × (region_after 0 ≡ 973)
+    × (region_after 1 ≡ 948)
+region_unmap = (refl, refl, refl)
+
+abbrev pub release_code_fallback :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_fallback =
+    ((72, 139, 124, 36, 104),
+     (72, 139, 116, 36, 112),
+     (49, 219, 232),
+     cpu_word (847 - 764),
+     233,
+     cpu_word (4294967296 + 404 - 769))
+
+abbrev pub release_code_advice :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_advice =
+    ((131, 250, 4, 15, 133),
+     cpu_word (4294967296 + 404 - 832),
+     187,
+     cpu_word (1),
+     232,
+     cpu_word (847 - 842),
+     233,
+     cpu_word (4294967296 + 404 - 847))
+
+abbrev pub release_code_walk :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_walk =
+    ((72, 131, 236, 40),
+     (73, 137, 252, 76, 141, 44, 55),
+     (77, 57, 236, 115, 978 - 863))
+
+abbrev pub release_code_lookup :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_lookup =
+    ((76, 137, 225, 72, 141, 148, 36),
+     cpu_word (352),
+     (65, 184),
+     cpu_word (48),
+     (65, 255, 87, 24),
+     (72, 133, 192, 116, 978 - 889))
+
+abbrev pub release_code_clip :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_clip =
+    ((76, 139, 180, 36),
+     cpu_word (352),
+     (76, 3, 180, 36),
+     cpu_word (352 + 24),
+     (77, 57, 238),
+     (77, 15, 71, 245))
+
+abbrev pub release_code_state :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_state =
+    ((129, 188, 36),
+     cpu_word (352 + 32),
+     cpu_word (4096),
+     (117, 973 - 925))
+
+abbrev pub release_code_drop :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_drop =
+    ((76, 137, 225, 76, 137, 242, 76, 41, 226),
+     (65, 184),
+     cpu_word (16384),
+     (65, 255, 87, 16),
+     (133, 219, 116, 973 - 948))
+
+abbrev pub release_code_commit :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_commit =
+    ((76, 137, 225, 76, 137, 242, 76, 41, 226),
+     (65, 184),
+     cpu_word (4096),
+     (65, 185),
+     cpu_word (4),
+     (65, 255, 87, 8))
+
+abbrev pub release_code_advance :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_advance =
+    ((77, 137, 244),
+     (235, 256 + 858 - 978),
+     (72, 131, 196, 40, 195))

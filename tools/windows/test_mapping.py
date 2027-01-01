@@ -317,6 +317,17 @@ class MappingTests(unittest.TestCase):
             rows.append((f"mmap_result {ptr}", ptr if ptr else 2**64 - 12))
         rows.extend(
             [
+                ("region_query 123 123 48", 978),
+                ("region_query 123 124 0", 978),
+                ("region_query 123 124 48", 889),
+                ("region_clip 8192 4096", 4096),
+                ("region_clip 8192 8192", 8192),
+                ("region_clip 8192 12288", 8192),
+                ("region_action 4096", 925),
+                ("region_action 8192", 973),
+                ("region_action 65536", 973),
+                ("region_after 4294967296", 973),
+                ("region_after 4294967297", 948),
                 ("release_stack 9 10 5", 666),
                 ("release_stack 10 10 5", 646),
                 ("release_stack 14 10 5", 646),
@@ -357,7 +368,7 @@ class MappingTests(unittest.TestCase):
             pack_into("<QQ", data, table + 16, 0x101D0, 0x101E0)
         data[0x41D2:0x41DD] = b"VirtualFree"
         data[0x41E2:0x41EE] = b"VirtualQuery"
-        dispatch = bytearray(823)
+        dispatch = bytearray(983)
         dispatch[175:188] = bytes.fromhex("4c8d791083f8090f8478010000")
         dispatch[408:417] = bytes.fromhex("48c7c0f4ffffffeb00")
         dispatch[564:613] = selector
@@ -371,6 +382,11 @@ class MappingTests(unittest.TestCase):
             "174c89e131d241b80080000041ff571085c00f85a9feffff488b7c2468488b74"
             "247031dbe853000000e993feffff4883ec28488d94246001000041b830000000"
             "41ff57184885c0741631c081bc248001000000000100480f4584246801000048"
+            "83c428c383fa040f8554feffffbb01000000e805000000e945feffff4883ec28"
+            "4989fc4c8d2c374d39ec73734c89e1488d94246001000041b83000000041ff57"
+            "184885c074594c8bb424600100004c03b424780100004d39ee4d0f47f581bc24"
+            "800100000010000075304c89e14c89f24c29e241b80040000041ff571085db74"
+            "194c89e14c89f24c29e241b80010000041b90400000041ff57084d89f4eb8848"
             "83c428c3"
         )
         data[0x2800 : 0x2800 + len(dispatch)] = dispatch
@@ -381,7 +397,7 @@ class MappingTests(unittest.TestCase):
             changed[i] ^= 1
             with self.assertRaisesRegex(ValueError, "release slot"):
                 heap_claims(changed, routines, 0)
-        for i in (*range(175, 197), *range(404, 417), *range(564, 823)):
+        for i in (*range(175, 197), *range(404, 417), *range(564, 983)):
             changed = data.copy()
             changed[0x2800 + i] ^= 1
             with self.assertRaisesRegex(ValueError, "linked dispatch"):
@@ -412,6 +428,9 @@ class MappingTests(unittest.TestCase):
                 ("cpu_word mmap_forward", "cpu_word 375", "mmapGate"),
                 ("cpu_word mmap_errno", "cpu_word 12", "mmapFailure"),
                 ("cpu_word mmap_to_error", "cpu_word mmap_to_done", "mmapBranches"),
+                ("cpu_word (16384)", "cpu_word (32768)", "releaseBytes_drop"),
+                ("352 + 24", "352 + 16", "releaseBytes_clip"),
+                ("256 + 858 - 978", "256 + 859 - 978", "releaseBytes_advance"),
                 ("cpu_word (32768)", "cpu_word (16384)", "releaseBytes_free"),
                 ("747 - 724", "746 - 724", "releaseBytes_end"),
                 ("cpu_word (352 + 8)", "cpu_word (352 + 16)", "releaseBytes_owner"),

@@ -1,0 +1,56 @@
+// Copyright 2026 TOS Network
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use core::operations::{map_pages, unmap_pages};
+
+unsafe extern "C" {
+    fn VirtualProtect(address: usize, size: usize, protection: u32, old: *mut u32) -> i32;
+    fn VirtualQuery(address: usize, info: *mut u64, length: usize) -> usize;
+    fn VirtualFree(address: usize, size: usize, flags: u32) -> i32;
+}
+
+fn query(address: usize, base: usize, state: u32, protection: u32) {
+    let mut info = [0u64; 6];
+    let written = unsafe { VirtualQuery(address, info.as_mut_ptr(), 48) };
+    assert_eq!(written, 48);
+    assert_eq!(info[1], base as u64);
+    assert_eq!(info[4] as u32, state);
+    // Protection is unspecified for reserved pages.
+    if state == 0x1000 {
+        assert_eq!(info[4] >> 32, protection as u64);
+    }
+}
+
+fn probe(pages: usize) {
+    let page = 4096usize;
+    let size = pages * page;
+    let block = unsafe { map_pages(size + page) };
+    let base = block as usize;
+    assert_ne!(base, 0);
+    // Split the range into read/write, read-only and read/write regions.
+    // The last region extends a page beyond the requested prefix.
+    let mut old = [0u32; 1];
+    let changed = unsafe { VirtualProtect(base + page, page, 2, old.as_mut_ptr()) };
+    assert_ne!(changed, 0);
+    assert_eq!(old[0], 4);
+    query(base, base, 0x1000, 4);
+    query(base + page, base, 0x1000, 2);
+    query(base + 2 * page, base, 0x1000, 4);
+    unsafe { unmap_pages(block, size) };
+    let mut offset = 0usize;
+    while offset < size {
+        query(base + offset, base, 0x2000, 0);
+        offset += page;
+    }
+    query(base + size, base, 0x1000, 4);
+    // Release the entire reservation, including its remaining committed page.
+    let released = unsafe { VirtualFree(base, 0, 0x8000) };
+    assert_ne!(released, 0);
+}
+
+fn main() {
+    probe(3);
+    probe(64); // reaches the runtime's discard-before-unmap threshold
+    println!("partial release passed");
+}
