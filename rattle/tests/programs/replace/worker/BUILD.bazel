@@ -1,0 +1,12 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# Modified by TOS Network in 2026.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# No test runs it, since it writes to its working directory.
+rattle_binary(
+    name = "worker",
+    deps = ["//library/std"],
+)

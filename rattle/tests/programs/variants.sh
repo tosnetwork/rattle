@@ -1,5 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# Modified by TOS Network in 2026.
 # SPDX-License-Identifier: Apache-2.0
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
@@ -424,6 +426,24 @@ check_cp() {
 
     edit cp/src/main.rt 'ensures io { specs.Finished' 'ensures io { 0 < this-call.lock_limit → specs.Finished'
     fails cp 'a lock limit after the call' 'lock_limit'
+}
+
+check_worker() {
+    local source=replace/worker/src/main.rt
+    edit "$source" 'Err(_) => 1' 'Err(_) => 2'
+    proves replace/worker 'a different worker error status'
+
+    edit "$source" 'rename("new", "out")' 'rename("new", "alt")'
+    fails replace/worker 'renaming to an undeclared path' 'IsRename'
+
+    edit "$source" '    Ok(0)' $'    File::remove("out")?;\n    Ok(0)'
+    fails replace/worker 'an extra worker operation' 'remove-requires'
+
+    edit "$source" $'specs.Kept specs.AllExpected io.log }\n{\n    let Finished' $'⊥ }\n{\n    let Finished'
+    fails replace/worker 'a parent that forbids the worker calls' 'fown_calls Allowed'
+
+    edit "$source" $'guard.unlock();\n        done' $'drop(guard);\n        done'
+    fails replace/worker 'a leveled guard dropped through a bound' 'lock-guard-owes_nothing'
 }
 
 check_replace() {
@@ -1187,7 +1207,7 @@ check_in_copy() {
     touch "$work/passed"
 }
 
-programs=${VARIANTS:-"quadratic vec counter promised guard endless dekker queue cat echo variable cp linux replace cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity assuming importing"}
+programs=${VARIANTS:-"quadratic vec counter promised guard endless dekker queue cat echo variable cp linux replace worker cancel later separate families shapes lending steps triples marks allowing local destructors set allocator chosen noting writers operations boxes macros hello pointers lent_fields any impl_trait keyed text tied asm_identity assuming importing"}
 for program in $programs; do
     while (($(jobs -r | wc -l) >= 4)); do wait -n || true; done
     check_in_copy $program > "$work/$program.log" 2>&1 &

@@ -1,0 +1,97 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// Modified by TOS Network in 2026.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Hand the right to open and rename a file to one worker and recover it after joining.
+//! The ordinary lock may span blocking file operations. The leveled lock only publishes
+//! the status, so the worker can pay its wake-up debt without waiting for file I/O.
+
+#![never_panics]
+
+use core::marker::Owns;
+use std::fs::File;
+use std::fs::logged::Logged;
+use std::io;
+use std::sync::Mutex;
+use std::thread;
+
+fn replace() -> io::Result<u8>
+    requires io { length io.old ≡ 0 }
+    always io { specs.Kept specs.AllExpected io.log }
+{
+    let file = File::open("new")?;
+    let _closed = file.close()?;
+    File::rename("new", "out")?;
+    Ok(0)
+}
+
+fn attempt() -> u8
+    requires io { length io.old ≡ 0 }
+    always io { specs.Kept specs.AllExpected io.log }
+{
+    match replace() {
+        Ok(code) => code,
+        Err(_) => 1,
+    }
+}
+
+pub struct Start {}
+pub struct Done {}
+
+pub struct Finished {
+    out: Done,
+    status: u8,
+}
+
+unsafe impl Owns for Start {
+    ghost Value = { Unit {0} };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.start };
+}
+
+unsafe impl Owns for Done {
+    ghost Value = { Unit {0} };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.done };
+}
+
+#[partial]
+fn execute(start: Start) -> Finished
+    requires { ⊤ }
+    ensures { ⊤ }
+{
+    let Start {} = start;
+    let status = attempt();
+    Finished { out: Done {}, status }
+}
+
+#[partial]
+fn run(start: Start) -> Finished
+    requires { ⊤ }
+    ensures { ⊤ }
+{
+    let files = Mutex::new(());
+    let lock = Mutex::with_level(0u8);
+    let answer = thread::join(|| {
+        let file_guard = files.lock();
+        let done = execute(start);
+        file_guard.unlock();
+        let mut guard = lock.lock();
+        *guard = done.status;
+        guard.unlock();
+        done
+    }, || ()).0;
+    let again = lock.lock();
+    let status = *again;
+    again.unlock();
+    Finished { out: answer.out, status }
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Kept specs.AllExpected io.log }
+{
+    let Finished { out: Done {}, status } = run(Start {});
+    status
+}

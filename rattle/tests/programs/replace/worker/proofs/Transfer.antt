@@ -1,0 +1,181 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- Modified by TOS Network in 2026.
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Move the only right to start file operations to the worker, and back.
+from RattleGenerated.Prelude use ThisTarget
+mod Transfer {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use callee_floor, calls_down, rewriting_latest
+from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use with_ghost
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+use Rattle.core.specs.Lemmas.Written
+from Rattle.core.specs.Lemmas.Written use asked_possible, from_asked, io_asked_possible, to_asked, vacuous
+use Rattle.worker.contracts {𝓁} as contracts
+use Rattle.worker.crate.contracts {𝓁} as private
+use Rattle.worker.crate.goals {𝓁} as goals
+use Rattle.worker.crate.src
+from Rattle.worker.specs use Allowed
+from RattleDescriptions.Io.Tokens use fown_calls
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_in, structure_in
+from RattleGenerated.Logic.Types.Forms {𝓁} use no_layout
+from RattleLanguage.Value use aggregate, to_values
+from RattleOwnership.Builtin {𝓁} use ffields, name_at, spread
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Model use left_of, listed, nil, number, pair, right_of
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static
+from RattleOwnership.References use variant_number
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use first_value, other_values, values_in
+from RattleSep.Obtaining use learn
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Steps {𝓁} use assigning, returning
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, first, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use called_partially, known_by
+from RattleStatements.Proofs.DataType {𝓁} use owns_its_fields
+from RattleStatements.Proofs.Floors {𝓁} use same_floor
+from RattleStatements.Use {𝓁} use calls_partially
+from RattleTypes.Builtin.Owned {𝓁} use data_in, data_unpack
+from RattleTypes.Observing use observed_always
+from RattleTypes.Rules.Ownership {𝓁} use pack, unpack
+from RattleTyping.Givens {𝓁} use use_among
+from RattleTyping.Items {𝓁} use arguments_of
+from native.Bool use ltb
+from std.Bool use true
+from std.List use [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+only_variant : (k : ℕ) → ltb k 1 ≡ true → k ≡ 0
+only_variant _ in_range = grind only in_range
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  -- Unpack the empty log once. Return the actual new log, including on an I/O error.
+  pub execute-by_hand : goals.execute
+  execute-by_hand G B g uses _ _ =
+      let has = use_among G B.callees goals.execute-uses uses in
+      let Start = (contracts.Start-source S.declarations).name in
+      let Finished = (contracts.Finished-source S.declarations).name in
+      let Done = (contracts.Done-source S.declarations).name in
+      let do_it =
+        called_partially G private.attempt-io-contract (record {}, Allowed)
+          (callee_floor B 1) (has (calls_partially private.attempt-io-contract) refl) tt tt in
+      implementing_plain src.execute [] private.execute-contract none B g
+        (known_by G B.callees goals.execute-uses uses) refl refl
+        λ no_limit (a, _) τ t _ suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          have [ "pre" ] [ "arguments", "requires" ] itself
+          have [ "arguments" ] [ "start", "_" ] itself
+          asked ← learn [ "requires" ] (asked_possible _)
+          have [ "start" ] [ "log" ] (
+              unpack (concrete_of Start) (left_of a.models) (first_value a.values)
+                (has contracts.Start-ownership refl) (arguments_of Start) λ _ _. itself)
+          assigning refl
+          result ←
+              invoking τ t
+                (do_it.rows B.wanted (callee_floor B 1) (same_floor (callee_floor B 1))
+                  (vacuous asked.1.1))
+                (with_ghost (tt, []) [] []) [ "requires", "log" ] "call" refl
+                ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (add_emp ⨾ mono itself (mono
+                  (from_asked λ _ it.
+                    ((record { lower = record { plain = tt; io = refl } }, λ _ h. h),
+                      it.1, it.2, tt)) itself))
+          m ← obtain "call" itself
+          have [ "call" ] [ "status", "_", "log" ] itself
+          _ ← obtain "status" itself
+          after ← obtain "log" itself
+          have [ "log" ] [ "log", "_" ] itself
+          let value = aggregate (concrete_of Done) 0 (to_values [])
+          let model = pair (number 0) (listed [ nil, m.0 ])
+          let pair_value = aggregate (concrete_of Finished) 0 (to_values [ value, result ])
+          have [ "log" ] [ "out" ] (
+              choosing _ after itself
+              ⨾ pack nil value (has contracts.Done-ownership refl) (concrete_of Done) (arguments_of Done))
+          assigning refl
+          past_copies refl
+          assigning refl
+          returning refl
+          leaving [ "out", "status" ] refl (
+              choosing _ model (
+                mono itself alone
+                ⨾ data_in ⦃B = G.runtime.builtins⦄
+                    (structure_in (contracts.Finished-type no_layout) S.declarations (arguments_of Finished))
+                    model pair_value refl
+                ⨾ alone ⨾ mono itself (observed_always λ _. tt)
+                ⨾ (owns_its_fields (contracts.Finished-type no_layout)
+                    (has contracts.Finished-ownership refl) (arguments_of Finished)).closes model pair_value
+                ⨾ Written.with_clause λ _. tt))
+
+  -- The parent must transfer its own policy and recover the log before returning.
+  pub main-io-by_hand : goals.main-io
+  main-io-by_hand G B g uses _ _ =
+      let has = use_among G B.callees goals.main-uses uses in
+      let Start = (contracts.Start-source S.declarations).name in
+      let Finished = (contracts.Finished-source S.declarations).name in
+      let Done = (contracts.Done-source S.declarations).name in
+      let run =
+        called_partially G private.run-contract (record {}) (callee_floor B 1)
+          (has (calls_partially private.run-contract) refl) tt tt in
+      implementing_plain src.main [] contracts.main-contract none B g
+        (known_by G B.callees goals.main-uses uses) refl refl
+        λ no_limit (a, _) τ t _ suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let out = aggregate (concrete_of Start) 0 (to_values [])
+          have [ "pre" ] [ "_", "requires", "log" ] itself
+          asked ← learn [ "requires" ] (io_asked_possible _ _)
+          have [ "log" ] [ "out" ] (
+              along (λ calls. mean (fown_calls Allowed calls)) (sym asked.1.0.0.1)
+              ⨾ pack nil out (has contracts.Start-ownership refl) (concrete_of Start) (arguments_of Start))
+          assigning refl
+          finished ←
+              invoking τ t
+                (run.rows B.wanted (callee_floor B 1) (same_floor (callee_floor B 1))
+                  (vacuous asked.1.1))
+                (with_ghost tt [ nil ] [ out ]) [ "out", "requires" ] "call" refl
+                ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (mono alone (to_asked λ _ it. (tt, it.1, it.2, tt)))
+          m ← obtain "call" itself
+          have [ "call" ] [ "finished", "_" ] itself
+          let variants =
+              fields_in (contracts.Finished-type no_layout) S.declarations (arguments_of Finished)
+          shape ← obtain "finished" (
+              (owns_its_fields (contracts.Finished-type no_layout)
+                  (has contracts.Finished-ownership refl) (arguments_of Finished)).opens
+                m finished
+              ⨾ first _
+              ⨾ data_unpack ⦃B = G.runtime.builtins⦄ (concrete_of Finished) variants m finished)
+          let is_first = only_variant (variant_number m) shape.in_range
+          let built = λ (k : ℕ).
+              aggregate (concrete_of Finished) k (spread (name_at variants k) (values_in finished))
+          rewriting_latest refl (sym shape.value_is ∙ ap built is_first)
+          have [ "finished" ] [ "out", "status", "_" ] (
+              along (λ k. mean (ffields (name_at variants k) (right_of m) (values_in finished)))
+                is_first)
+          let status = left_of (right_of (right_of m))
+          let value = first_value (other_values (values_in finished))
+          after ← obtain "out" (
+              unpack (concrete_of Done) (left_of (right_of m)) (first_value (values_in finished))
+                (has contracts.Done-ownership refl) (arguments_of Done) λ _ _. itself)
+          assigning refl
+          assigning refl
+          past_copies refl
+          returning refl
+          leaving [ "status", "out" ] refl (
+              choosing _ (status, value) (
+                mono (give refl) (
+                  add_emp ⨾ mono (observed_always λ _. tt) (
+                    choosing _ after (Written.with_clause λ _ _ _. record { plain = tt; io = tt })))))
