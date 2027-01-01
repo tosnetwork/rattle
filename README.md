@@ -2,7 +2,7 @@
 
 [TOS Network](https://github.com/tosnetwork) independently maintains this fork of [Rattle](https://github.com/anthropics/rattle), originally developed by Anthropic PBC.
 
-Our [roadmap](ROADMAP.md) sets out the goal of full native Windows support, including formal verification of Windows executables. Today, Windows checkout is tested and the compiler targets x86-64 Linux.
+Rattle’s verified backend targets x86-64 Linux. On [native Windows](#native-windows), you can run AnTT and try the experimental x64 compiler without WSL. Windows executables remain unproved. See the [roadmap](ROADMAP.md) for the remaining verification work.
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 
@@ -59,10 +59,38 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 
 ## Getting Started
 
-On Windows, use the Linux filesystem inside WSL to build Rattle. A shared checkout
-needs working symbolic links. Where Git can create them, clone with
-`git clone -c core.symlinks=true`. Git keeps AnTT sources and project files at LF
-even with `core.autocrlf=true`.
+### Native Windows
+
+To build AnTT on Windows x64, use Git for Windows, Python 3.11 or newer,
+PowerShell 7.3 or newer, rustup and the MSVC build tools. From the checkout
+root, run the [native acceptance workflow](.github/workflows/native-antt.yml)
+proof fixtures with the Rust toolchain pinned in `antt/rust-toolchain.toml`.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Push-Location antt
+try {
+    cargo build --locked -j 4 -p antt --bin antt
+} finally {
+    Pop-Location
+}
+python -B .github/native/proofs.py antt/target/debug/antt.exe
+```
+
+The script checks a valid proof, rejects an invalid one, enforces a memory
+limit and compares cold and warm cache results. It uses a temporary cache.
+
+| To try | Follow |
+|---|---|
+| Build the experimental x64 compiler and run `bank` | [Native bootstrap](tools/windows/BOOTSTRAP.md) on an isolated Windows machine with the pinned external seed |
+| Install an existing x64 preview archive | [Offline installation](tools/windows/INSTALL.md) with an independently trusted digest |
+| Build and run the ARM64 sample | [ARM64 reference experiment](tools/windows/ARM64.md) on native ARM64 hardware |
+
+For the verified Linux target on a Windows host, use a Linux environment
+such as WSL and keep the checkout on its Linux filesystem.
+
+### Export sources without symbolic links
 
 If Git for Windows checks links out as plain text, export the committed sources
 from PowerShell with Python 3.11 or newer. Choose a short path that does not
@@ -78,7 +106,9 @@ edits. Re-export after updating the checkout. The output is a source snapshot
 without Git metadata. It includes the AnTT standard library and Rattle proof
 sources and does not require administrator privileges to create symbolic links.
 
-- To write Rattle programs, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
+### Linux and other resources
+
+- To write Rattle programs, [build the Linux compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
 - To learn AnTT, read [the primer](antt/docs/primer.md).
 - To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
 - To run binaries on the x86 processor model, follow [its build instructions](x86-model/README.md#building) and look at [the demo applications](x86-model/x86-examples/README.md).

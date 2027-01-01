@@ -156,7 +156,16 @@ sys_mmap:                                   # mmap(0, len, RW, PRIVATE|ANONYMOUS
         xor     ecx, ecx
         mov     rdx, rsi
         mov     r8d, 0x3000                 # MEM_COMMIT | MEM_RESERVE
-        mov     r9d, 4                      # PAGE_READWRITE
+        # heap/vacant.rt retries a misaligned 2 MiB segment with the
+        # excess added to its length. Grow down so the retry can share
+        # the upper boundary. EXTENT omits 16 bytes from SEGMENT.
+        cmp     r10, 0x22                   # private anonymous, no MAP_STACK
+        jne     1f
+        lea     rax, [rsi-0x1ffff0]
+        cmp     rax, 0x200010               # [EXTENT, 2 * SEGMENT)
+        jae     1f
+        or      r8d, 0x100000               # MEM_TOP_DOWN
+1:      mov     r9d, 4                      # PAGE_READWRITE
         call    [r15+IAT_VirtualAlloc]
         test    rax, rax
         jz      ret_enomem
