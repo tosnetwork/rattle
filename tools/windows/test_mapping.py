@@ -81,10 +81,10 @@ def startup_fixture():
     return data
 
 
-def manifest_fixture():
+def manifest_fixture(base=fixture):
     from pe import MANIFEST
 
-    data = fixture()
+    data = base()
     data.extend(bytes(4096))
     pack_into("<H", data, 70, 5)
     pack_into("<I", data, 144, 0x12000)
@@ -149,6 +149,14 @@ class MappingTests(unittest.TestCase):
                 )
                 if end > 69632:
                     self.assertIn(b"boundResource0", result.stdout)
+
+    def test_runtime_cell(self):
+        for byte in range(16):
+            with self.subTest(byte=byte):
+                data = fixture()
+                data[0x4000 + byte] = 1
+                with self.assertRaisesRegex(ValueError, "runtime cell"):
+                    check_image(data)
 
     def test_layout(self):
         data = fixture()
@@ -265,6 +273,8 @@ class MappingTests(unittest.TestCase):
             ("tls_next 8192 868 64", 9128),
             ("tls_next 8192 868 4294967295", 9128),
         ]
+        for addr, value in ((15, 170), (16, 0), (23, 7), (24, 170)):
+            rows.append((f"bind_iat 16 8 untouched index_byte {addr}", value))
         for raw, expected in (
             (4294967359, [170, 63, 0, 170, 52, 18, 0, 170]),
             (64, [170] * 8),
@@ -293,9 +303,33 @@ class MappingTests(unittest.TestCase):
                     regs = minimal.copy()
                     regs[register] ^= 1 << bit
                     rows.append(("cpu_pc 8192 " + " ".join(map(str, regs)), 8851))
+        for n in (0, 2097135, 2097136, 4194303, 4194304, 2**64 - 1):
+            for flags in (33, 34, 35, 0x20022):
+                top = flags == 34 and 2097136 <= n < 4194304
+                rows.append((f"heap_request {flags} {n}", 0x103000 if top else 0x3000))
         claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
+        claims += "abbrev index_byte : ℕ → ℕ\nindex_byte i = i\n"
         for index, (expr, value) in enumerate(rows):
-            claims += f"vector{index} : {expr} ≡ {value}\nvector{index} = refl\n"
+            claims += f"vector{index} : {expr} ≡ {value}\n"
+            if expr.startswith("bind_iat "):
+                claims += "unfolding bind_iat\n"
+            claims += f"vector{index} = refl\n"
+        from check_mapping import heap_claims, instance
+
+        data = manifest_fixture(startup_fixture)
+        selector = bytes.fromhex(
+            "31c94889f241b8003000004983fa227516488d861000e0ff483d10002000"
+            "73074181c80000100041b90400000041ff5708"
+        )
+        dispatch = bytes(564) + selector
+        data[0x2800 : 0x2800 + len(dispatch)] = dispatch
+        routines = (bytes(data[0x2007:0x2051]), dispatch)
+        claims += instance(data, 0) + heap_claims(data, routines, 0)
+        for i in range(len(selector)):
+            changed = data.copy()
+            changed[0x2800 + 564 + i] ^= 1
+            with self.assertRaisesRegex(ValueError, "linked dispatch"):
+                heap_claims(changed, routines, 0)
         with TemporaryDirectory(dir=HERE) as folder:
             root = Path(folder)
             manifest = "antt-project.json"
@@ -317,6 +351,9 @@ class MappingTests(unittest.TestCase):
                     "cond (ltb (normalized raw) 65)",
                     "tls_",
                 ),
+                ("ltb i (start + width)", "ltb i (start + width + 1)", "vector"),
+                ("39 - 32, 65", "38 - 32, 65", "heapBytes"),
+                ("cpu_word heap_top", "cpu_word heap_base", "heapBytes"),
                 ("word / (256 ^ k)", "word / (256 ^ (7 - k))", "vector"),
             ]:
                 with self.subTest(mutation=after):

@@ -29,6 +29,23 @@ changes throughout the tail. For a loader that confines its writes to
 using the end of .idata computed independently of the start of .rsrc.
 These assumptions do not establish how Windows interprets the XML.
 
+## Runtime cell before entry
+
+The first 16 bytes of `.idata` hold the runtime state pointer and TLS
+index. The emitter initializes both words to zero. The PE checker requires
+16 zero bytes at the raw section offset and the IAT to start immediately
+after them. It rejects a change in either word, even if the import tables
+still match.
+
+The broader `resolve` model permits changes throughout the import section.
+For the runtime cell, `bind_iat` restricts replacement to the half-open IAT
+range. The `runtime_cell_zero` theorem proves that all 16 cells retain the
+supplied blank value after mapping and this restricted replacement.
+Each image instantiates the theorem with its own file offset, import RVA,
+IAT address and size. Python checks the zero-byte premise against the file.
+AnTT assumes this premise and the modeled loader behavior. It does not
+establish what a real loader or a DLL initialization routine writes.
+
 ## Entry address calculations
 
 The image checker also requires the runtime entry prefix from
@@ -230,6 +247,21 @@ bounds, the eight little-endian bytes written at RSP + 88 and preservation
 of all other bytes by this store. It stops before GetCommandLineW.
 The imports, their side effects and register preservation are assumed.
 The argument and environment copies still need separate proofs.
+
+## Heap allocation flags
+
+Pass `--heap rattle/compiler/backend/runtime_windows/src/blobs.rt` on the
+exported tree. This includes the CPU profile and its VirtualAlloc slot
+check. The checker locates the unique digest-pinned dispatch routine in
+text. AnTT compares all 49 bytes at dispatch offset 564 with the expected
+selector and proves that loading and replacing imports preserve those bytes.
+
+Given entry to sys_mmap with a 64-bit length in RSI and flags in R10,
+the model uses wrapping subtraction and an unsigned comparison. Exactly
+flags 0x22 and lengths from 2,097,136 through 4,194,303 select 0x103000.
+All other inputs select 0x3000. The model assumes the instruction meanings,
+the IAT base in R15 and the import binding. It does not prove reachability,
+allocation success, placement or WinUser support for MEM_TOP_DOWN.
 
 ## Direct import and stack argument audit
 

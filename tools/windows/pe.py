@@ -92,6 +92,7 @@ def check_image(data, *, require_manifest=False):
 
 
 def check_imports(section, base, descriptors, table):
+    require(section[:16] == bytes(16), "runtime cell")
     start, extent = descriptors
     first, size = table
     lookup = start + extent

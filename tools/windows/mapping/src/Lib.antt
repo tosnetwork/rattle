@@ -97,6 +97,25 @@ unfolding resolve
 resolved_text s file blank replacement i lo hi =
     rw ((ltb-eq-true_iff i s.imports).1 omega) (text_copy s file blank i lo hi).1
 
+-- The runtime cell precedes the IAT. Model writes only within the IAT.
+unfoldable pub bind_iat : {A : Type 0} → ℕ → ℕ → (ℕ → A) → (ℕ → A) → ℕ → A
+bind_iat start width image replacement i =
+    cond (ltb i start) (image i)
+      (cond (ltb i (start + width)) (replacement (i - start)) (image i))
+
+pub runtime_cell_zero : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A)
+    (replacement : ℕ → A) (iat width : ℕ)
+    → s.imports + 16 ≡ iat
+    → iat + width ≤ s.size
+    → ((j : ℕ) → j < 16 → file (s.zeros + j) ≡ blank)
+    → (i : ℕ) → i < 16
+    → bind_iat iat width (load s file blank) replacement (s.imports + i) ≡ blank
+unfolding bind_iat
+runtime_cell_zero s file blank replacement iat width start fits initial i small =
+    let copy = import_copy s file blank (s.imports + i) omega omega in
+    let offset : s.imports + i - s.imports ≡ i = omega in
+    rw ((ltb-eq-true_iff (s.imports + i) iat).1 omega, copy.1, offset) (initial i small)
+
 pub import_slot : (s : Layout) (offset width : ℕ)
     → 0 < width
     → offset + width ≤ s.size - s.imports
@@ -529,3 +548,57 @@ pub stack_frame : (mem : ℕ → ℕ) (sp ptr i : ℕ) → 0 < ptr → outside8 
 stack_frame mem sp ptr i ok outside =
     rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega))
        (put8_outside mem (sp + 88) (little (ptr + string_limit)) i outside)
+
+-- Conditional model of sys_mmap's flag selector. For a 64-bit length,
+-- lea computes a wrapping difference and jae uses an unsigned comparison.
+-- This does not assume that VirtualAlloc succeeds or chooses any address.
+abbrev pub heap_extent : ℕ
+heap_extent = 2097136
+
+abbrev pub heap_width : ℕ
+heap_width = 4194304 - heap_extent
+
+abbrev pub heap_base : ℕ
+heap_base = 12288
+
+abbrev pub heap_top : ℕ
+heap_top = 1048576
+
+-- Offsets relative to sys_mmap. Both short branches skip to mov r9d,4.
+abbrev pub heap_encoding :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+heap_encoding =
+    ((49, 201, 72, 137, 242, 65, 184), cpu_word heap_base,
+     (73, 131, 250, 34, 117, 39 - 17), (72, 141, 134), cpu_word (4294967296 - heap_extent),
+     (72, 61), cpu_word heap_width, (115, 39 - 32, 65, 129, 200),
+     cpu_word heap_top, (65, 185, 4, 0, 0, 0), (65, 255, 87, 8))
+
+abbrev pub heap_delta : ℕ → ℕ
+heap_delta n = cond (ltb n heap_extent)
+    (n + 18446744073709551616 - heap_extent) (n - heap_extent)
+
+abbrev pub heap_request : ℕ → ℕ → ℕ
+heap_request flags n = cond (eqb flags 34)
+    (cond (ltb (heap_delta n) heap_width) (heap_base + heap_top) heap_base) heap_base
+
+pub heap_small : (n : ℕ) → n < 2097136 → heap_request 34 n ≡ 12288
+heap_small n low =
+    rw ((ltb-eq-true_iff n 2097136).1 low,
+        (ltb-eq-false_iff (n + 18446744073709551616 - 2097136) 2097168).1 omega) refl
+
+pub heap_segment : (n : ℕ) → 2097136 ≤ n → n < 4194304 → heap_request 34 n ≡ 1060864
+heap_segment n lo hi =
+    rw ((ltb-eq-false_iff n 2097136).1 lo,
+        (ltb-eq-true_iff (n - 2097136) 2097168).1 omega) refl
+
+pub heap_large : (n : ℕ) → 4194304 ≤ n → heap_request 34 n ≡ 12288
+heap_large n high =
+    rw ((ltb-eq-false_iff n 2097136).1 omega,
+        (ltb-eq-false_iff (n - 2097136) 2097168).1 omega) refl
+
+pub heap_other : (flags n : ℕ) → (flags < 34 ⊎ 34 < flags) → heap_request flags n ≡ 12288
+heap_other flags n (inl lo) = rw ((eqb-eq-false_iff flags 34).1 (λ h. omega)) refl
+heap_other flags n (inr hi) = rw ((eqb-eq-false_iff flags 34).1 (λ h. omega)) refl
