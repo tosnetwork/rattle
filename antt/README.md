@@ -68,6 +68,24 @@ Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the
 For the default allocator, the bootstrap substitution and a measured Linux
 comparison with the system allocator, see [allocator choices](docs/allocators.md).
 
+## Experimental native Windows checker
+
+Start in a clean checkout on Windows x64 with Git, rustup, Visual Studio C++ Build Tools for x64, the Windows SDK and Python 3.11 or later on PATH. Use PowerShell from the repository root. The first cargo command installs the pinned nightly through rustup. Use the MSVC host toolchain.
+
+```powershell
+Push-Location antt
+try {
+    cargo build --locked -j 4 -p antt --bin antt
+    if ($LASTEXITCODE) { throw "AnTT build failed" }
+} finally { Pop-Location }
+python .github/native/proofs.py antt/target/debug/antt.exe
+if ($LASTEXITCODE) { throw "AnTT acceptance failed" }
+```
+
+The script checks both versions of a lemma. Omitting the required unfolding clause must reject `double-one` with `TypeMismatch`. It also checks a cold and a warm project load and compares the reported executable identity with the SHA-256 of the local binary. The test uses only local fixtures. Libraries that rely on symbolic links need a checkout with working links.
+
+Use a trusted, stable installation path and private cache (see [packaging](docs/packaging.md)). Use `--no-cache` for independent checking. The Windows port uses conservative arena sizing. The process watcher samples the Windows working set. The Unix terminal and allocator failure hooks are unavailable on this host. This checks AnTT proofs only. See the [roadmap](../ROADMAP.md) for the separate work on the Rattle compiler and verified Windows targets.
+
 ## Standalone Linux checker
 
 From a clean checkout on x86-64 Linux with rustup, GNU coreutils and Bash, run the following from the repository root. Use a fresh absolute Cargo home without configuration overrides. The first build needs network access.

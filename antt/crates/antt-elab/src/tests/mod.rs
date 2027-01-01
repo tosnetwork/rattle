@@ -1,7 +1,13 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit tests of the front end's phases.
+
+#[cfg(unix)]
+pub(crate) use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+#[cfg(windows)]
+pub(crate) use std::os::windows::fs::{symlink_dir, symlink_file};
 
 mod a_blank_left_open;
 mod a_hosts_handle;
