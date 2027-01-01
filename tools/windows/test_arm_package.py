@@ -97,17 +97,23 @@ class ArmPackageTests(unittest.TestCase):
             with self.subTest(name=name):
                 original = file.read_bytes()
                 data = bytearray(original)
-                data[offset] ^= 128
+                data[offset] ^= 1 if name == "source" else 128
                 file.write_bytes(data)
-                with self.assertRaises(ValueError):
-                    package(name + ".zip")
-                self.assertFalse((self.root / (name + ".zip")).exists())
-                file.write_bytes(original)
+                expected = {
+                    "source": "unexpected source module: rattle$",
+                    "module": "unexpected source module: rattle-prove$",
+                }.get(name, "unexpected ARM64 image or source identifier:")
+                try:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        package(name + ".zip")
+                    self.assertFalse((self.root / (name + ".zip")).exists())
+                finally:
+                    file.write_bytes(original)
         # All command copies agree, but only raw padding contains the ID.
         self.image[1180:1196] = self.image[1024:1040]
         self.image[1024:1040] = bytes(16)
         self.write_images()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "source identifier: rattle[.]exe$"):
             package("padding.zip")
 
     def test_rejections(self):
