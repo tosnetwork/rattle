@@ -115,6 +115,10 @@ class TestReturn(unittest.TestCase):
             # Change only the exit theorem's premise about the MOV immediate.
             (None, 3, 7, b"exitRequest0"),
             (1595, 250, 194, b"exitRequest0"),
+            (1598, 193, 192, b"exitRequest0"),  # MOV RAX instead of RCX
+            (1599, 255, 254, b"exitRequest0"),  # pseudo-handle -2
+            (1605, 151, 150, b"exitRequest0"),
+            (1611, 11, 10, b"exitRequest0"),  # missing UD2
             (288, 202, 231, b"exitChoice0"),
             (1606, 176, 184, b"exitWord0"),
         ):
@@ -160,7 +164,7 @@ class TestReturn(unittest.TestCase):
                 log = raised.exception.stdout + raised.exception.stderr
                 self.assertEqual(raised.exception.returncode, 1, log)
                 self.assertIn(b"in `" + failure + b"`", log)
-                if offset in (None, 1595):
+                if failure == b"exitRequest0":
                     self.assertIn(b"1 rejected, 0 with holes", log)
                     continue
                 if offset == 288:
