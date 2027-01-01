@@ -233,7 +233,7 @@ from the same prototype. The export pins the tree and adapts the
 overlay to this fork's build diagnostics and file alias checks. The
 Windows checks compare the volume and file index in open file metadata.
 
-The third bootstrap pair builds a 66-crate command. The command must
+The third bootstrap pair builds a 71-crate command. The command must
 then rebuild itself twice with identical bytes and SHA256. The test copies the
 last image and the seven library sources to `build/command-probe/Rattle ARM64`.
 Run a build from another directory with the library next to the compiler.
@@ -248,8 +248,23 @@ versioned JSON for success and a Linux-only source refusal. The
 experimental command defaults to Dev. Add `--baseline` to skip optional
 call inlining and lower each specialized function through packed MIR.
 Both modes share the ARM64 allocator, encoder and ABI. This differs from
-the Linux x64 baseline generator. The native check requires a distinct
-Baseline compiler image, a byte-identical rebuild by that image and exit
-42 from both sample builds. It also requires `-O3` to fail without writing
-an executable. O3 and integrated executable proofs remain open. This source layout still needs
-clean-machine installation and distribution checks.
+the Linux x64 baseline generator. The native check requires three
+distinct compiler images, byte-identical rebuilds by the Baseline and O3
+images in their own modes, and exit 42 from every sample build.
+
+### Experimental ARM64 O3
+
+Use `-O3` with `build --unproved` for the per-crate MIR optimizer. The
+command uses the large optimization budget, applies checked rewrites
+before ARM64 specialization and reports how many function bodies the
+optimizer emitted. The count includes the standard library. The command
+keeps atomic operations and rejects `--whole-program`, `--no-fallback`
+and `--profile`. It uses the ARM64 generator for optimized MIR. The x64
+machine-code optimizer and its Linux executable proofs do not run here.
+
+The unproved command omits the proof-only dependencies `inlined` and
+`folded`. The size and layout contracts in
+`compiler/backend/passes/optimize/src/terms/{fields,output}.rt` still
+assume x86-64. Native reproduction alone cannot validate those contracts.
+Corpus comparison, integrated executable proofs and clean-machine
+distribution checks remain open.

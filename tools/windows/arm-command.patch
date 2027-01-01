@@ -50,8 +50,12 @@
 +++ b/rattle/windows-arm64/native/command/cli/usage.rt
 @@ -26,0 +27 @@
 +  --diagnostic-format json  report a build as JSON on stdout
-@@ -43,0 +45 @@
+@@ -43,0 +45,2 @@
++  -O3                       optimize MIR per crate before ARM64 code generation
 +  --baseline                build via packed MIR without optional inlining
+@@ -81 +84 @@
+-This is the command for Windows on ARM64. It has no prover and no optimizer.";
++This is the command for Windows on ARM64. It has no integrated prover.";
 --- a/rattle/windows-arm64/native/command/rattle/build.rt
 +++ b/rattle/windows-arm64/native/command/rattle/build.rt
 @@ -6,0 +7,2 @@
@@ -68,18 +72,46 @@
 -    let mut schedule = Schedule::new(arguments.limits, arguments.effort(), arguments.level());
 +) -> Result<(), Failure> {
 +    let mut schedule = Schedule::new(arguments.limits, arguments.effort(), arguments.level(), arguments.json_diagnostics);
-@@ -67 +69 @@
+@@ -66,2 +68,2 @@
+-    write_executable(arguments, &build.bodies)?;
 -    disk::note("this build checks no proof, so no theorem covers it")
++    write_executable(arguments, &build.bodies, pool)?;
 +    disk::note("this build checks no proof, so no theorem covers it").map_err(|error| Failure::from(error))
 @@ -79 +81 @@
 -    fn keep_all(&mut self, outcomes: Vec<Result<Compiled, String>>) -> Result<(), String> {
 +    fn keep_all(&mut self, outcomes: Vec<Result<Compiled, Failure>>) -> Result<(), Failure> {
-@@ -114 +116,2 @@
+@@ -93 +95 @@
+-fn write_executable(arguments: &Arguments<'_>, bodies: &[Bodies]) -> Result<(), String> {
++fn write_executable(arguments: &Arguments<'_>, bodies: &[Bodies], pool: &Pool) -> Result<(), String> {
+@@ -112,0 +115,19 @@
++    if matches!(arguments.level(), cli::arguments::Level::O3) {
++        let library = mir_library::Library::new(bodies, arguments.limits);
++        let mut runs = Vec::new();
++        let mut changed = 0usize;
++        for own in bodies {
++            let id = ItemId::root(&format!("crate {}", runs.len()));
++            let lent = library.lend();
++            let run = mir_optimizer::rewrite(
++                id, own, lent, lent, mir_optimizer::Budget::large(), pool,
++            );
++            changed = changed.saturating_add(run.changed().len());
++            runs.push(run);
++        }
++        crates = apply::apply(&crates, &runs, arguments.limits)
++            .map_err(|_| String::from("error: cannot apply MIR rewrites"))?;
++        if arguments.wants_notes() {
++            disk::note(&format!("ARM64 MIR optimizer emitted {changed} rewritten functions"))?;
++        }
++    }
+@@ -114 +135,2 @@
 -    let message = match program::build_with(&crates, arguments.crate_name, fuel, arguments.limits) {
 +    let baseline = matches!(arguments.level(), cli::arguments::Level::Baseline);
 +    let message = match program::build_mode(&crates, arguments.crate_name, fuel, arguments.limits, baseline) {
 --- a/rattle/windows-arm64/native/command/rattle/rattle.rt
 +++ b/rattle/windows-arm64/native/command/rattle/rattle.rt
+@@ -2 +2 @@
+-//! prover nor the optimizer.
++//! prover nor the x86-64 code generator.
 @@ -41 +41,3 @@
 -    disk::remove_old_output(arguments.output)?;
 +    if let Err(error) = disk::remove_old_output(arguments.output) {
@@ -110,13 +142,20 @@
 @@ -89 +105 @@
 -                "error: this command has no prover, so check proofs on x86-64 Linux",
 +                "error: this experimental ARM64 command has no integrated prover",
-@@ -98 +114 @@
+@@ -97,6 +113,2 @@
+-    match arguments.level() {
 -        Level::Dev => {}
-+        Level::Dev | Level::Baseline => {}
-@@ -100,3 +115,0 @@
+-        Level::O3 => return Err(String::from("error: `-O3` isn't there on Windows, which has no optimizer")),
 -        Level::Baseline => {
 -            return Err(String::from("error: `--baseline` isn't there on Windows, which has one generator"));
 -        }
++    if arguments.profile.is_some() || arguments.is_whole_program || arguments.refuses_fallback {
++        return Err(String::from("error: ARM64 -O3 supports only per-crate MIR optimization without profiles or --no-fallback"));
+@@ -110,2 +122,2 @@
+-    if arguments.wants_notes() {
+-        return Err(String::from("error: `--notes` isn't there on Windows, where no pass gives up"));
++    if arguments.wants_notes() && !matches!(arguments.level(), Level::O3) {
++        return Err(String::from("error: `--notes` isn't there on Windows, except in -O3 builds"));
 --- a/rattle/windows-arm64/native/command/upstream.txt
 +++ b/rattle/windows-arm64/native/command/upstream.txt
 @@ -1,2 +1,2 @@

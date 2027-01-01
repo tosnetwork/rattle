@@ -17,6 +17,19 @@ function New-ArmCommandManifest([string]$Win) {
         'compiler/limits','compiler/backend/link/versions:link_versions','compiler/backend/bodies:mir_library',
         'compiler/backend/codegen','compiler/backend/object','compiler/backend/runtime','compiler/pool',
         'compiler/pool/parallel','compiler/resolve','compiler/interpreter','compiler/mir','compiler/base','windows/program'
+    # The executable theorem crates have no runtime definitions. Keep Linux
+    # refinement outside this unproved command and retain every runtime dependency.
+    $optimizer = 'compiler/backend/passes/optimize'
+    $entries += @("$optimizer/apply","${optimizer}:mir_optimizer")
+    foreach ($label in "$optimizer/apply","$optimizer/rewrite","${optimizer}:mir_optimizer") {
+        $crateFolder = $label.Split(':')[0]
+        $replace[$label] = @(foreach ($line in Get-Content -LiteralPath "$rattle/$crateFolder/BUILD.bazel") {
+            if ($line -cmatch '^ *(?:deps = \[)?"//([^"]+)"' -and
+                $Matches[1] -cnotin 'compiler/backend/passes/common/executable:inlined','compiler/backend/passes/statics/executable:folded') {
+                if ($Matches[1] -ceq 'compiler/backend/codegen/baseline:x64_backend') { 'windows/x64_backend' } else { $Matches[1] }
+            }
+        })
+    }
     $graph = [ordered]@{}
     foreach ($entry in @('library/std') + $entries) {
         foreach ($crate in Get-BootstrapGraph $entry $replace) {
@@ -44,7 +57,8 @@ function New-ArmCommandManifest([string]$Win) {
         } elseif ($shared.ContainsKey($name)) {
             $path = "$rattle/$($shared[$name])"
         } else {
-            if ($name -cnotin 'assembler','adapters','runtime','hosted','link','link_prune','link_versions','file_header','sparse_file') {
+            if ($name -cnotin 'assembler','adapters','runtime','hosted','link','link_prune','link_versions','file_header','sparse_file',
+                'hooks','profile','apply','rewrite','mir_optimizer') {
                 throw "Unexpected command crate $name"
             }
             $copy = "$folder/$name"
@@ -59,7 +73,7 @@ function New-ArmCommandManifest([string]$Win) {
     Update-CompilerText $command.Main '#![targets("x86_64-linux")]' $target
     $direct = @('core','std') + @($entries | ForEach-Object { ($_ -split '[:/]')[-1] })
     $lines += "rattle|windows-arm64/build/command-probe/source/rattle/rattle.rt|crate|$($direct -join ',')"
-    if ($lines.Count -ne 66) { throw 'Unexpected command graph' }
+    if ($lines.Count -ne 71) { throw 'Unexpected command graph' }
     [IO.File]::WriteAllText("$folder/manifest.txt", ($lines -join "`n") + "`n")
     return $folder
 }
@@ -99,10 +113,19 @@ function Test-ArmCommand([string]$Command, [string]$Sample) {
     Assert-ArmExecutable (Resolve-Path -LiteralPath baseline.exe).Path
     & ./baseline.exe
     if ($LASTEXITCODE -ne 42) { throw "Baseline sample returned $LASTEXITCODE" }
-    $messages = & $Command @argsList -O3 --output unsupported.exe 2>&1
-    if ($LASTEXITCODE -ne 1 -or !($messages -cmatch 'no optimizer') -or
-        (Test-Path -LiteralPath unsupported.exe)) {
-        throw "Expected O3 refusal, got $messages"
+    $messages = & $Command @argsList -O3 --output optimized.exe 2>&1
+    if ($LASTEXITCODE -or !($messages -cmatch 'ARM64 MIR optimizer emitted [1-9][0-9]* rewritten functions')) {
+        throw "Expected optimized sample, got $messages"
+    }
+    Assert-ArmExecutable (Resolve-Path -LiteralPath optimized.exe).Path
+    & ./optimized.exe
+    if ($LASTEXITCODE -ne 42) { throw "Optimized sample returned $LASTEXITCODE" }
+    foreach ($extra in @('--whole-program'),@('--no-fallback'),@('--profile','missing.prof')) {
+        $messages = & $Command @argsList -O3 @extra --output unsupported.exe 2>&1
+        if ($LASTEXITCODE -ne 1 -or !($messages -cmatch 'only per-crate MIR optimization') -or
+            (Test-Path -LiteralPath unsupported.exe)) {
+            throw "Expected unsupported O3 option rejection for $extra, got $messages"
+        }
     }
     $original = (Get-FileHash -LiteralPath $source).Hash
     [void](New-Item -ItemType HardLink -Path alias.exe -Target (Resolve-Path -LiteralPath $source).Path)
@@ -187,19 +210,26 @@ function Invoke-ArmCommand([string]$Win) {
             if ((Get-FileHash -LiteralPath $next).Hash -cne $hash) { throw "Command generation $generation differs" }
             $exe = $next
         }
-        # Rebuild the full command via packed MIR, then run that image to reproduce itself.
-        $baseline = "$folder/baseline.exe"
-        $repeat = "$folder/baseline-repeat.exe"
-        $options = @('build','--baseline','--unproved','--threads','4','--crate-name','rattle','--library-crates',$library)
-        & $exe @options --output $baseline @words
-        if ($LASTEXITCODE) { throw 'Baseline compiler build failed' }
-        Assert-ArmExecutable $baseline
-        if ((Get-FileHash -LiteralPath $baseline).Hash -ceq $hash) { throw 'Baseline compiler matches Dev' }
-        & $baseline @options --output $repeat @words
-        if ($LASTEXITCODE) { throw 'Baseline compiler reproduction failed' }
-        Assert-ArmExecutable $repeat
-        python -B "$PSScriptRoot/arm_compare.py" $baseline $repeat | Out-Host
-        if ($LASTEXITCODE) { throw 'Baseline compiler reproduction differs' }
+        # Each compiler must reproduce itself in the mode that built it.
+        $seen = @($hash)
+        foreach ($mode in '--baseline','-O3') {
+            $stem = $mode.TrimStart('-')
+            $first = "$folder/$stem.exe"
+            $repeat = "$folder/$stem-repeat.exe"
+            $options = @('build',$mode,'--unproved','--threads','4','--crate-name','rattle','--library-crates',$library)
+            & $exe @options --output $first @words
+            if ($LASTEXITCODE) { throw "$mode compiler build failed" }
+            Assert-ArmExecutable $first
+            $digest = (Get-FileHash -LiteralPath $first).Hash
+            if ($seen -ccontains $digest) { throw "$mode compiler matches another mode" }
+            $seen += $digest
+            & $first @options --output $repeat @words
+            if ($LASTEXITCODE) { throw "$mode compiler reproduction failed" }
+            Assert-ArmExecutable $repeat
+            python -B "$PSScriptRoot/arm_compare.py" $first $repeat | Out-Host
+            if ($LASTEXITCODE) { throw "$mode compiler reproduction differs" }
+            Write-Host "$mode compiler reproduced at SHA256 $digest"
+        }
         $package = (New-Item -ItemType Directory -Path "$folder/Rattle ARM64").FullName
         Copy-ArmCommandLibrary $package $rattle $lines
         Copy-Item -LiteralPath $exe -Destination "$package/rattle.exe"
@@ -210,7 +240,7 @@ function Invoke-ArmCommand([string]$Win) {
         } finally {
             Pop-Location
         }
-        Write-Host "Three Dev images match at SHA256 $hash. Baseline reproduced. Both samples returned 42."
+        Write-Host "Three Dev images match at SHA256 $hash. All three samples returned 42."
     } finally {
         Pop-Location
     }
