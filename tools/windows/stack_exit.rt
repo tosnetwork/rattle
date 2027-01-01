@@ -13,10 +13,6 @@ unsafe extern "C" {
 }
 
 fn worker() -> (usize, usize) {
-    // Obtain a wait-only handle while this thread is still alive.
-    let id = unsafe { GetCurrentThreadId() };
-    let handle = unsafe { OpenThread(0x100000, 0, id) };
-    assert_ne!(handle, 0);
     let mut info = [0u64; 6];
     let address = info.as_mut_ptr() as usize;
     let written = unsafe { VirtualQuery(address, info.as_mut_ptr(), 48) };
@@ -29,6 +25,10 @@ fn worker() -> (usize, usize) {
     assert_eq!(info[0], base as u64);
     assert_eq!(info[4] as u32, 0x1000);
     assert!(info[3] >= 5 * 1024 * 1024);
+    // Obtain a wait-only handle while this thread is still alive.
+    let id = unsafe { GetCurrentThreadId() };
+    let handle = unsafe { OpenThread(0x100000, 0, id) };
+    assert_ne!(handle, 0);
     (handle, address)
 }
 
