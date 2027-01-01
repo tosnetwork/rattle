@@ -40,18 +40,29 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     handle = unpack_from("<i", data, dispatch + 1599)[0] % (1 << 64)
     slot = unpack_from("<i", data, dispatch + 1606)[0]
     if baseline:
-        binders = "m s bp image replacement ran fits"
-        word_address = str(iat + slot)
-        memory = f"(resolve sample{index} image replacement)"
-        word_proof = f"exitWord{index} image replacement"
-        where = ""
         args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
-        parameters = "(m : ℕ → ℕ) (s bp : ℕ) (image replacement : ℕ → ℕ)"
-        premise = (
-            f"  → StackResult {args}\n  → b + sample{index}.size ≤ 18446744073709551616"
-        )
+        parameters = "(m : ℕ → ℕ) (s bp limit : ℕ) (file replacement : ℕ → ℕ)"
+        binders = "m s bp limit file replacement fits low room word separate bound"
+        image = f"(load sample{index} file 0)"
+        resolved = f"(resolve sample{index} {image} replacement)"
+        word_address = f"(b + {iat + slot})"
+        memory = f"(stack_final {args})"
+        premise = f"""  → b + sample{index}.size ≤ 18446744073709551616
+  → s + 8 ≤ 9223372036854775808 → limit + 184 ≤ s → bp < 18446744073709551616
+  → (b + sample{index}.size ≤ s - 184) ⊎ (s + 8 ≤ b)
+  → ((i : ℕ) → i < 8 → m (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))"""
         result = f"stack_output {args}"
-        proof = f"stack_read_result {args} ran ∙ baselineValue{index}"
+        proof = f"stack_read_result {args} (baselineMemory{index} m b s bp limit fits low room word) ∙ baselineValue{index}"
+        word_proof = f"""stack_keeps {args} {word_address} omega omega
+    ∙ load_cong 8 {iat + slot} {word_address} {resolved} m same
+    ∙ exitWord{index} {image} replacement"""
+        where = f"""
+  where
+    same : (i : ℕ) → i < 8
+      → m (b + {iat + slot} + i) % 256 ≡ {resolved} ({iat + slot} + i) % 256
+    same i inside =
+      let addr : b + {iat + slot} + i ≡ b + ({iat + slot} + i) = omega in
+      rw (addr, bound i inside) refl"""
     else:
         value = unpack_from("<I", data, main + 1)[0]
         args = f"s b {call} {back} {main} {value}"
