@@ -334,6 +334,15 @@ even when both registers would allow the normal path to continue.
 The R15 value and the post-CALL stack pointers are still inputs to
 this projection. The checker does not model individual CPU flags.
 
+At each JL, hold the normal path's memory and stack pointer fixed and
+vary the limit independently. When the candidate is below that limit,
+the decoded taken edge must reach the common trap. Both memory snapshots
+must contain the linked INT3 and UD2 bytes there. A one-byte shift of
+the taken edge or a change to the file premise for the last trap byte
+must break the fetch proof. This conditional check does not establish
+reachability with that limit, validity of earlier stack writes under a
+different limit, or Windows exception handling.
+
 The decoder covers only these encodings given byte-valued inputs.
 The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware

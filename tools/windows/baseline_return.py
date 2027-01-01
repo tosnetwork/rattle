@@ -37,6 +37,7 @@ def frames(data, text, entry, call, dispatch, index):
     inner = unpack_from("<I", data, get + 19)[0]
     return (
         main,
+        trap,
         f"""
 abbrev baselineImmediate{index} : ℕ
 baselineImmediate{index} = {value}
