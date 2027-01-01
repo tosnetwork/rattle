@@ -146,3 +146,31 @@ eight-byte slots beginning at GS.base + 0x1480. Assume the GS mapping,
 the meaning of the instructions and that the imported call preserves
 the nonvolatile registers. The model does not establish those facts or
 guarantee that the OS allocated a particular index.
+
+## TLS store effects
+
+The `--tls-result` profile also instantiates a state transition for
+each image. Its inputs are the returned RAX, the preserved RBX, the
+absolute IAT and GS addresses and a byte-addressed memory. Assume the
+checked instructions have their x64 meanings and that writes succeed
+without interference. The model treats register values as natural
+numbers and uses the low eight bytes of RBX in little-endian order.
+
+For an index below 64, the next instruction starts at entry + 81. Each
+byte of the normalized index is stored in the eight bytes before the
+IAT. The selected GS slot contains the bytes of RBX. The second write
+preserves the first when the 64-slot area lies entirely before or after
+the image. Under this separation assumption every image byte outside
+the index word retains its value, including the text and resolved IAT.
+The model also gives a frame property outside both writes.
+
+For any other index, the modeled jump reaches the checked failure
+destination without changing memory. This statement stops at entry
+to the failure handler. It does not claim that an imported function
+returns, that Windows maps the assumed addresses, or that the full
+program satisfies a source contract.
+
+The memory regression checks 19 expressions including the last slot,
+an index with nonzero high bits, the first invalid index and the failure
+sentinel. It also checks that changing the cutoff or reversing byte
+order breaks the proofs or examples.

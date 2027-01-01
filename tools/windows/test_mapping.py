@@ -174,6 +174,68 @@ class MappingTests(unittest.TestCase):
             self.assertIn(b"TypeMismatch", refused.stdout)
 
     @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
+    def test_tls_memory(self):
+        from check_mapping import HERE, PROJECT
+
+        # The low DWORD is 63. The index cell starts at 9992 and the
+        # final slot at 5752. A 0x1234 pointer starts with bytes 52, 18.
+        rows = [
+            ("tls_next 8192 868 4294967359", 8273),
+            ("tls_next 8192 868 64", 9128),
+            ("tls_next 8192 868 4294967295", 9128),
+        ]
+        for raw, expected in (
+            (4294967359, [170, 63, 0, 170, 52, 18, 0, 170]),
+            (64, [170] * 8),
+        ):
+            for addr, value in zip(
+                [9991, 9992, 9999, 10000, 5752, 5753, 5759, 5760], expected, strict=True
+            ):
+                rows.append(
+                    (f"tls_mem little untouched 10000 0 {raw} 4660 {addr}", value)
+                )
+        claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
+        for index, (expr, value) in enumerate(rows):
+            claims += f"vector{index} : {expr} ≡ {value}\nvector{index} = refl\n"
+        with TemporaryDirectory(dir=HERE) as folder:
+            root = Path(folder)
+            manifest = "antt-project.json"
+            (root / manifest).write_bytes((PROJECT / manifest).read_bytes())
+            (root / "src").mkdir()
+            model = (PROJECT / "src/Lib.antt").read_text(encoding="utf-8")
+            cmd = [
+                os.environ["MAPPING_ANTT"],
+                "check",
+                "--no-cache",
+                "-j",
+                "3",
+                root / "src",
+            ]
+            for before, after, name in [
+                ("", "", ""),
+                (
+                    "cond (ltb (normalized raw) 64)",
+                    "cond (ltb (normalized raw) 65)",
+                    "tls_",
+                ),
+                ("word / (256 ^ k)", "word / (256 ^ (7 - k))", "vector"),
+            ]:
+                with self.subTest(mutation=after):
+                    self.assertIn(before, model)
+                    (root / "src/Lib.antt").write_text(
+                        model.replace(before, after) + claims,
+                        encoding="utf-8",
+                        newline="\n",
+                    )
+                    checked = subprocess.run(cmd, check=False, capture_output=True)
+                    self.assertEqual(
+                        checked.returncode, int(bool(name)), checked.stdout[:1000]
+                    )
+                    if name:
+                        self.assertIn(name.encode(), checked.stdout)
+                        self.assertIn(b"TypeMismatch", checked.stdout)
+
+    @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
     def test_tls_result(self):
         data = fixture()
         for table in (0x4010, 0x40E8):
