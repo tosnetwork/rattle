@@ -365,14 +365,14 @@ The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware
 refinement, access permissions or absence of faults.
 
-The exit theorem reads 26 bytes from post-return memory. The first ten
-encode MOV RDI,RAX, MOV EAX,231 and the handler's MOV EDX,EDI. The
-projection saves the returned RAX in RDI before setting EAX from the
+The exit theorem reads 66 instruction bytes from post-return memory.
+The first ten encode MOV RDI,RAX, MOV EAX,231 and the handler's
+MOV EDX,EDI. The projection saves the returned RAX in RDI before setting EAX from the
 four immediate bytes. The extracted comparisons form an ordered chain
 through the first 15 equality branches in dispatch. AnTT checks that
 the resulting EAX reaches exit_group and that EDX, the low 32 bits of
 the saved result, satisfies the shared specification. WinUser replay
-uses that EDX value and the decoded RCX handle. The remaining 16 bytes
+uses that EDX value and the decoded RCX handle. The next 16 bytes
 encode MOV RCX,-1, CALL [R15+432] and the fallback UD2. AnTT checks the
 opcodes and register operands, sign-extends both 32-bit fields and
 requires the all-ones handle and the TerminateProcess displacement.
@@ -383,12 +383,25 @@ checks to detect an earlier branch matching 231, a handler that copies
 EAX instead of EDI, the wrong handle or destination register, a call
 through R14, a shifted import and a changed trap instruction.
 
-This assumes that the intervening instructions preserve RDI and the
-handler text, that the stack switch succeeds, that dispatch preserves
-EAX until selection, that R15 holds the runtime IAT base and that
-the import remains bound as supplied by
-the loader. It does not prove
-that the replacement pointer names the real API, that the API succeeds
+The last 40 bytes cover the RIP-relative LEA, the first 29 bytes of
+dispatch and the LEA into R15. The displacement must be forward and
+locate the runtime cell. With the fixed opcodes and operands checked,
+the projection reads the TLS index from cell + 8 and the Windows stack
+top from GS base + 0x1480 + 8 times the index. The exchange puts that
+top in RSP and restores the cell in RCX. For an index below 64, space
+for the TLS slots within the address range and a top of at least 448,
+the last byte of the chosen slot fits and the new RSP plus 448 recovers
+the top. Adding the decoded call displacement to the projected R15 must
+reach the same import slot used by the loader check.
+
+These equalities describe the fixed instruction sequence under a
+post-return memory snapshot. They assume successful control transfer,
+a valid GS base and TLS contents, accessible stack memory, and no faults.
+The register spills between SUB and LEA must preserve RCX and the
+relevant memory. Dispatch must preserve RDI, the selector until its
+comparison, the handler text and the import binding. The proof does
+not establish that the replacement pointer names the real API,
+that the API succeeds
 or that Windows reports this exit code. Native execution tests the last
 property separately.
 
