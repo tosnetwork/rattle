@@ -58,9 +58,10 @@ def leaf_source():
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond
+from std.Logic use ◌⊎◌
 from std.Path use refl, ◌≡◌
 from WindowsMapping.Stack use Writes, load, stored, stored_writes, read_back
 

@@ -260,7 +260,7 @@ def check(
             from leaf_step import leaf_source
 
             model = (
-                "mod Leaf\nfrom WindowsMapping.Leaf use Core, Rsp, LeafResult, leaf_run\n"
+                "mod Leaf\nfrom std.Path use ◌∙◌\nfrom WindowsMapping.Leaf use Core, Rsp, LeafResult, leaf_run, Fetched, pushed, push_keeps\n"
                 + model
             )
             (root / "src/Leaf.antt").write_text(
