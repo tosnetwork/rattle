@@ -81,6 +81,8 @@ jobs:
           python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe --heap D:/rt/rattle/compiler/backend/runtime_windows/src/blobs.rt "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+      - name: Check partial release across Windows memory regions
+        run: python -B -u D:/rt/tools/windows/check_decommit.py D:/rt/antt/target/debug/antt.exe
       - name: Check WinUser DLL rows, main stack and heap probes
         if: inputs.winuser
         run: |
@@ -92,8 +94,6 @@ jobs:
           $env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
           python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
           python -B D:/rt/tools/windows/winuser.py --native-stack --native-heap --antt D:/rt/antt/target/debug/antt.exe "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
-      - name: Check partial release across Windows memory regions
-        run: python -B -u D:/rt/tools/windows/check_decommit.py D:/rt/antt/target/debug/antt.exe
       - name: Exercise MSVC x64 calls and check the outgoing stack frames
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
