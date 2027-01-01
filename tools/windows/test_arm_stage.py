@@ -63,3 +63,37 @@ class DriverTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stage_driver(copy)
                 self.assertEqual(copy.read_bytes(), changed.encode())
+
+
+class LibraryTests(unittest.TestCase):
+    def test_only_known_resolver_is_projected(self):
+        from arm_stage import stage_dns
+
+        source = (
+            (
+                Path(__file__).resolve().parents[2]
+                / "rattle/library/std/src/net/dns/settings.rt"
+            )
+            .read_bytes()
+            .replace(b"\r\n", b"\n")
+        )
+        old = b"            Ok(text) => Ok(Resolver::parse(text.as_slice())),"
+        with TemporaryDirectory() as tmp:
+            settings = Path(tmp) / "settings.rt"
+            edits = Path(tmp) / "Edits.ps1"
+            settings.write_bytes(source)
+            edits.write_bytes(old)
+            stage_dns(settings, edits)
+            self.assertIn(b"/proc/net/if_inet6", edits.read_bytes())
+            self.assertIn(edits.read_bytes(), source)
+            self.assertEqual(settings.read_bytes(), source)
+            for script, text in (
+                (b"", source),
+                (old * 2, source),
+                (old, source + b" "),
+            ):
+                edits.write_bytes(script)
+                settings.write_bytes(text)
+                with self.assertRaises(ValueError):
+                    stage_dns(settings, edits)
+                self.assertEqual(edits.read_bytes(), script)

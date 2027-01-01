@@ -102,6 +102,9 @@ try {
             throw "Expected Linux-only sample rejection, got $status $diagnostics"
         }
         Write-Host "Native driver SHA256 $((Get-FileHash -LiteralPath $driver).Hash), sample MIR $offset bytes"
+        $PSNativeCommandUseErrorActionPreference = $true
+        . "$PSScriptRoot/arm_library.ps1"
+        Invoke-ArmLibrary $win $driver
     }
 } finally {
     Pop-Location

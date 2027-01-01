@@ -37,6 +37,8 @@ def prototype(destination, *, driver=False):
                 "rattle/compiler",
                 "rattle/windows-arm64/Stage0.ps1",
                 "rattle/windows-arm64/Tools.ps1",
+                "rattle/windows-arm64/native/Library.ps1",
+                "rattle/windows-arm64/native/library",
                 "rattle/windows-arm64/stage0",
             ]
             if driver
@@ -80,6 +82,14 @@ def prototype(destination, *, driver=False):
         if driver:
             pins.extend(
                 [
+                    (
+                        "windows-arm64/native/Library.ps1",
+                        "3edd969409b3f7cd6f149485988b466c1ca8b9a0",
+                    ),
+                    (
+                        "windows-arm64/native/library",
+                        "fce32d5065b2c3a308c2010b6c6abd3273563ddf",
+                    ),
                     ("compiler", "98d52cb975dc9996b4fc7d48974a728959f91814"),
                     (
                         "windows-arm64/stage0",
@@ -98,12 +108,33 @@ def prototype(destination, *, driver=False):
         with ZipFile(snapshot) as archive:
             materialize(archive, source)
         if driver:
+            stage_dns(
+                source / "rattle/library/std/src/net/dns/settings.rt",
+                source / "rattle/windows-arm64/native/library/Edits.ps1",
+            )
             stage_driver(source / "rattle/compiler/driver/src/checked.rt")
             stage_interpreter(
                 source / "rattle/compiler/interpreter/src/machine/memory.rt"
             )
         prepare(source / "rattle/windows-arm64")
         source.rename(destination)
+
+
+def stage_dns(settings, edits):
+    """Match the fork's Linux-only resolver before the Windows overlay removes it."""
+    source = settings.read_bytes()
+    if (
+        hashlib.sha256(source).hexdigest()
+        != "aa4f8ebafbc27120b0b7242438d616468ec7a0194ca5a5a49f977a4822f50a5b"
+    ):
+        raise ValueError("unexpected DNS resolver source")
+    script = edits.read_bytes()
+    old = b"            Ok(text) => Ok(Resolver::parse(text.as_slice())),"
+    if script.count(old) != 1:
+        raise ValueError("unexpected Windows DNS overlay")
+    start = source.index(b"            Ok(text) => {")
+    end = source.index(b"\n            Err(error)", start)
+    edits.write_bytes(script.replace(old, source[start:end]))
 
 
 def stage_driver(path):
