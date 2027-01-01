@@ -94,6 +94,16 @@ function Test-ArmCommand([string]$Command, [string]$Sample) {
     $PSNativeCommandUseErrorActionPreference = $false
     & ./probe.exe
     if ($LASTEXITCODE -ne 42) { throw "Packaged command sample returned $LASTEXITCODE" }
+    & $Command @argsList --baseline --output baseline.exe
+    if ($LASTEXITCODE) { throw 'Baseline sample build failed' }
+    Assert-ArmExecutable (Resolve-Path -LiteralPath baseline.exe).Path
+    & ./baseline.exe
+    if ($LASTEXITCODE -ne 42) { throw "Baseline sample returned $LASTEXITCODE" }
+    $messages = & $Command @argsList -O3 --output unsupported.exe 2>&1
+    if ($LASTEXITCODE -ne 1 -or !($messages -cmatch 'no optimizer') -or
+        (Test-Path -LiteralPath unsupported.exe)) {
+        throw "Expected O3 refusal, got $messages"
+    }
     $original = (Get-FileHash -LiteralPath $source).Hash
     [void](New-Item -ItemType HardLink -Path alias.exe -Target (Resolve-Path -LiteralPath $source).Path)
     $messages = & $Command @argsList --output alias.exe 2>&1
@@ -177,6 +187,19 @@ function Invoke-ArmCommand([string]$Win) {
             if ((Get-FileHash -LiteralPath $next).Hash -cne $hash) { throw "Command generation $generation differs" }
             $exe = $next
         }
+        # Rebuild the full command via packed MIR, then run that image to reproduce itself.
+        $baseline = "$folder/baseline.exe"
+        $repeat = "$folder/baseline-repeat.exe"
+        $options = @('build','--baseline','--unproved','--threads','4','--crate-name','rattle','--library-crates',$library)
+        & $exe @options --output $baseline @words
+        if ($LASTEXITCODE) { throw 'Baseline compiler build failed' }
+        Assert-ArmExecutable $baseline
+        if ((Get-FileHash -LiteralPath $baseline).Hash -ceq $hash) { throw 'Baseline compiler matches Dev' }
+        & $baseline @options --output $repeat @words
+        if ($LASTEXITCODE) { throw 'Baseline compiler reproduction failed' }
+        Assert-ArmExecutable $repeat
+        python -B "$PSScriptRoot/arm_compare.py" $baseline $repeat | Out-Host
+        if ($LASTEXITCODE) { throw 'Baseline compiler reproduction differs' }
         $package = (New-Item -ItemType Directory -Path "$folder/Rattle ARM64").FullName
         Copy-ArmCommandLibrary $package $rattle $lines
         Copy-Item -LiteralPath $exe -Destination "$package/rattle.exe"
@@ -187,7 +210,7 @@ function Invoke-ArmCommand([string]$Win) {
         } finally {
             Pop-Location
         }
-        Write-Host "Three ARM64 command images match at SHA256 $hash. Packaged sample returned 42."
+        Write-Host "Three Dev images match at SHA256 $hash. Baseline reproduced. Both samples returned 42."
     } finally {
         Pop-Location
     }

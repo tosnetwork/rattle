@@ -245,6 +245,11 @@ Run a build from another directory with the library next to the compiler.
 Use an explicit `#![targets("aarch64-windows")]` in main.rt. The probe
 checks the Vec result, a hard link to the input as the output, and
 versioned JSON for success and a Linux-only source refusal. The
-experimental command supports development builds. It does not provide
-O3 or integrated executable proofs. This source layout still needs
+experimental command defaults to Dev. Add `--baseline` to skip optional
+call inlining and lower each specialized function through packed MIR.
+Both modes share the ARM64 allocator, encoder and ABI. This differs from
+the Linux x64 baseline generator. The native check requires a distinct
+Baseline compiler image, a byte-identical rebuild by that image and exit
+42 from both sample builds. It also requires `-O3` to fail without writing
+an executable. O3 and integrated executable proofs remain open. This source layout still needs
 clean-machine installation and distribution checks.

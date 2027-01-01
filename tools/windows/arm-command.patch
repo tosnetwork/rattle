@@ -50,6 +50,8 @@
 +++ b/rattle/windows-arm64/native/command/cli/usage.rt
 @@ -26,0 +27 @@
 +  --diagnostic-format json  report a build as JSON on stdout
+@@ -43,0 +45 @@
++  --baseline                build via packed MIR without optional inlining
 --- a/rattle/windows-arm64/native/command/rattle/build.rt
 +++ b/rattle/windows-arm64/native/command/rattle/build.rt
 @@ -6,0 +7,2 @@
@@ -72,6 +74,10 @@
 @@ -79 +81 @@
 -    fn keep_all(&mut self, outcomes: Vec<Result<Compiled, String>>) -> Result<(), String> {
 +    fn keep_all(&mut self, outcomes: Vec<Result<Compiled, Failure>>) -> Result<(), Failure> {
+@@ -114 +116,2 @@
+-    let message = match program::build_with(&crates, arguments.crate_name, fuel, arguments.limits) {
++    let baseline = matches!(arguments.level(), cli::arguments::Level::Baseline);
++    let message = match program::build_mode(&crates, arguments.crate_name, fuel, arguments.limits, baseline) {
 --- a/rattle/windows-arm64/native/command/rattle/rattle.rt
 +++ b/rattle/windows-arm64/native/command/rattle/rattle.rt
 @@ -41 +41,3 @@
@@ -104,6 +110,13 @@
 @@ -89 +105 @@
 -                "error: this command has no prover, so check proofs on x86-64 Linux",
 +                "error: this experimental ARM64 command has no integrated prover",
+@@ -98 +114 @@
+-        Level::Dev => {}
++        Level::Dev | Level::Baseline => {}
+@@ -100,3 +115,0 @@
+-        Level::Baseline => {
+-            return Err(String::from("error: `--baseline` isn't there on Windows, which has one generator"));
+-        }
 --- a/rattle/windows-arm64/native/command/upstream.txt
 +++ b/rattle/windows-arm64/native/command/upstream.txt
 @@ -1,2 +1,2 @@
@@ -114,3 +127,32 @@
 @@ -4 +4 @@
 -FE0EABE042530132EB7F8DFE5D4E576CB16C163A149CE882F3916B540B6F6736 the usage
 +0A0C22C0247EA722988053D831C4372F52894CE62DA8C70E5DC5D27C7B9ECA46 the usage
+--- a/rattle/windows-arm64/native/backend/program/lib.rt
++++ b/rattle/windows-arm64/native/backend/program/lib.rt
+@@ -45,0 +46,5 @@
++    build_mode(units, name, fuel, limits, false)
++}
++
++/// Baseline keeps required specialization but lowers each function through packed MIR.
++pub fn build_mode(units: &[Unit], name: &str, fuel: u32, limits: CompilationConfig, baseline: bool) -> Result<Vec<u8>, String> {
+@@ -70 +75 @@
+-        let made = build_once(units, &opened, &mut hidden, name, fuel, limits)?;
++        let made = build_once(units, &opened, &mut hidden, name, fuel, limits, baseline)?;
+@@ -85,0 +91 @@
++    baseline: bool,
+@@ -134,0 +141 @@
++        baseline,
+@@ -154,0 +162 @@
++    baseline: bool,
+@@ -170 +178,2 @@
+-        let mut session = Session::new(ItemId::root("rattle-arm64"), it.library, Policy::new(fuel));
++        let policy = Policy { skips_inlining: it.baseline, ..Policy::new(fuel) };
++        let mut session = Session::new(ItemId::root("rattle-arm64"), it.library, policy);
+@@ -302,0 +312 @@
++        if self.baseline { return Some(written.pack()); }
+--- a/rattle/windows-arm64/native/Backend.ps1
++++ b/rattle/windows-arm64/native/Backend.ps1
+@@ -185,0 +186,3 @@
++    Edit-Text "$Crate/policy.rt" "    pub fuel: u32,`n" "    pub fuel: u32,`n    pub skips_inlining: bool,`n"
++    Edit-Text "$Crate/policy.rt" "            fuel,`n" "            fuel,`n            skips_inlining: false,`n"
++    Edit-Text "$Crate/policy/inlining.rt" 'if plan.cost == NONE || is_outside' 'if g.policy.skips_inlining || plan.cost == NONE || is_outside'
