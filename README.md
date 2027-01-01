@@ -2,7 +2,7 @@
 
 [TOS Network](https://github.com/tosnetwork) independently maintains this fork of [Rattle](https://github.com/anthropics/rattle), originally developed by Anthropic PBC.
 
-The verified compiler targets x86-64 Linux. On [native Windows](#native-windows), you can run AnTT and try the experimental x64 compiler without WSL. Windows executables remain unproved. See the [roadmap](ROADMAP.md) for the remaining verification work.
+Rattle’s verified backend targets x86-64 Linux. On [native Windows](#native-windows), you can run AnTT and try the experimental x64 compiler without WSL. Windows executables remain unproved. See the [roadmap](ROADMAP.md) for the remaining verification work.
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 
