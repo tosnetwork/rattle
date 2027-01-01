@@ -165,7 +165,10 @@ def source_inputs(work, inputs):
     return [f"{key}={','.join([path.as_posix(), *deps])}" for key, path, deps in inputs]
 
 
-def compile_program(compiler, output, inputs, crate, optimize, jobs, *, dll=None):
+LEVELS = {"dev": [], "baseline": ["--baseline"], "O3": ["-O3"]}
+
+
+def compile_program(compiler, output, inputs, crate, level, jobs, *, dll=None):
     args = [
         "build",
         "--unproved",
@@ -183,8 +186,7 @@ def compile_program(compiler, output, inputs, crate, optimize, jobs, *, dll=None
         *(["--dll", dll.as_posix()] if dll is not None else []),
         *inputs,
     ]
-    if optimize:
-        args.insert(2, "-O3")
+    args[2:2] = LEVELS[level]
     response = output.with_suffix(".args")
     response.write_bytes(("\n".join(args) + "\n").encode())
     subprocess.run([compiler, "@" + response.as_posix()], check=True)
@@ -206,11 +208,13 @@ def bootstrap(args):
     compiler = args.seed
     for stage in range(1, 4):
         dest = work / f"stage{stage}.exe"
-        compile_program(compiler, dest, inputs, "rattle", stage > 1, args.jobs)
+        compile_program(
+            compiler, dest, inputs, "rattle", "O3" if stage > 1 else "dev", args.jobs
+        )
         compiler = dest.resolve()
-        for opt in (False, True):
-            example = work / f"bank-{stage}-{'O3' if opt else 'base'}.exe"
-            compile_program(compiler, example, bank, "bank", opt, args.jobs)
+        for level in LEVELS:
+            example = work / f"bank-{stage}-{level}.exe"
+            compile_program(compiler, example, bank, "bank", level, args.jobs)
             result = subprocess.check_output([example.resolve()], timeout=60)
             if result != (BANK / "expected.txt").read_bytes():
                 raise ValueError(f"unexpected bank output {result!r}")

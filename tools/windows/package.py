@@ -94,8 +94,12 @@ def exercise(entries):
         client.mkdir()
         system = Path(os.environ["SystemRoot"]) / "System32"
         shell = system / "WindowsPowerShell/v1.0/powershell.exe"
-        for mode in ([], ["-Optimize"]):
-            output = client / ("fast.exe" if mode else "base.exe")
+        for name, mode in (
+            ("dev", []),
+            ("baseline", ["-Baseline"]),
+            ("O3", ["-Optimize"]),
+        ):
+            output = client / f"{name}.exe"
             subprocess.run(
                 [
                     shell,
@@ -143,7 +147,7 @@ def exercise(entries):
             or failed.exists()
         ):
             raise ValueError(f"unexpected error response {result!r}")
-        print("Relocated baseline, optimized and negative builds passed")
+        print("Relocated dev, baseline, optimized and negative builds passed")
         return first.read_bytes()
 
 

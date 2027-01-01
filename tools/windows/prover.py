@@ -162,7 +162,7 @@ def build_host():
     libraries = logic(work)
     inputs = proof_inputs(work, bootstrap)
     output = work / "rattle-prove.exe"
-    compile_program(compiler, output, inputs, "rattle", False, 4, dll=dll)
+    compile_program(compiler, output, inputs, "rattle", "dev", 4, dll=dll)
     return output, libraries
 
 

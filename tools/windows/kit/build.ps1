@@ -1,10 +1,11 @@
 # Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='O3')]
 param(
     [Parameter(Mandatory, Position=0)][string]$Source,
     [Parameter(Mandatory, Position=1)][string]$Output,
-    [switch]$Optimize,
+    [Parameter(ParameterSetName='O3')][switch]$Optimize,
+    [Parameter(ParameterSetName='Baseline')][switch]$Baseline,
     [ValidateRange(1,8)][int]$Jobs = 4
 )
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,7 @@ $names = foreach ($row in $rows) { $row.Split('=')[0] }
 $words = @('build', '--unproved', '--target', 'x86_64-windows',
     '--threads', "$Jobs", '--crate-name', 'app', '--output', $dest,
     '--library-crates', ($names -join ','))
+if ($Baseline) { $words += '--baseline' }
 if ($Optimize) { $words += '-O3' }
 foreach ($row in $rows) {
     $name, $relative = $row -split '=', 2

@@ -12,12 +12,14 @@ needed to build this example.
 ```powershell
 .\build.ps1 .\example\src\main.rt .\bank.exe
 .\bank.exe
+.\build.ps1 .\example\src\main.rt .\base.exe -Baseline
+.\base.exe
 .\build.ps1 .\example\src\main.rt .\fast.exe -Optimize
 .\fast.exe
 ```
 
-Both runs should end with `total: 150.50`. The complete expected output
-is in `example/expected.txt`. Choose a new output path for each build.
+All three runs should end with `total: 150.50`. The complete expected output
+is in `example/expected.txt`. The default uses Dev. Use only one of `-Baseline` or `-Optimize`. Choose a new output path for each build.
 Your program must declare `#![targets("x86_64-windows")]`. The script
 compiles the seven standard library crates from the included sources.
 Do not use commas in the installation or source paths.

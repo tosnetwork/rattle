@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from bootstrap import LIBRARIES, ROOT, compile_program, graph
+from bootstrap import LEVELS, LIBRARIES, ROOT, compile_program, graph
 
 
 def exercise(program, fixture):
@@ -51,9 +51,9 @@ def run():
     ]
     for fixture in ("everyday", "soak"):
         inputs = [*libs, f"{fixture}=tests/windows/{fixture}/src/main.rt,core,std"]
-        for opt in (False, True):
-            output = work / f"{fixture}-{'O3' if opt else 'base'}.exe"
-            compile_program(compiler, output, inputs, fixture, opt, 4)
+        for level in LEVELS:
+            output = work / f"{fixture}-{level}.exe"
+            compile_program(compiler, output, inputs, fixture, level, 4)
             exercise(output, fixture)
 
 

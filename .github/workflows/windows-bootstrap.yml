@@ -41,7 +41,7 @@ jobs:
       - name: Check PE mapping assumptions on the native images
         run: |
           $out = 'D:\rt\rattle\build\windows-native'
-          python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-base.exe" "$out\bank-3-O3.exe"
+          python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
       - name: Exercise MSVC x64 C and C++ calls and callbacks
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

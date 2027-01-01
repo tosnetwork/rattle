@@ -52,14 +52,14 @@ selected Rattle modules and their dependency graph.
 
 ## Interpreting results
 
-The seed builds a baseline compiler. That compiler builds an optimized
+The seed builds a compiler in the default development mode (Dev). That compiler builds an optimized
 compiler, which repeats the optimized build. Both optimized files must
 match byte for byte. This test can detect a failure to reproduce, but a
 shared seed defect can survive every stage.
 
 Compiler builds use `--unchecked-targets` because much of the compiler
 still declares Linux or lacks a target declaration. Every stage builds
-the bank example at baseline and O3 with target checking enabled. Its
+the bank example in Dev, explicit `--baseline` and `-O3` modes with target checking enabled. Its
 copy includes an explicit Windows target declaration. Each program must
 exit successfully with the exact expected output.
 
@@ -83,13 +83,13 @@ layout. See [its trust boundary](mapping/README.md).
 ```powershell
 Set-Location C:\rt
 $out = 'rattle\build\windows-native'
-python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-base.exe" "$out\bank-3-O3.exe"
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
 python -B tools/windows/check_abi.py
 ```
 
 The ABI test builds a DLL twice with MSVC, once as C and once as C++
 with a C interface. The third-stage Rattle compiler builds each caller
-at baseline and O3. Each direction checks mixed integer and floating
+in Dev, explicit `--baseline` and `-O3` modes. Each direction checks mixed integer and floating
 arguments, stack arguments, a 24-byte structure passed and returned by
 value, and synchronous callbacks. A separate link must reject a missing
 export. These examples do not establish the complete calling convention.
@@ -125,7 +125,7 @@ separate proof command approach in proposal 1659.
 Run `python -B tools/windows/package.py COMMIT` after the bootstrap,
 using the full commit ID of the source checkout used for the experiment.
 The command requires Windows. It produces a ZIP and a SHA-256 sidecar
-under `rattle/build/windows-native` after testing baseline and optimized
+under `rattle/build/windows-native` after testing Dev, baseline and optimized
 builds in a separate temporary directory with a restricted PATH.
 The test uses Windows PowerShell and an example compiled from the seven
 packaged libraries. It does not test a separate clean operating system.
@@ -138,7 +138,7 @@ published by the workflow.
 
 Run `python -B tools/windows/check_runtime.py` in the exported tree
 after bootstrap. The script uses the pinned everyday and soak programs
-from proposal 1704, compiled with target checks at baseline and O3.
+from proposal 1704, compiled with target checks in Dev, explicit `--baseline` and `-O3` modes.
 Each runs in a fresh temporary directory. The first checks 17 results
 including accented arguments and filenames, filesystem errors, clocks,
 mutexes and 200 MiB of allocation. The second runs six workers for five
