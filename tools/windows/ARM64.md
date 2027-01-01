@@ -198,3 +198,19 @@ The interpreter can take hours. A failure or timeout leaves this step
 unverified. Equality here checks backend reproduction with fixed MIR.
 Driver self-compilation, clean build reproducibility and a theorem for
 the generated machine code remain separate requirements.
+
+### Rebuild the ARM64 compiler driver and backend together
+
+Select the manual `self_build` input or use `-Link -Backend -SelfBuild`
+with `arm_driver.ps1`. This includes all preceding probes. The driver
+manifest follows the [self-build dependency list](https://github.com/anthropics/rattle/blob/8d3ca7598/rattle/windows-arm64/SelfBuild.ps1).
+The compiler and library sources live under stable paths in the export
+because serialized units can include source names.
+
+The LLVM-built driver and the bootstrapped backend build generation two.
+Generation two then compiles and links both tools again. All 42 driver
+MIR files, 38 backend MIR files and both executables must match by SHA256.
+Generation three must compile, link and run the Vec probe with exit 42.
+A successful run covers the two bootstrap tools. Reproducing the full
+user command, cross-machine packaging, optimization and the Windows
+executable theorem require further work.
