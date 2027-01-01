@@ -113,7 +113,11 @@ checks its pinned SHA256 before extraction and adds its tools to the
 session PATH. It builds the proposal's MIR emitter with ARM64 MSVC Rust,
 then compiles and runs the scalar example with LLVM. Expect exit 42.
 
-The second command retains the MIR checks and uses the proposal's
+The second command switches the driver session to Arm64Windows in the
+fresh export, without extending Linux-only declarations to Windows.
+It checks the resolved interface before emitting units. A Linux-only
+copy of the sample must fail with a target diagnostic and no MIR.
+The command retains the MIR checks and uses the proposal's
 24-part LLVM build at O1 with a 32 MiB stack reserve. The new driver
 must compile the sample from a manifest and emit a nonempty sequence of
 length-prefixed units. This check covers the framing only. The LLVM

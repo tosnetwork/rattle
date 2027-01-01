@@ -17,6 +17,20 @@ $win = (Resolve-Path -LiteralPath "$Root/rattle/windows-arm64").Path
 $checkerPath = (Resolve-Path -LiteralPath $Checker).Path
 Push-Location -LiteralPath $win
 try {
+    if ($Link) {
+        # The proposal switches the session platform later, in native/Compiler.ps1.
+        # Do it before building the driver, in the disposable export only.
+        . ./stage0/BootstrapSources.ps1
+        Update-CompilerText "$win/../compiler/driver/src/outputs.rt" 'TARGET: BuildTarget = BuildTarget::X64Linux;' 'TARGET: BuildTarget = BuildTarget::Arm64Windows;'
+        $source = "$win/stage0/bootstrap/rattle-build.rt"
+        Update-CompilerText $source 'use resolve::Interface;' 'use resolve::{BuildTarget, Interface};'
+        Update-CompilerText $source '    let layouts = match session.codegen_interface(pool) {' @'
+    if !types.targets().contains(&BuildTarget::Arm64Windows) {
+        return Err(String::from("source does not target Windows ARM64"));
+    }
+    let layouts = match session.codegen_interface(pool) {
+'@.ReplaceLineEndings("`n")
+    }
     $result = & ./stage0/TestCompilerCrate.ps1 driver -MirOnly:(!$Link) -Checker $checkerPath `
         -BatchesPerCheck 8 -StageCache ./build/compiler-cache -ModuleCache ./build/checker-cache
     if (@($result).Count -ne 1 -or $result.Target -cne 'aarch64-windows') {
@@ -63,6 +77,18 @@ try {
             $offset += [int]$size
         }
         if (!$offset) { throw 'Empty sample MIR' }
+        $other = "$test/linux.rt"
+        $linux = [IO.File]::ReadAllText("$win/examples/stage0.rt").Replace('"aarch64-windows"', '"x86_64-linux"')
+        [IO.File]::WriteAllText($other, $linux)
+        Set-Content -LiteralPath $manifest -Encoding utf8NoBOM -Value "other|$other|program|"
+        $PSNativeCommandUseErrorActionPreference = $false
+        $diagnostics = & $driver $manifest $test 2>&1
+        $status = $LASTEXITCODE
+        $PSNativeCommandUseErrorActionPreference = $true
+        if ($status -ne 1 -or !($diagnostics -cmatch '^source does not target Windows ARM64$') -or
+            (Test-Path -LiteralPath "$test/other.mir")) {
+            throw "Expected Linux-only sample rejection, got $status $diagnostics"
+        }
         Write-Host "Native driver SHA256 $((Get-FileHash -LiteralPath $driver).Hash), sample MIR $offset bytes"
     }
 } finally {
