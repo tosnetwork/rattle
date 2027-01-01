@@ -1,0 +1,226 @@
+# Copyright 2026 TOS Network
+"""Bootstrap the experimental x64 compiler with native tools, without a shell."""
+
+import argparse
+import hashlib
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2] / "rattle"
+CLI = "compiler/cli/rattle"
+LIBRARIES = "core,os,access,global,alloc,heap,std"
+EXAMPLE = Path("tests/first_programs/bank")
+TARGET = "x86_64-windows"
+
+
+def dependencies(label):
+    if label != "library/core":
+        yield "library/core"
+    path = Path(label.split(":")[0]) / "BUILD.bazel"
+    for line in path.read_text(encoding="utf-8").splitlines():
+        dep = re.match(r'^ *(?:deps = \[)?"//([^"]+)"', line)
+        if dep and not dep[1].startswith(("compiler/antt", "compiler/proving/")):
+            yield dep[1]
+
+
+def name(label):
+    return re.split("[/:]", label)[-1]
+
+
+def graph(work):
+    # Mirror bootstrap/steps.sh in dependency order. Only the experimental
+    # command omits the proof crates, as in Qubitpage's cli/windows/make.sh.
+    visiting = set()
+    built = {}
+    inputs = []
+    roots = {
+        CLI: work / "src/main.rt",
+        "compiler_source": work / "source-hash/lib.rt",
+        "table_listings": work / "listings/lib.rt",
+    }
+
+    def visit(label):
+        key = name(label)
+        if label in visiting:
+            raise ValueError(f"dependency cycle at {label}")
+        if key in built:
+            if built[key] != label:
+                raise ValueError(f"duplicate crate name {key}")
+            return
+        visiting.add(label)
+        deps = list(dependencies(label))
+        for dep in deps:
+            visit(dep)
+        visiting.remove(label)
+        path = roots.get(label, roots.get(key))
+        if path is None:
+            path = Path(label.split(":")[0]) / "src/lib.rt"
+        if not path.is_file() and key != "compiler_source":
+            raise FileNotFoundError(path)
+        inputs.append((key, path, list(map(name, deps))))
+        built[key] = label
+
+    visit(CLI)
+    return inputs
+
+
+def prepare(work, antt):
+    work.mkdir(parents=True)
+    src = work / "src"
+    shutil.copytree("compiler/cli/windows/src", src)
+    (src / "build").mkdir()
+    common = Path(CLI) / "src"
+    for module in [
+        "bodies",
+        "build",
+        "config",
+        "expand",
+        "foreign",
+        "interpret",
+        "notes",
+        "testing",
+        "verified",
+    ]:
+        shutil.copyfile(common / f"{module}.rt", src / f"{module}.rt")
+    for module in [
+        "crates",
+        "executable",
+        "failure",
+        "fresh",
+        "incremental",
+        "jobs",
+        "kept",
+        "round",
+        "schedule",
+        "sources",
+        "specialized",
+        "stamp",
+    ]:
+        file = Path("build") / f"{module}.rt"
+        shutil.copyfile(common / file, src / file)
+    build = src / "build.rt"
+    text = build.read_text(encoding="utf-8")
+    for pattern, replacement in [
+        (r"^mod whole;\n", ""),
+        (r"^        Generator::Optimizing => \{\n(?s:.*?)^        \}\n", ""),
+        (
+            r"Generator::Optimizing if is_unproved_only\(arguments\) =>",
+            "Generator::Optimizing =>",
+        ),
+    ]:
+        text, count = re.subn(pattern, replacement, text, flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError(f"unexpected build module for {pattern}")
+    build.write_text(text, encoding="utf-8", newline="\n")
+    tables = Path("compiler/backend/abi/tables")
+    listing = work / "listings/lib.rt"
+    listing.parent.mkdir()
+    output = subprocess.check_output(
+        [
+            antt,
+            "nf",
+            "--whole",
+            "--no-cache",
+            tables / "assembly/src/Print.antt",
+            "text",
+        ]
+    )
+    listing.write_bytes(
+        (tables / "listings/line.rt").read_bytes()
+        + output.replace(b'"', b"").replace(b"\r\n", b"\n")
+    )
+    inputs = graph(work)
+    # Include the actual Windows command and generated ABI tables in this
+    # compiler's identity. Keep the output folder out of the identity.
+    records = []
+    for key, path, deps in inputs:
+        records.append(f"{key}={','.join(deps)}\n")
+        if key == "compiler_source":
+            continue
+        for file in path.parent.rglob("*.rt"):
+            digest = hashlib.sha256(file.read_bytes()).hexdigest()
+            records.append(
+                f"{digest}  {key}/{file.relative_to(path.parent).as_posix()}\n"
+            )
+    identity = hashlib.sha256("".join(sorted(records)).encode()).hexdigest()[:16]
+    source = work / "source-hash/lib.rt"
+    source.parent.mkdir()
+    source.write_bytes(
+        f'#![dialect(Rust)]\npub const HASH: &[u8] = b"{identity}";\n'.encode()
+    )
+    return [f"{key}={','.join([path.as_posix(), *deps])}" for key, path, deps in inputs]
+
+
+def compile_program(compiler, output, inputs, crate, optimize, jobs):
+    args = [
+        "build",
+        "--unproved",
+        "--threads",
+        str(jobs),
+        "--unchecked-targets",
+        "--target",
+        TARGET,
+        "--crate-name",
+        crate,
+        "--output",
+        output.as_posix(),
+        "--library-crates",
+        LIBRARIES,
+        *inputs,
+    ]
+    if optimize:
+        args.insert(2, "-O3")
+    response = output.with_suffix(".args")
+    response.write_bytes(("\n".join(args) + "\n").encode())
+    subprocess.run([compiler, "@" + response.as_posix()], check=True)
+    data = output.read_bytes()
+    offset = int.from_bytes(data[60:64], "little")
+    if (
+        data[:2] != b"MZ"
+        or data[offset : offset + 6] != b"PE\0\0\x64\x86"
+        or data[offset + 24 : offset + 26] != b"\x0b\x02"
+    ):
+        raise ValueError(f"expected PE32+ x64 output at {output}")
+    print(hashlib.sha256(data).hexdigest(), output, flush=True)
+
+
+def bootstrap(args):
+    if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
+        raise SystemExit("native x64 Windows required")
+    os.chdir(ROOT)
+    work = Path("build/windows-native")
+    inputs = prepare(work, args.antt)
+    libs = [row for row in inputs if row.partition("=")[0] in LIBRARIES.split(",")]
+    if [row.partition("=")[0] for row in libs] != LIBRARIES.split(","):
+        raise ValueError("unexpected library graph")
+    bank = [*libs, f"bank={EXAMPLE}/src/main.rt,core,std".replace("\\", "/")]
+    compiler = args.seed
+    for stage in range(1, 4):
+        dest = work / f"stage{stage}.exe"
+        compile_program(compiler, dest, inputs, "rattle", stage > 1, args.jobs)
+        compiler = dest.resolve()
+        for opt in (False, True):
+            example = work / f"bank-{stage}-{'O3' if opt else 'base'}.exe"
+            compile_program(compiler, example, bank, "bank", opt, args.jobs)
+            result = subprocess.check_output([example.resolve()], timeout=60)
+            if result != (EXAMPLE / "expected.txt").read_bytes():
+                raise ValueError(f"unexpected bank output {result!r}")
+    if (work / "stage2.exe").read_bytes() != (work / "stage3.exe").read_bytes():
+        raise ValueError("optimized compiler stages differ")
+    print("Native x64 experimental bootstrap reproduced. No executable theorem.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--antt", required=True, type=Path)
+    parser.add_argument("--seed", required=True, type=Path)
+    parser.add_argument("--jobs", type=int, choices=range(1, 9), default=4)
+    args = parser.parse_args()
+    args.antt = args.antt.resolve(strict=True)
+    args.seed = args.seed.resolve(strict=True)
+    bootstrap(args)
