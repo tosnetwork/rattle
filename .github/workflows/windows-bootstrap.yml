@@ -85,7 +85,7 @@ jobs:
           python -B -u D:\rt\tools\windows\check_abi.py --antt D:/rt/antt/target/debug/antt.exe
       - name: Check standard library, heap density, stream pairs, threads and TCP loopback
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
-        run: python -B -u D:\rt\tools\windows\check_runtime.py
+        run: python -B -u D:\rt\tools\windows\check_runtime.py --antt D:/rt/antt/target/debug/antt.exe
       - name: Build and exercise a relocated Windows x64 preview package
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         run: python -B -u D:\rt\tools\windows\package.py $env:GITHUB_SHA

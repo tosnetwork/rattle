@@ -32,7 +32,9 @@ fn main() {
         assert_eq!(mapped[5] as u32, 0x20000); // MEM_PRIVATE
         // Return the entire mapping before any formatting or further allocation.
         unsafe { unmap_pages(block, size) };
-        assert_eq!(query(base)[4] as u32, 0x10000); // MEM_FREE
-        println!("{} {} {}", size, base, mapped[3]);
+        let released = query(base);
+        assert_eq!(released[4] as u32, 0x10000); // MEM_FREE
+        println!("{} {} {} {} {} {} {} {} {} {}", size, base, mapped[3], mapped[0],
+            mapped[1], mapped[4], mapped[5] as u32, released[0], released[3], released[4] as u32);
     }
 }
