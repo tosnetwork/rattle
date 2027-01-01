@@ -1,0 +1,90 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Four-section console layout before the loader resolves imports.
+-- Positions are byte offsets. Only the import section moves in memory.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use cond
+from std.Path use refl, ◌≡◌
+
+pub record Layout : Type 0 where
+  pub text : ℕ
+  pub writable : ℕ
+  pub zeros : ℕ
+  pub imports : ℕ
+  pub size : ℕ
+  pub entry : ℕ
+  pub headers : 4096 ≤ text
+  pub start : text ≤ entry
+  pub limit : entry < writable
+  pub initialized : writable ≤ zeros
+  pub ordered : zeros ≤ imports
+  pub present : imports < size
+  pub fits : size < 4294967296
+
+abbrev pub file_size : Layout → ℕ
+file_size s = s.zeros + (s.size - s.imports)
+
+-- The cell type can in particular be a byte. The file function is only
+-- meaningful below file_size. No claims are made outside the image.
+unfoldable pub load : {A : Type 0} → Layout → (ℕ → A) → A → ℕ → A
+load s file blank rva =
+    cond (ltb rva s.zeros) (file rva)
+      (cond (ltb rva s.imports) blank (file (s.zeros + (rva - s.imports))))
+
+pub text_copy : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (i : ℕ)
+    → s.text ≤ i
+    → i < s.writable
+    → (i < file_size s) × (load s file blank i ≡ file i)
+unfolding load
+text_copy s file blank i lo hi = (omega, rw ((ltb-eq-true_iff i s.zeros).1 omega) refl)
+
+pub zero_fill : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (i : ℕ)
+    → s.zeros ≤ i
+    → i < s.imports
+    → load s file blank i ≡ blank
+unfolding load
+zero_fill s file blank i lo hi =
+    rw ((ltb-eq-false_iff i s.zeros).1 lo, (ltb-eq-true_iff i s.imports).1 hi) refl
+
+pub import_copy : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (i : ℕ)
+    → s.imports ≤ i
+    → i < s.size
+    → (s.zeros + (i - s.imports) < file_size s)
+      × (load s file blank i ≡ file (s.zeros + (i - s.imports)))
+unfolding load
+import_copy s file blank i lo hi =
+    (omega, rw ((ltb-eq-false_iff i s.zeros).1 omega, (ltb-eq-false_iff i s.imports).1 lo) refl)
+
+-- The translated entry is representable and reads the linked file cell.
+pub entry_at_base : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (base : ℕ)
+    → base + s.size ≤ 18446744073709551616
+    → (base + s.entry < 18446744073709551616)
+      × (s.entry < file_size s)
+      × (load s file blank ((base + s.entry) - base) ≡ file s.entry)
+entry_at_base s file blank base fits =
+    let copy = text_copy s file blank s.entry s.start s.limit in
+    let offset : (base + s.entry) - base ≡ s.entry = omega in (omega, copy.0, rw offset copy.1)
+
+-- Arbitrary replacement of the entire import section models a loader
+-- that confines its writes to that section.
+unfoldable pub resolve : {A : Type 0} → Layout → (ℕ → A) → (ℕ → A) → ℕ → A
+resolve s image replacement i = cond (ltb i s.imports) (image i) (replacement (i - s.imports))
+
+pub resolved_text :
+    {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (replacement : ℕ → A) (i : ℕ)
+    → s.text ≤ i
+    → i < s.writable
+    → resolve s (load s file blank) replacement i ≡ file i
+unfolding resolve
+resolved_text s file blank replacement i lo hi =
+    rw ((ltb-eq-true_iff i s.imports).1 omega) (text_copy s file blank i lo hi).1
+
+pub import_slot : (s : Layout) (offset width : ℕ)
+    → 0 < width
+    → offset + width ≤ s.size - s.imports
+    → (s.entry < s.imports + offset)
+      × (s.imports + offset + width ≤ s.size)
+      × (s.zeros + offset + width ≤ file_size s)
+import_slot s offset width positive fits = (omega, omega, omega)
