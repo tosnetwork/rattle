@@ -57,6 +57,67 @@ def check_failures(compiler, work, libraries, jobs):
     reject(
         compiler, ["build", *common, entry], "needs `--unproved`", output, preserve=True
     )
+    original = source.read_bytes()
+    for option, target, step, params in [
+        (
+            "--imports-output",
+            WINDOWS,
+            "build",
+            [
+                "--unproved",
+                "--threads",
+                str(jobs),
+                "--library-crates",
+                "core,os,access,global,alloc,heap,std",
+                *libraries,
+                entry,
+            ],
+        ),
+        ("--x86-64-output", "aarch64-linux", "compile", [source.as_posix()]),
+    ]:
+        for path, reason in [
+            (source, "would overwrite an input"),
+            (output, "both outputs are"),
+        ]:
+            reject(
+                compiler,
+                [
+                    step,
+                    "--target",
+                    target,
+                    "--crate-name",
+                    "sample",
+                    "--output",
+                    output.as_posix(),
+                    option,
+                    path.as_posix(),
+                    *params,
+                ],
+                reason,
+                output,
+                preserve=True,
+            )
+            if source.read_bytes() != original:
+                raise ValueError(f"{option} changed the source")
+    sibling = output.with_suffix(".whole")
+    reject(
+        compiler,
+        [
+            "compile",
+            "--target",
+            "aarch64-linux",
+            "--crate-name",
+            "sample",
+            "--output",
+            sibling.as_posix(),
+            "--x86-64-output",
+            output.with_suffix("").as_posix(),
+            source.as_posix(),
+        ],
+        "both outputs are",
+        sibling,
+        preserve=True,
+    )
     for step in ("contracts", "theorem", "typing", "verdict", "logic"):
         diagnostic = (
             "makes unproved executables only"
