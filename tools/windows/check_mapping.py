@@ -263,7 +263,7 @@ def check(
             (root / "src/Contract.antt").write_bytes(contract_spec)
             model = (
                 "mod Contract\nfrom WindowsMapping.Contract use expected as contractExpected\n"
-                "mod Stack\nfrom std.Path use ◌∙◌\nfrom WindowsMapping.Stack use StackResult, stack_roundtrip, stack_output, stack_read_result, load as readWord, load_cong\n"
+                "mod Stack\nfrom std.Path use ◌∙◌\nfrom WindowsMapping.Stack use StackResult, stack_roundtrip, stack_final, stack_keeps, stack_output, stack_read_result, load as readWord, load_cong\n"
                 + model
             )
             (root / "src/Stack.antt").write_text(

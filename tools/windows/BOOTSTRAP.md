@@ -263,8 +263,17 @@ absolute slot agree with the resolved image. It proves that pushing
 the return address preserves them and reads the word from the resulting
 memory. The projected move and return do not change memory. Changing
 only the exit theorem's immediate-byte premise from 3 to 7 must fail.
-Baseline still takes the stack result and checks the resolved image
-separately. The extracted comparisons form an ordered
+For Baseline the exit theorem applies `baselineMemory` under the stack
+limit, frame pointer and image bounds. The initial eight import bytes
+must agree with the resolved image, and the whole image must be disjoint
+from the frame interval [s − 184, s + 8), where s is the incoming stack
+pointer. The result and import word are read from the same memory after
+all six writes. The `stack_keeps` regression permits a one-byte overlap
+with the outer return address and requires AnTT to reject the claim.
+This checks the projected stores and loads. Instruction fetch and
+execution for the Baseline frames remain open.
+
+The extracted comparisons form an ordered
 chain through the first 15 equality branches in dispatch. AnTT checks
 that 231 reaches the exit_group handler and that the low 32 bits of
 the projected result are 3. It checks the sign-extended process handle

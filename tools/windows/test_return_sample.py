@@ -281,11 +281,20 @@ class StackModel(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
     def test_overlapping_spill(self):
+        # Alias both the spill and its reload with main's saved RBP.
+        self.reject_stack_change("(s - 32)", "(s - 8)", 5, b"stack_roundtrip")
+
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_import_overlaps_caller(self):
+        # Permit a one-byte overlap with the outer return address.
+        self.reject_stack_change("(s + 8 ≤ p)", "(s + 7 ≤ p)", 1, b"stack_keeps")
+
+    def reject_stack_change(self, old, new, count, lemma):
         from check_mapping import HERE, PROJECT
         from stack_memory import stack_source
 
         source = stack_source()
-        self.assertEqual(source.count("(s - 32)"), 4)
+        self.assertEqual(source.count(old), count)
         with TemporaryDirectory(dir=HERE) as directory:
             root = Path(directory)
             (root / "antt-project.json").write_bytes(
@@ -293,9 +302,8 @@ class StackModel(unittest.TestCase):
             )
             src = root / "src"
             src.mkdir()
-            # Alias both the spill and its reload with main's saved RBP.
             (src / "Lib.antt").write_text(
-                source.replace("(s - 32)", "(s - 8)"), encoding="utf-8", newline="\n"
+                source.replace(old, new), encoding="utf-8", newline="\n"
             )
             run = subprocess.run(
                 [
@@ -312,7 +320,7 @@ class StackModel(unittest.TestCase):
             )
             log = run.stdout + run.stderr
             self.assertEqual(run.returncode, 1, log)
-            self.assertIn(b"in `stack_roundtrip`", log)
+            self.assertIn(b"in `" + lemma + b"`", log)
             self.assertIn(b"1 rejected, 0 with holes", log)
 
 

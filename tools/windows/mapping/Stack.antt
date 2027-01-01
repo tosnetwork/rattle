@@ -48,15 +48,37 @@ stack_roundtrip m s bp caller nested value room low bp_ok call_ok nest_ok byte =
        ∙ keep_word _ _ _ b omega ∙ keep_word _ _ _ a omega ∙ read_back _ _ m call_ok,
      read_back _ _ e omega ∙ result)
 
-abbrev pub stack_output : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
-stack_output m s bp caller nested value =
+abbrev pub stack_final : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → (ℕ → ℕ)
+stack_final m s bp caller nested value =
     let a = stored 8 s caller m in
     let b = stored 8 (s - 8) bp a in
     let c = stored 8 (s - 96) nested b in
     let d = stored 8 (s - 104) (s - 8) c in
     let e = stored 8 (s - 128) value d in
     let r = load 8 (s - 128) e in
-    load 8 (s - 32) (stored 8 (s - 32) (r % 256) e)
+    stored 8 (s - 32) (r % 256) e
+
+abbrev pub stack_output : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+stack_output m s bp caller nested value =
+    load 8 (s - 32) (stack_final m s bp caller nested value)
+
+-- A word outside the entire Baseline frame interval survives all six writes.
+pub stack_keeps : (m : ℕ → ℕ) (s bp caller nested value p : ℕ)
+  → 184 ≤ s → (p + 8 ≤ s - 184) ⊎ (s + 8 ≤ p)
+  → load 8 p (stack_final m s bp caller nested value) ≡ load 8 p m
+stack_keeps m s bp caller nested value p room apart =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    load_unchanged 8 p (stored_writes 8 (s - 32) (r % 256) e) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 128) value d) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 104) (s - 8) c) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 96) nested b) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 8) bp a) omega
+      ∙ load_unchanged 8 p (stored_writes 8 s caller m) omega
 
 pub stack_read_result : (m : ℕ → ℕ) (s bp caller nested value : ℕ)
   → StackResult m s bp caller nested value → stack_output m s bp caller nested value ≡ value
