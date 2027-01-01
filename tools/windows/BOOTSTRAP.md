@@ -127,7 +127,9 @@ using the full commit ID of the source checkout used for the experiment.
 The command requires Windows. It produces a ZIP and a SHA-256 sidecar
 under `rattle/build/windows-native` after testing Dev, baseline and optimized
 builds in a separate temporary directory with a restricted PATH.
-The test uses Windows PowerShell and an example compiled from the seven
+The test runs [the preview installer](INSTALL.md) with the digest of a second
+identical archive. It checks each installed file against the build inputs
+and uses Windows PowerShell to compile an example with the seven
 packaged libraries. It does not test a separate clean operating system.
 
 This archive is limited to the unproved compiler. The proof driver and
