@@ -1128,8 +1128,13 @@ static HANDLE open_attributes(void **iat, const wchar *path) {
 /* Sets a file's access and write times from Linux's two timespecs, or without
    them, whether it's read-only from `mode`. */
 static i64 change_attributes(void **iat, struct state *st, HANDLE h,
-                             const i64 *times, u32 mode) {
-  if (times && times[1] == 0x3ffffffe && times[3] == 0x3ffffffe)
+                             const u8 *encoded, u32 mode) {
+  /* File::set_times provides a byte slice with no alignment guarantee. */
+  i64 times[4];
+  if (encoded)
+    for (unsigned i = 0; i < 4; ++i)
+      times[i] = (i64)rd64(encoded + 8 * i);
+  if (encoded && times[1] == 0x3ffffffe && times[3] == 0x3ffffffe)
     return 0;
   fn_SetFileInformationByHandle set = (fn_SetFileInformationByHandle)file_api(
       iat, st, "SetFileInformationByHandle");
@@ -1138,7 +1143,7 @@ static i64 change_attributes(void **iat, struct state *st, HANDLE h,
   /* FILE_BASIC_INFO: created, accessed, written, changed, attributes; 0 leaves
    * one as it is. */
   u64 info[5] = {0, 0, 0, 0, 0};
-  if (times) {
+  if (encoded) {
     u64 now = 0;
     for (u32 i = 0; i < 2; i++) {
       i64 seconds = times[2 * i], nanos = times[2 * i + 1];
@@ -2808,7 +2813,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   }
   case 280: { /* utimensat, and futimens with no path */
     const i64 now[4] = {0, 0x3fffffff, 0, 0x3fffffff};
-    const i64 *times = A2 ? (const i64 *)A2 : now;
+    const u8 *times = A2 ? (const u8 *)A2 : (const u8 *)now;
     if (A3 & ~AT_EMPTY_PATH)
       return -EINVAL;
     if (A1 && !*(const char *)A1 && !(A3 & AT_EMPTY_PATH))

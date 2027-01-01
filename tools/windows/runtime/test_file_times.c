@@ -54,10 +54,10 @@ int main(void) {
     return 5;
   times[1] = 0;
   times[0] = 0x7fffffffffffffffLL;
-  if (call_locked(iat, &state, 280, &a) >= 0)
+  if (call_locked(iat, &state, 280, &a) != -ERANGE)
     return 6;
   times[0] = -11644473600LL;
-  if (call_locked(iat, &state, 280, &a) >= 0)
+  if (call_locked(iat, &state, 280, &a) != -ERANGE)
     return 7;
   a.a[2] = 0;
   if (call_locked(iat, &state, 280, &a) || values[1] != UNIX_EPOCH + 18 ||
@@ -85,5 +85,15 @@ int main(void) {
   a.a[0] = 7;
   if (call_locked(iat, &state, 280, &a) != -EBADF || writes != 4)
     return 9;
+  _Alignas(8) u8 input[33];
+  wr64(input + 1, (u64)-1);
+  wr64(input + 9, 999999900);
+  wr64(input + 17, 1);
+  wr64(input + 25, 200);
+  a.a[0] = 4;
+  a.a[2] = (i64)(input + 1);
+  if (call_locked(iat, &state, 280, &a) || writes != 5 ||
+      values[1] != UNIX_EPOCH - 1 || values[2] != UNIX_EPOCH + 10000002)
+    return 15;
   return 0;
 }
