@@ -268,3 +268,14 @@ The native test checks both sides of the Unix epoch. Out-of-range values
 and the reserved zero timestamp return ERANGE. The Linux fixture still
 checks nanosecond precision and Unix ownership. These remain separate
 compatibility gaps.
+
+### Directory entries after a rename
+
+For a single child name, DirEntry metadata uses the open parent as
+[RootDirectory](https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes)
+with [NtOpenFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntopenfile).
+The runtime resolves this API and RtlNtStatusToDosError through the loaded
+ntdll module. Missing functions return ENOSYS. The native test moves the
+parent, recreates the original directory and checks a file and a symlink
+through the original descriptor. Multi-component lookups and other path
+operations still use the saved directory spelling.

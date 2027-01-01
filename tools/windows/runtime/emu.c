@@ -1046,6 +1046,63 @@ static int same_text(const char *a, const char *b) {
   return *a == *b;
 }
 
+/* A DirEntry retains the parent handle. Its old pathname may now name a
+ * different directory. Use NtOpenFile's RootDirectory for single children. */
+static int entry_name(const char *path) {
+  if (!path || !*path || same_text(path, ".") || same_text(path, ".."))
+    return 0;
+  for (; *path; ++path)
+    if (*path == '/' || *path == '\\' || *path == ':')
+      return 0;
+  return 1;
+}
+
+struct nt_name {
+  u16 bytes, capacity;
+  wchar *data;
+};
+struct nt_attributes {
+  u32 length;
+  HANDLE parent;
+  struct nt_name *name;
+  u32 flags;
+  void *security, *quality;
+};
+_Static_assert(sizeof(struct nt_name) == 16 &&
+                   sizeof(struct nt_attributes) == 48,
+               "Windows x64 object attributes");
+typedef HANDLE(API *fn_GetModuleHandleA)(const char *);
+typedef i32(API *fn_NtOpenFile)(HANDLE *, u32, struct nt_attributes *, u64 *,
+                                u32, u32);
+typedef u32(API *fn_RtlNtStatusToDosError)(i32);
+
+static i64 open_entry(void **iat, struct state *st, HANDLE parent, i64 units,
+                      int nofollow, HANDLE *result) {
+  if (units > 0x7fff)
+    return -ENAMETOOLONG;
+  fn_GetModuleHandleA module =
+      (fn_GetModuleHandleA)file_api(iat, st, "GetModuleHandleA");
+  HANDLE nt = module ? module("ntdll.dll") : 0;
+  if (!nt)
+    return -ENOSYS;
+  fn_NtOpenFile open =
+      (fn_NtOpenFile)CALL(fn_GetProcAddress, GetProcAddress)(nt, "NtOpenFile");
+  fn_RtlNtStatusToDosError translate = (fn_RtlNtStatusToDosError)CALL(
+      fn_GetProcAddress, GetProcAddress)(nt, "RtlNtStatusToDosError");
+  if (!open || !translate)
+    return -ENOSYS;
+  u16 bytes = (u16)(units * 2);
+  struct nt_name name = {bytes, bytes, st->path_a};
+  struct nt_attributes attrs = {
+      sizeof attrs, parent, &name, 0x40 /* OBJ_CASE_INSENSITIVE */, 0, 0};
+  u64 io_status[2];
+  i32 status = open(result, FILE_READ_ATTRIBUTES | 0x100000 /* SYNCHRONIZE */,
+                    &attrs, io_status, FILE_SHARE_ALL,
+                    0x20 /* FILE_SYNCHRONOUS_IO_NONALERT */ |
+                        (nofollow ? FILE_FLAG_OPEN_REPARSE_POINT : 0));
+  return status < 0 ? errno_of(translate(status)) : 0;
+}
+
 /* Metadata of a path, relative to dirfd; or of dirfd itself with an empty path.
  */
 static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
@@ -1064,18 +1121,27 @@ static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
   const wchar *base = dir_base(st, dirfd, &error);
   if (error)
     return error;
-  i64 len = win_path(iat, path, base, st->path_a);
+  int relative = base && entry_name(path);
+  i64 len = win_path(iat, path, relative ? 0 : base, st->path_a);
   if (len < 0)
     return len;
-  int may_be_link =
-      (flags & 0x100) && is_link_at(iat, st->path_a); /* AT_SYMLINK_NOFOLLOW */
-  HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
-      st->path_a, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, 0, 3,
-      FILE_FLAG_BACKUP_SEMANTICS |
-          (may_be_link ? FILE_FLAG_OPEN_REPARSE_POINT : 0),
-      0);
-  if (h == INVALID_HANDLE)
-    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  int may_be_link = (flags & 0x100) != 0; /* AT_SYMLINK_NOFOLLOW */
+  HANDLE h;
+  if (relative) {
+    error =
+        open_entry(iat, st, st->fds[(i32)dirfd].handle, len, may_be_link, &h);
+    if (error)
+      return error;
+  } else {
+    may_be_link = may_be_link && is_link_at(iat, st->path_a);
+    h = CALL(fn_CreateFileW, CreateFileW)(
+        st->path_a, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, 0, 3,
+        FILE_FLAG_BACKUP_SEMANTICS |
+            (may_be_link ? FILE_FLAG_OPEN_REPARSE_POINT : 0),
+        0);
+    if (h == INVALID_HANDLE)
+      return errno_of(CALL(fn_GetLastError, GetLastError)());
+  }
   struct fd tmp;
   zero(&tmp, sizeof tmp);
   tmp.handle = h;
