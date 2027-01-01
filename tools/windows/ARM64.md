@@ -9,6 +9,8 @@ fresh export. Use a short output path. The experiment builds and runs
 third-party code from [proposal 1659](https://github.com/anthropics/rattle/pull/1659).
 
 ```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 8d3ca7598c8f52c4f62c582980a54bc3986d15f9
 python -B tools/windows/arm_stage.py C:/rt
 cd antt

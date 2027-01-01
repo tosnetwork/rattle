@@ -7,6 +7,7 @@ param(
     [switch]$Native
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $PSNativeCommandUseErrorActionPreference = $true
 $Root = (Resolve-Path $Root).Path
 $Checker = (Resolve-Path $Checker).Path
@@ -39,11 +40,12 @@ core::arch::global_asm!(include_str!("sample.s"), options(raw));
 
 $proof = "$Root/arm64-model/build/check"
 New-Item -Force -ItemType Directory "$proof/src" | Out-Null
-@{
+$config = @{
     name = 'Sample'
     mounts = @{ std = '../../../antt/lib'; native = '../../../antt/lib/native'; arm64 = '../../arm64'; win64 = '../../arm64-user' }
     'native-extensions' = @('nat')
-} | ConvertTo-Json | Set-Content "$proof/antt-project.json" -Encoding utf8NoBOM
+} | ConvertTo-Json -Compress
+[IO.File]::WriteAllText("$proof/antt-project.json", $config)
 function Write-Claim([byte[]]$Bytes) {
     $image = Read-Arm64Image $Bytes
     $claim = @"
