@@ -365,7 +365,7 @@ The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware
 refinement, access permissions or absence of faults.
 
-The exit theorem reads 66 instruction bytes from post-return memory.
+The exit theorem checks 212 instruction bytes starting from post-return memory.
 The first ten encode MOV RDI,RAX, MOV EAX,231 and the handler's
 MOV EDX,EDI. The projection saves the returned RAX in RDI before setting EAX from the
 four immediate bytes. The extracted comparisons form an ordered chain
@@ -383,7 +383,7 @@ checks to detect an earlier branch matching 231, a handler that copies
 EAX instead of EDI, the wrong handle or destination register, a call
 through R14, a shifted import and a changed trap instruction.
 
-The last 40 bytes cover the RIP-relative LEA, the first 29 bytes of
+Another 40 bytes cover the RIP-relative LEA, the first 29 bytes of
 dispatch and the LEA into R15. The displacement must be forward and
 locate the runtime cell. With the fixed opcodes and operands checked,
 the projection reads the TLS index from cell + 8 and the Windows stack
@@ -394,16 +394,26 @@ the last byte of the chosen slot fits and the new RSP plus 448 recovers
 the top. Adding the decoded call displacement to the projected R15 must
 reach the same import slot used by the loader check.
 
-These equalities describe the fixed instruction sequence under a
-post-return memory snapshot. They assume successful control transfer,
-a valid GS base and TLS contents, accessible stack memory, and no faults.
-The register spills between SUB and LEA must preserve RCX and the
-relevant memory. Dispatch must preserve RDI, the selector until its
-comparison, the handler text and the import binding. The proof does
-not establish that the replacement pointer names the real API,
-that the API succeeds
-or that Windows reports this exit code. Native execution tests the last
-property separately.
+The remaining 146 bytes between SUB and LEA encode 13 eight-byte
+register saves and six 16-byte MOVDQU stores. Python supplies the fixed
+register and offset schedule, including R11 for the saved stack pointer.
+AnTT checks each instruction against memory after all previous writes.
+For arbitrary register values and a 448-byte stack frame disjoint from
+the image, the projected stores preserve every byte outside the frame.
+After the last store, text still agrees with the file and the eight-byte
+termination import still agrees with its pre-store value. Tests change
+the register, displacement and transfer direction. A separate test keeps
+the bytes unchanged and moves a projected store past the frame boundary.
+
+The projection assumes the store semantics for this schedule, successful
+control transfer, a valid GS base and TLS contents, accessible stack
+memory and no faults. It does not derive register values from hardware
+execution. Dispatch must preserve RCX until LEA, RDI until the handler
+and the selector until its comparison. Memory stability beyond these
+stores and the loader binding remain assumptions. The proof does not
+establish that the replacement pointer names the real API, that the API
+succeeds or that Windows reports this exit code. Native execution tests
+the last property separately.
 
 ### WinUser exit replay
 
