@@ -267,7 +267,7 @@ def check(
             (root / "src/Contract.antt").write_bytes(contract_spec)
             model = (
                 "mod Contract\nfrom WindowsMapping.Contract use expected as contractExpected\n"
-                "mod Stack\nfrom std.Path use ◌∙◌, ap\nfrom WindowsMapping.Stack use StackResult, below_limit, guard_pass, guard_trap, stack_roundtrip, stack_final, stack_keeps, stack_output, stack_read_result, stored, stored_writes, load as readWord, load_cong\n"
+                "mod Stack\nfrom std.Path use ◌∙◌, ap\nfrom WindowsMapping.Stack use StackResult, below_limit, guard_pass, guard_trap, stack_roundtrip, stack_final, stack_keeps, stack_byte, stack_output, stack_read_result, stored, stored_writes, load as readWord, load_cong\n"
                 + model
             )
             (root / "src/Stack.antt").write_text(
@@ -287,7 +287,7 @@ def check(
             from leaf_step import leaf_source
 
             model = (
-                "mod Frame\nfrom WindowsMapping.Frame use FrameRun, frame_run, FrameReturns, frame_returns, FrameEntries, frame_entries, CallEdge, call_edge, candidateBelow, candidateBelow_ok, frameNext, decodeFrame, operation, compareLimit, jumpLess, Relative, Call, Ret, MovAbs, saveBp, setBp, candidateSp, setSp, spillAx, reloadAx, restoreSp, restoreBp, extendAx, Rax\n"
+                "mod Frame\nfrom WindowsMapping.Frame use FrameRun, frame_run, frameAx, frame_ax, FrameReturns, frame_returns, FrameEntries, frame_entries, CallEdge, call_edge, candidateBelow, candidateBelow_ok, frameNext, decodeFrame, operation, compareLimit, jumpLess, Relative, Call, Ret, MovAbs, saveBp, setBp, candidateSp, setSp, spillAx, reloadAx, restoreSp, restoreBp, extendAx, Rax\n"
                 + model
             )
             (root / "src/Frame.antt").write_text(

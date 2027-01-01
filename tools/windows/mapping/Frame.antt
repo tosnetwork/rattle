@@ -270,3 +270,12 @@ pub call_edge : (sp next off target : ℕ) → 8 ≤ sp
   → CallEdge sp next off target
 call_edge sp next off target room low valid dest =
     ((rw dest valid, room), dest, low)
+
+abbrev pub frameAx : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+frameAx m s bp ax caller nested first second value =
+    (trace m s bp ax caller nested first second value).1.1.ax
+
+pub frame_ax : (m : ℕ → ℕ) (s bp ax caller nested first second value : ℕ)
+  → FrameRun m s bp ax caller nested first second value
+  → frameAx m s bp ax caller nested first second value ≡ value
+frame_ax m s bp ax caller nested first second value run = ap (λ z. z.1.1.ax) run

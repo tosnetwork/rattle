@@ -96,3 +96,21 @@ guard_pass s depth limit low enough = (ltb-eq-false_iff _ _).1 omega
 pub guard_trap : (s depth limit : ℕ) → s < 2 ^ 63 → limit < 2 ^ 63
   → depth ≤ 184 → s < limit + depth → below_limit s depth limit ≡ true
 guard_trap s depth limit low valid small short = (ltb-eq-true_iff _ _).1 omega
+
+-- Read an instruction byte outside the six Baseline writes.
+pub stack_byte : (m : ℕ → ℕ) (s bp caller nested value p : ℕ)
+  → 184 ≤ s → (p < s - 184) ⊎ (s + 8 ≤ p)
+  → stack_final m s bp caller nested value p ≡ m p
+stack_byte m s bp caller nested value p room apart =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    (stored_writes 8 (s - 32) (r % 256) e).keeps p omega
+      ∙ (stored_writes 8 (s - 128) value d).keeps p omega
+      ∙ (stored_writes 8 (s - 104) (s - 8) c).keeps p omega
+      ∙ (stored_writes 8 (s - 96) nested b).keeps p omega
+      ∙ (stored_writes 8 (s - 8) bp a).keeps p omega
+      ∙ (stored_writes 8 s caller m).keeps p omega
