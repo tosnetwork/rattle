@@ -75,6 +75,13 @@ slot{index} : ({entry} < {iat}) × ({iat} + {width} ≤ {size})
   × ({zeros} + {iat - imports} + {width} ≤ {len(data)})
 slot{index} = import_slot sample{index} {iat - imports} {width} omega omega
 
+cell{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → ((j : ℕ) → j < 16 → file ({zeros} + j) ≡ blank)
+  → (i : ℕ) → i < 16
+  → bind_iat {iat} {width} (load sample{index} file blank) replacement ({imports} + i) ≡ blank
+cell{index} file blank replacement =
+  runtime_cell_zero sample{index} file blank replacement {iat} {width} refl omega
+
 first{index} : {{A : Type 0}} (file : ℕ → A) (blank : A)
   → ({base} + {entry} < 18446744073709551616)
     × ({entry} < {len(data)})

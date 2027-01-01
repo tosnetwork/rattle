@@ -15,6 +15,23 @@ inequalities in [Layout](src/Lib.antt).
   address fits and reads the linked entry cell.
 - Replacing any or all import cells leaves all text cells unchanged.
 
+## Runtime cell before entry
+
+The first 16 bytes of `.idata` hold the runtime state pointer and TLS
+index. The emitter initializes both words to zero. The PE checker requires
+16 zero bytes at the raw section offset and the IAT to start immediately
+after them. It rejects a change in either word, even if the import tables
+still match.
+
+The broader `resolve` model permits changes throughout the import section.
+For the runtime cell, `bind_iat` restricts replacement to the half-open IAT
+range. The `runtime_cell_zero` theorem proves that all 16 cells retain the
+supplied blank value after mapping and this restricted replacement.
+Each image instantiates the theorem with its own file offset, import RVA,
+IAT address and size. Python checks the zero-byte premise against the file.
+AnTT assumes this premise and the modeled loader behavior. It does not
+establish what a real loader or a DLL initialization routine writes.
+
 ## Entry address calculations
 
 The image checker also requires the runtime entry prefix from

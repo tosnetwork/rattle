@@ -82,6 +82,14 @@ def startup_fixture():
 
 
 class MappingTests(unittest.TestCase):
+    def test_runtime_cell(self):
+        for byte in range(16):
+            with self.subTest(byte=byte):
+                data = fixture()
+                data[0x4000 + byte] = 1
+                with self.assertRaisesRegex(ValueError, "runtime cell"):
+                    check_image(data)
+
     def test_layout(self):
         data = fixture()
         check_image(data)
@@ -197,6 +205,8 @@ class MappingTests(unittest.TestCase):
             ("tls_next 8192 868 64", 9128),
             ("tls_next 8192 868 4294967295", 9128),
         ]
+        for addr, value in ((15, 170), (16, 0), (23, 7), (24, 170)):
+            rows.append((f"bind_iat 16 8 untouched index_byte {addr}", value))
         for raw, expected in (
             (4294967359, [170, 63, 0, 170, 52, 18, 0, 170]),
             (64, [170] * 8),
@@ -226,8 +236,12 @@ class MappingTests(unittest.TestCase):
                     regs[register] ^= 1 << bit
                     rows.append(("cpu_pc 8192 " + " ".join(map(str, regs)), 8851))
         claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
+        claims += "abbrev index_byte : ℕ → ℕ\nindex_byte i = i\n"
         for index, (expr, value) in enumerate(rows):
-            claims += f"vector{index} : {expr} ≡ {value}\nvector{index} = refl\n"
+            claims += f"vector{index} : {expr} ≡ {value}\n"
+            if expr.startswith("bind_iat "):
+                claims += "unfolding bind_iat\n"
+            claims += f"vector{index} = refl\n"
         with TemporaryDirectory(dir=HERE) as folder:
             root = Path(folder)
             manifest = "antt-project.json"
@@ -249,6 +263,7 @@ class MappingTests(unittest.TestCase):
                     "cond (ltb (normalized raw) 65)",
                     "tls_",
                 ),
+                ("ltb i (start + width)", "ltb i (start + width + 1)", "vector"),
                 ("word / (256 ^ k)", "word / (256 ^ (7 - k))", "vector"),
             ]:
                 with self.subTest(mutation=after):
