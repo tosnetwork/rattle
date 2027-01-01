@@ -163,7 +163,38 @@ boundResource{index} file blank replacement i small =
     return model
 
 
-def check(antt, images, ffi=False, *, tls_result=False, cpu_start=False):
+def heap_claims(data, routines, index):
+    from itertools import pairwise
+
+    from acceptance import check_linked_runtime
+
+    # Offset in the digest-pinned system_call blob, never an unconstrained
+    # search for an instruction sequence elsewhere in the executable.
+    _, dispatch = check_linked_runtime(data, routines)
+    start = dispatch + 564
+    offsets = (0, 7, 11, 17, 20, 24, 26, 30, 35, 39, 45, 49)
+    if offsets[-1] + 564 > len(routines[1]):
+        raise ValueError("heap selector outside dispatch")
+    parts = tuple(tuple(data[start + a : start + b]) for a, b in pairwise(offsets))
+    return f"""
+heapBytes{index} : heap_encoding ≡ {parts}
+heapBytes{index} = refl
+
+heapText{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    → (i : ℕ) → i < 49
+    → resolve sample{index} (load sample{index} file blank) replacement ({start} + i)
+      ≡ file ({start} + i)
+heapText{index} file blank replacement i bound =
+    resolved_text sample{index} file blank replacement ({start} + i) omega omega
+"""
+
+
+def check(antt, images, ffi=False, *, tls_result=False, cpu_start=False, heap=None):
+    if heap is not None:
+        from build_runtime import read_routines
+
+        routines = read_routines(heap)
+        cpu_start = True  # includes the kernel32!VirtualAlloc slot at IAT + 8
     # Keep the same relative mounts as the checked-in project.
     with TemporaryDirectory(dir=HERE) as directory:
         root = Path(directory)
@@ -176,6 +207,8 @@ def check(antt, images, ffi=False, *, tls_result=False, cpu_start=False):
             model += instance(
                 data, index, ffi, tls_result=tls_result, cpu_start=cpu_start
             )
+            if heap is not None:
+                model += heap_claims(data, routines, index)
             digests.append((image, hashlib.sha256(data).hexdigest()))
         (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
         subprocess.run(
@@ -201,6 +234,12 @@ if __name__ == "__main__":
         action="store_true",
         help="include --tls-result and require x64 processor and main stack checks",
     )
+    parser.add_argument(
+        "--heap",
+        type=Path,
+        metavar="BLOBS",
+        help="include --cpu-start and check sys_mmap against the generated blobs.rt",
+    )
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
     try:
@@ -210,6 +249,7 @@ if __name__ == "__main__":
             args.ffi,
             tls_result=args.tls_result,
             cpu_start=args.cpu_start,
+            heap=args.heap,
         )
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.returncode) from error
