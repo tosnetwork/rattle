@@ -12,11 +12,14 @@ use std::process::{Command, Output};
 
 /// Runs antt with a cache directory that does not exist, so that the caller's own is not touched.
 fn antt(args: &[&str]) -> Output {
-    Command::new(common::antt_program())
-        .env("ANTT_CACHE_DIR", "/nonexistent/antt-cli-flags")
+    let cache = std::env::temp_dir().join(format!("antt-cli-flags-{}", common::unique()));
+    let output = Command::new(common::antt_program())
+        .env("ANTT_CACHE_DIR", &cache)
         .args(args)
         .output()
-        .expect("antt runs")
+        .expect("antt runs");
+    let _ = std::fs::remove_dir_all(cache);
+    output
 }
 
 /// The whole usage text; or the reason and one line of usage, which is what a command that was called wrongly, and a word that is no command, get.
@@ -394,4 +397,47 @@ fn a_link_folder_does_not_supply_a_missing_job_count() {
     assert_eq!(o.status.code(), Some(2));
     assert!(o.stdout.is_empty());
     assert_eq!(o.stderr, b"antt: -j takes a positive number of threads\n");
+}
+
+#[test]
+fn whole_normal_forms_share_one_surface_check() {
+    let dir = option_env!("CARGO_TARGET_TMPDIR")
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
+        .join(format!("antt-whole-{}", common::unique()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let project = dir.join("antt-project.json");
+    common::write(&project, r#"{"name":"Values","src":"."}"#).expect("a project");
+    let file = dir.join("Lib.antt");
+    common::write(
+        &file,
+        "small : Type 1\nsmall = Type 0\n\nlarge : Type 2\nlarge = Type 1\n",
+    )
+    .expect("a file");
+    let path = file.to_str().expect("a path");
+    let one = antt(&["nf", "--whole", path, "small"]);
+    let two = antt(&["nf", "--whole", path, "large"]);
+    assert!(one.status.success() && two.status.success());
+    let both = antt(&["nf", "--whole", path, "large", "small", "large"]);
+    assert!(both.status.success(), "{both:?}");
+    assert_eq!(
+        both.stdout,
+        [&two.stdout[..], &one.stdout, &two.stdout].concat()
+    );
+    let missing = antt(&["nf", "--whole", path, "small", "absent", "large"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert_eq!(missing.stdout, one.stdout);
+    assert!(is_usage_error(&antt(&["nf", path, "small", "large"])));
+    assert!(is_usage_error(&antt(&[
+        "nf", "--whole", "--shared", path, "small", "large"
+    ])));
+    assert!(is_usage_error(&antt(&[
+        "nf",
+        "--whole",
+        &church(),
+        "small",
+        "large"
+    ])));
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_file(project).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }

@@ -145,7 +145,7 @@ use antt_terms::native::{NativeRegistry, NativeSet};
 fn usage_text(registry: NativeRegistry) -> String {
     let mut s = String::from(
         "usage: antt check [--timings] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--allow-holes] [--goals] [--no-advice] [--allow-axioms NAME,…] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE|DIR | antt print [--standalone] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE [NAME] | antt print FILE.oantt | antt print --json [-j N] FILE.oantt…|FILE.iantt…|DIR… | antt print FILE.decls.oantt\n       \
-         antt nf [--shared] [--whole] [--proofs] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE NAME | antt type [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE NAME\n       \
+         antt nf [--shared] [--whole] [--proofs] [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE NAME [NAME …] | antt type [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE NAME\n       \
          antt fmt [--check | --stdout] [--turn-imports] FILE… | antt lsp [--stdio] | antt info [--json] [--no-cache] [--step-limit N] [--allow-native-ext EXT,…] FILE[:LINE:COL[-LINE:COL]] | antt tokens [--no-cache] [--step-limit N] [--type-limit BYTES] [--allow-native-ext EXT,…] FILE | antt report [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [--allow-holes] [--no-advice] [--allow-axioms NAME,…] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] FILE.antt | antt report [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--declared] [--allow-holes] [--allow-axioms NAME,…] [--interfaces] [--recheck-links DIR] [--no-cache] [--allow-native-ext EXT,…] DIR\n       \
          antt interface [--step-limit N] [--memory-limit SIZE] [--arena-nodes N] [-j N] [--allow-axioms NAME,…] [--allow-native-ext EXT,…] DIR FILE\n       \
          antt help [COMMAND] | antt COMMAND --help | antt --version\n\
@@ -312,7 +312,7 @@ const FLAGS: [(&str, &str); 25] = [
     ),
     (
         "--whole",
-        "prints the normal form however long it is; else, past 1 MiB (counting what a print leaves out), only a beginning is printed, with exit status 3 (surface files)",
+        "prints beyond 1 MiB (otherwise truncated with exit 3). For surface files without --shared, also accepts several names in order, checking once and stopping on the first error",
     ),
     (
         "--proofs",
@@ -6422,6 +6422,11 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
     let (file, name) = match (cmd.as_str(), rest.as_slice()) {
         ("check" | "print", [f]) => (f.clone(), None),
         ("nf" | "type" | "print", [f, n]) => (f.clone(), Some(n.clone())),
+        // Several values need a full session. A check by need for one
+        // definition may not have loaded the bodies needed by another.
+        ("nf", [f, _, _, ..]) if whole && !shared && antt_elab::ide::is_surface(f) => {
+            (f.clone(), None)
+        }
         (_, given) => return miscalled(&cmd, given),
     };
     // the pool starts a thread only when the checking phase has more ready items than threads
@@ -6569,12 +6574,17 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
                     Ok(it) => it,
                     Err(exit) => return exit,
                 };
-            let unsure = |name| may_be_misread((&file, &src), (&checked, verdict), name);
-            if let Some(exit) = name.as_deref().and_then(unsure) {
-                let name = antt_elab::names::shown(name.as_deref().unwrap_or_default());
+            let unsure = |name: &str| {
+                let exit = may_be_misread((&file, &src), (&checked, verdict), name)?;
+                let name = antt_elab::names::shown(name);
                 say(format_args!(
                     "antt: no answer for `{name}`, because its module was stopped"
                 ));
+                Some(exit)
+            };
+            if cmd == "print"
+                && let Some(exit) = name.as_deref().and_then(unsure)
+            {
                 return exit;
             }
             let advice = refused.map_or(WHAT_A_NAME_MAY_BE.to_string(), |why| {
@@ -6624,118 +6634,122 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
                     Err(not_printed) => not_printed,
                 };
             }
-            let name = name.expect("parsed above");
-            // a line for stderr on what was printed
-            let mut counted = None;
-            let mut way_out = "`--whole` prints all of it";
-            let asked = if shared {
-                let computing = computing(&antt_elab::names::shown(&name));
-                use antt_elab::shared::NotShared;
-                let shared = |_| checked.normal_form_shared(&name, &src, stack);
-                match progress::shown(&computing, shared) {
-                    Ok(s) => {
-                        counted = Some(format!(
-                            "{file}: {}: printed as {} definition(s); as a graph the value has {} node(s)",
-                            antt_elab::names::shown(&name),
-                            s.definitions,
-                            s.nodes
-                        ));
-                        // (its last line ends the text, and the print below adds the line's end)
-                        Ok(s.text.trim_end().to_string())
+            for name in rest.into_iter().skip(1) {
+                if let Some(exit) = unsure(&name) {
+                    return exit;
+                }
+                // a line for stderr on what was printed
+                let mut counted = None;
+                let mut way_out = "`--whole` prints all of it";
+                let asked = if shared {
+                    let computing = computing(&antt_elab::names::shown(&name));
+                    use antt_elab::shared::NotShared;
+                    let shared = |_| checked.normal_form_shared(&name, &src, stack);
+                    match progress::shown(&computing, shared) {
+                        Ok(s) => {
+                            counted = Some(format!(
+                                "{file}: {}: printed as {} definition(s); as a graph the value has {} node(s)",
+                                antt_elab::names::shown(&name),
+                                s.definitions,
+                                s.nodes
+                            ));
+                            // (its last line ends the text, and the print below adds the line's end)
+                            Ok(s.text.trim_end().to_string())
+                        }
+                        Err(NotShared::Kernel(e)) => Err(e),
+                        Err(NotShared::Unknown) => Err(antt_text::refusal::Refusal::new(
+                            antt_terms::ErrorKind::UnknownDefinition,
+                            String::new(),
+                        )),
+                        Err(NotShared::Refused(why)) => {
+                            let name = antt_elab::names::shown(&name);
+                            say(format_args!(
+                                "{file}: {name}: checked, but its normal form cannot be printed with its sharing: {why}"
+                            ));
+                            say(format_args!("not printed [NotShared]"));
+                            return ExitCode::from(1);
+                        }
                     }
-                    Err(NotShared::Kernel(e)) => Err(e),
-                    Err(NotShared::Unknown) => Err(antt_text::refusal::Refusal::new(
-                        antt_terms::ErrorKind::UnknownDefinition,
-                        String::new(),
-                    )),
-                    Err(NotShared::Refused(why)) => {
+                } else if cmd == "nf" {
+                    let it = by_need.take().unwrap_or_else(|| value(&checked, &name));
+                    it.map(|(text, left)| {
+                        if let Left::AtALimit { .. } = left {
+                            way_out = "Computing all of it stopped at a limit. Try `--whole` with a higher `--step-limit` or `--memory-limit`";
+                        }
+                        let more = match left {
+                            Left::ProofsInATextNotChecked if text.len() <= most => ". This print has not passed a check in this file, so it may not read back",
+                            _ => "",
+                        };
+                        let computed = matches!(left, Left::Nothing | Left::AtALimit { proofs: false });
+                        counted = (!computed).then(|| format!(
+                            "{file}: note: proofs are not computed, so their calls are left as written; `--proofs` computes them{more}"
+                        ));
+                        text
+                    })
+                } else {
+                    checked.type_of(&name, stack)
+                };
+                let shown = match asked {
+                    Ok(s) => Some(s),
+                    Err(e) if e.kind == antt_terms::ErrorKind::UnknownDefinition => None,
+                    Err(e) => {
                         let name = antt_elab::names::shown(&name);
+                        return checked_but_not_printed(&format!("{file}: {name}"), &e);
+                    }
+                };
+                match shown {
+                    Some(s) => {
+                        if let Some(note) = rests_on(&file, &checked, (Some(&name), true)) {
+                            say(format_args!("{note}"));
+                        }
+                        // (These two commands print for a place outside all blocks. `--shared` prints only a closed
+                        // value, which a block's parameters cannot reach.)
+                        if !shared && checked.takes_the_parameters_of_blocks(&name) {
+                            say(format_args!(
+                                "{file}: note: this print is for another file, or a place outside every `mod` block. Under the `mod … where` line or blocks around `{}`, leave out their parameters, at the front and as arguments of the items declared there, and write a constructor at other parameters by its whole path, or it may be refused or mean another term.",
+                                antt_elab::names::shown(&name)
+                            ));
+                        }
+                        if !shared && checked.is_of_a_named_block(&name) {
+                            say(format_args!(
+                                "{file}: note: this print is for a place outside the named blocks. Inside one, a name that it declares hides the file's: `antt info {file}:LINE:COL` shows a type as it is written there."
+                            ));
+                        }
+                        if let Some(line) = antt_elab::report::line_on_a_forms_constant(&s) {
+                            say(format_args!("{file}: note: {line}"));
+                        }
+                        if let Some(counted) = counted {
+                            say(format_args!("{counted}"));
+                        }
+                        if cmd == "nf" && !shared && s.len() > most {
+                            let beginning = antt_elab::message::antt_syntax::clipped(&s, 4096);
+                            out.line(format_args!("{beginning}"));
+                            say(format_args!(
+                                "{file}: {}: its normal form is over 1 MiB long, counting what a print leaves out, so only a beginning is printed, which the kernel has not confirmed and the whole print may spell otherwise. {way_out}",
+                                antt_elab::names::shown(&name)
+                            ));
+                            return ExitCode::from(COULD_NOT_TELL);
+                        }
+                        out.line(format_args!("{s}"));
+                    }
+                    None => {
+                        let held = !checked.items_written(&name).is_empty();
+                        let name = antt_elab::names::shown(&name);
+                        let why = match exit_number(verdict) {
+                            _ if held => format!(
+                                ": it is a type or a constructor, or names definitions to unfold. `antt print {file} {name}` prints its declaration, and `antt info {file}:LINE:COL` the type of what is written there"
+                            ),
+                            0 => format!(". {advice}"),
+                            _ => "; not every declaration there was admitted: `antt check` says which and why".into(),
+                        };
                         say(format_args!(
-                            "{file}: {name}: checked, but its normal form cannot be printed with its sharing: {why}"
+                            "antt: no admitted definition named `{name}` in {file}{why}"
                         ));
-                        say(format_args!("not printed [NotShared]"));
-                        return ExitCode::from(1);
+                        return ExitCode::from(2);
                     }
-                }
-            } else if cmd == "nf" {
-                let it = by_need.unwrap_or_else(|| value(&checked, &name));
-                it.map(|(text, left)| {
-                    if let Left::AtALimit { .. } = left {
-                        way_out = "Computing all of it stopped at a limit. Try `--whole` with a higher `--step-limit` or `--memory-limit`";
-                    }
-                    let more = match left {
-                        Left::ProofsInATextNotChecked if text.len() <= most => ". This print has not passed a check in this file, so it may not read back",
-                        _ => "",
-                    };
-                    let computed = matches!(left, Left::Nothing | Left::AtALimit { proofs: false });
-                    counted = (!computed).then(|| format!(
-                        "{file}: note: proofs are not computed, so their calls are left as written; `--proofs` computes them{more}"
-                    ));
-                    text
-                })
-            } else {
-                checked.type_of(&name, stack)
-            };
-            let shown = match asked {
-                Ok(s) => Some(s),
-                Err(e) if e.kind == antt_terms::ErrorKind::UnknownDefinition => None,
-                Err(e) => {
-                    let name = antt_elab::names::shown(&name);
-                    return checked_but_not_printed(&format!("{file}: {name}"), &e);
-                }
-            };
-            match shown {
-                Some(s) => {
-                    if let Some(note) = rests_on(&file, &checked, (Some(&name), true)) {
-                        say(format_args!("{note}"));
-                    }
-                    // (These two commands print for a place outside all blocks. `--shared` prints only a closed
-                    // value, which a block's parameters cannot reach.)
-                    if !shared && checked.takes_the_parameters_of_blocks(&name) {
-                        say(format_args!(
-                            "{file}: note: this print is for another file, or a place outside every `mod` block. Under the `mod … where` line or blocks around `{}`, leave out their parameters, at the front and as arguments of the items declared there, and write a constructor at other parameters by its whole path, or it may be refused or mean another term.",
-                            antt_elab::names::shown(&name)
-                        ));
-                    }
-                    if !shared && checked.is_of_a_named_block(&name) {
-                        say(format_args!(
-                            "{file}: note: this print is for a place outside the named blocks. Inside one, a name that it declares hides the file's: `antt info {file}:LINE:COL` shows a type as it is written there."
-                        ));
-                    }
-                    if let Some(line) = antt_elab::report::line_on_a_forms_constant(&s) {
-                        say(format_args!("{file}: note: {line}"));
-                    }
-                    if let Some(counted) = counted {
-                        say(format_args!("{counted}"));
-                    }
-                    if cmd == "nf" && !shared && s.len() > most {
-                        let beginning = antt_elab::message::antt_syntax::clipped(&s, 4096);
-                        out.line(format_args!("{beginning}"));
-                        say(format_args!(
-                            "{file}: {}: its normal form is over 1 MiB long, counting what a print leaves out, so only a beginning is printed, which the kernel has not confirmed and the whole print may spell otherwise. {way_out}",
-                            antt_elab::names::shown(&name)
-                        ));
-                        return ExitCode::from(COULD_NOT_TELL);
-                    }
-                    out.line(format_args!("{s}"));
-                    ExitCode::SUCCESS
-                }
-                None => {
-                    let held = !checked.items_written(&name).is_empty();
-                    let name = antt_elab::names::shown(&name);
-                    let why = match exit_number(verdict) {
-                        _ if held => format!(
-                            ": it is a type or a constructor, or names definitions to unfold. `antt print {file} {name}` prints its declaration, and `antt info {file}:LINE:COL` the type of what is written there"
-                        ),
-                        0 => format!(". {advice}"),
-                        _ => "; not every declaration there was admitted: `antt check` says which and why".into(),
-                    };
-                    say(format_args!(
-                        "antt: no admitted definition named `{name}` in {file}{why}"
-                    ));
-                    ExitCode::from(2)
                 }
             }
+            ExitCode::SUCCESS
         });
     }
     // the core text format has no holes
