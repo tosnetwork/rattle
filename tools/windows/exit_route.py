@@ -4,6 +4,7 @@
 
 from struct import unpack_from
 
+import dispatch_entry
 from leaf_fetch import fetch_inputs
 
 
@@ -114,10 +115,11 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     # Project the two moves on the same post-return image. The intervening
     # dispatcher must preserve RDI and the handler text.
     sites = [*range(call + 5, call + 13), dispatch + 1594, dispatch + 1595]
-    # MOV RCX, imm32 and CALL [R15+disp32] both sign-extend. R15 must
-    # still point to the runtime IAT. Check the fallback UD2 as well.
+    # MOV RCX, imm32 and CALL [R15+disp32] both sign-extend.
+    # The fixed dispatch entry supplies R15 before branch selection.
     handler = range(dispatch + 1596, dispatch + 1612)
-    for k, address in enumerate([*sites, *handler]):
+    entry = dispatch_entry.sites(dispatch)
+    for k, address in enumerate([*sites, *handler, *entry]):
         premise += f"\n  → file {address} ≡ {data[address]}"
         binders += f" x{k}"
     reads = ",\n        ".join(
@@ -135,6 +137,11 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         for k, address in enumerate(handler, len(sites))
     )
     target = f"exitCall{index} {memory} b"
+    setup = f"dispatchSetup{index} {memory} b"
+    startup = ",\n        ".join(
+        f"readExit {address} omega omega ∙ x{k}"
+        for k, address in enumerate(entry, len(sites) + len(handler))
+    )
     ending = evidence = ""
     if observed is not None:
         ending = (
@@ -142,6 +149,7 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         )
         evidence = f", ap (λ c. permittedExit c.1.0 ({regs}).1.1 {observed}) decoded ∙ ap (λ r. permittedExit 18446744073709551615 r.1.1 {observed}) transfer ∙ observedExit"
     return f"""
+{dispatch_entry.projection(index, dispatch)}
 abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
 exitRegs{index} mem b rax =
   let valid = eqb (mem (b + {call + 5})) 72 && eqb (mem (b + {call + 6})) 139
@@ -189,7 +197,13 @@ exitRequest{index} : (b : ℕ) {parameters}
   → {guard_claim}(({regs}).0 ≡ true)
     × (exitBranch{index} ({regs}).1.0 ≡ {dispatch + 1594})
     × (({regs}).1.1 ≡ contractExpected)
-    × (b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432})
+    × ({setup} ≡ (true, b + sample{index}.imports))
+    × ((gs tls top : ℕ) → tls < 64 → gs + 5760 ≤ 18446744073709551616
+      → 448 ≤ top → readWord 8 (b + sample{index}.imports + 8) {memory} ≡ tls
+      → readWord 8 (gs + 5248 + 8 * tls) {memory} ≡ top
+      → (gs + 5248 + 8 * tls + 8 ≤ 18446744073709551616)
+        × ((dispatchFrame{index} {memory} gs ({setup}).1).0 + 448 ≡ top))
+    × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
     × ({target} ≡ (true, (18446744073709551615, {slot})))
@@ -201,8 +215,17 @@ exitRequest{index} b {binders} =
     rw ({reads}, returned) refl in
   let decoded : {target} ≡ (true, (18446744073709551615, {slot})) =
     rw ({fetch}) refl in
+  let base : {setup} ≡ (true, b + sample{index}.imports) =
+    rw ({startup}) refl in
+  let address : b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432} = omega in
   ({guard_proof}ap (λ r. r.0) transfer,
    ap (λ r. exitBranch{index} r.1.0) transfer ∙ exitChoice{index},
    ap (λ r. r.1.1) transfer,
-   omega, omega, {word_proof}, decoded, rw code refl{evidence}){where}
+   base,
+   (λ gs tls top small fits space slot stack.
+     let frame = dispatchStack{index} {memory} gs (b + sample{index}.imports) tls top small fits space slot stack in
+     (frame.0, ap (λ p. (dispatchFrame{index} {memory} gs p.1).0 + 448) base ∙ frame.1)),
+   (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
+     ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
+   omega, {word_proof}, decoded, rw code refl{evidence}){where}
 """

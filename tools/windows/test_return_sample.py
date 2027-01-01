@@ -103,6 +103,63 @@ class TestReturn(unittest.TestCase):
         self.assertIn(b"2 rejected, 0 with holes", log)
 
     def test_exit_dispatch(self):
+        self.check_dispatch(
+            (
+                # Change only the exit theorem's premise about the MOV immediate.
+                (None, 3, 7, b"exitRequest0"),
+                (1595, 250, 194, b"exitRequest0"),
+                (1598, 193, 192, b"exitRequest0"),  # MOV RAX instead of RCX
+                (1599, 255, 254, b"exitRequest0"),  # pseudo-handle -2
+                (1605, 151, 150, b"exitRequest0"),
+                (1611, 11, 10, b"exitRequest0"),  # missing UD2
+                (288, 202, 231, b"exitChoice0"),
+                (1606, 176, 184, b"exitWord0"),
+            )
+        )
+
+    def test_dispatch_setup(self):
+        self.check_dispatch(
+            (
+                (-5, 13, 21, b"exitRequest0"),  # LEA RDX rather than RCX
+                (-4, None, 1, b"exitRequest0"),  # adjacent runtime cell
+                (14, 205, 141, b"exitRequest0"),  # scale index by four
+                (21, 225, 226, b"exitRequest0"),  # exchange RDX
+                (25, 192, 200, b"exitRequest0"),  # wrong stack reservation
+                (178, 16, 24, b"exitRequest0"),  # shifted import base
+            )
+        )
+
+    def test_wrong_dispatch_stack(self):
+        from functools import partial
+        from unittest.mock import patch
+
+        from check_mapping import check
+        from dispatch_entry import projection
+
+        def changed(index, dispatch):
+            model = projection(index, dispatch)
+            self.assertEqual(model.count("swapped.0 - 448"), 1)
+            return model.replace("swapped.0 - 448", "swapped.1 - 448")
+
+        capture = partial(subprocess.run, capture_output=True, timeout=300)
+        with (
+            patch("dispatch_entry.projection", changed),
+            patch("check_mapping.subprocess.run", capture),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            check(
+                Path(os.environ["RETURN_ANTT"]).resolve(),
+                [Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")],
+                heap=Path(os.environ["RETURN_BLOBS"]),
+                baseline_return=True,
+            )
+        log = raised.exception.stdout + raised.exception.stderr
+        self.assertEqual(raised.exception.returncode, 1, log)
+        self.assertIn(b"in `dispatchStack0`", log)
+        self.assertIn(b"was not checked: exitRequest0", log)
+        self.assertIn(b"2 rejected, 0 with holes", log)
+
+    def check_dispatch(self, cases):
         from functools import partial
         from unittest.mock import patch
 
@@ -111,17 +168,7 @@ class TestReturn(unittest.TestCase):
         from leaf_fetch import fetch_inputs
 
         capture = partial(subprocess.run, capture_output=True, timeout=300)
-        for offset, expected, changed, failure in (
-            # Change only the exit theorem's premise about the MOV immediate.
-            (None, 3, 7, b"exitRequest0"),
-            (1595, 250, 194, b"exitRequest0"),
-            (1598, 193, 192, b"exitRequest0"),  # MOV RAX instead of RCX
-            (1599, 255, 254, b"exitRequest0"),  # pseudo-handle -2
-            (1605, 151, 150, b"exitRequest0"),
-            (1611, 11, 10, b"exitRequest0"),  # missing UD2
-            (288, 202, 231, b"exitChoice0"),
-            (1606, 176, 184, b"exitWord0"),
-        ):
+        for offset, expected, changed, failure in cases:
             with self.subTest(offset=offset):
                 # Mutate the model input after runtime digest validation.
                 def alter(
@@ -146,6 +193,11 @@ class TestReturn(unittest.TestCase):
                             return route(
                                 data, index, call, dispatch, iat, main, back, baseline
                             )
+                    if old is None:
+                        raw[dispatch + pos] ^= new
+                        return route(
+                            raw, index, call, dispatch, iat, main, back, baseline
+                        )
                     self.assertEqual(raw[dispatch + pos], old)
                     raw[dispatch + pos] = new
                     return route(raw, index, call, dispatch, iat, main, back, baseline)
