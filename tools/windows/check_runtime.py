@@ -122,6 +122,44 @@ def check_library_cases(compiler, work, libs, sources):
             print(output, "library checks passed", flush=True)
 
 
+def check_observations(output):
+    lines = output.splitlines()
+    for size, line in zip((2097135, 2097136, 4194303, 4194304), lines, strict=True):
+        if not re.fullmatch(rb"[0-9]+ [0-9]+ [0-9]+", line):
+            raise ValueError(line)
+        observed, base, length = map(int, line.split())
+        if (
+            observed != size
+            or length != (size + 4095) & ~4095
+            or not 0 < base <= 2**64 - length
+            or base % 65536
+        ):
+            raise ValueError(line)
+
+
+def check_pages(compiler, work, libs):
+    name = "page_observation"
+    inputs = [*libs, f"{name}=../tools/windows/{name}.rt,core,std"]
+    for level in LEVELS:
+        image = work / f"{name}-{level}.exe"
+        compile_program(
+            compiler,
+            image,
+            inputs,
+            name,
+            level,
+            4,
+            dll=Path("kernel32.dll:VirtualQuery"),
+        )
+        result = subprocess.run(
+            [image.resolve()], timeout=60, capture_output=True, check=True
+        )
+        if result.stderr:
+            raise ValueError(result.stderr)
+        check_observations(result.stdout)
+        print(image, "four page mapping and release checks passed", flush=True)
+
+
 def run():
     if os.name != "nt":
         raise SystemExit("Windows required")
@@ -133,6 +171,7 @@ def run():
         for key, path, deps in graph(work)
         if key in LIBRARIES.split(",")
     ]
+    check_pages(compiler, work, libs)
     with TemporaryDirectory(dir=work) as sources:
         check_library_cases(compiler, work, libs, Path(sources))
     for fixture in ("everyday", "soak"):

@@ -298,3 +298,19 @@ report the full encoded length of an external target. Junctions and UNC targets 
 outside this model. Only zero flags are accepted for linkat. The native
 tests exercise real link operations in temporary directories. The runtime
 does not yet have a Windows filesystem theorem.
+
+### Observe x64 mappings in a Rattle process
+
+The native runtime check compiles `page_observation.rt` with stage 3 in
+Dev, baseline and O3. The fixture calls the core page operations with
+lengths just below and at each heap selector boundary. It calls
+`kernel32.dll:VirtualQuery` on its own mapping to check the reservation
+base, committed private read/write pages and rounded length. Immediately
+after returning the whole mapping it checks for MEM_FREE. A decommitted
+reservation would fail that check. The single-threaded fixture assumes
+no intervening reuse of the address before the query. Sequential probes
+may reuse a released address.
+
+These snapshots exercise the linked runtime. They do not observe the
+VirtualAlloc flags or individual intermediate API calls, model
+VirtualQuery in WinUser or prove the executable.
