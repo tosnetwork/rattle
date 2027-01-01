@@ -25,7 +25,7 @@ if ($Optimize) { $words += '-O3' }
 # Keep external sources and the caller's output anchored to their original paths.
 $prefix = $PSScriptRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
 if ($src.StartsWith($prefix, [StringComparison]::Ordinal)) {
-    $src = $src.Substring($prefix.Length).Replace('\\', '/')
+    $src = $src.Substring($prefix.Length).Replace('\', '/')
 }
 $words += $rows
 $words += "app=$src,core,std"
