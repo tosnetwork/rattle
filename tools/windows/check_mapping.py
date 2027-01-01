@@ -38,6 +38,18 @@ def instance(data, index, ffi=False):
     ):
         raise ValueError("unexpected x64 entry prefix")
     disp = unpack_from("<i", prefix, 3)[0]
+    tls = [rva for rva, key in slots.items() if key == ("kernel32.dll", "TlsAlloc")]
+    if len(tls) != 1:
+        raise ValueError("expected a unique kernel32.dll!TlsAlloc import")
+    slot = tls[0]
+    if entry + 57 > writable:
+        raise ValueError("TLS call outside text")
+    start = entry + 11
+    setup = []
+    for length in (4, 4, 2, 4, 5, 5, 5, 3, 7):
+        setup.append(tuple(data[start : start + length]))
+        start += length
+    call = tuple(data[start : entry + 57])
     # Only decimal numerals from validated, fixed-width fields enter source.
     model = f"""
 abbrev sample{index} : Layout
@@ -85,6 +97,27 @@ prefix{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ
   → resolve sample{index} (load sample{index} file blank) replacement ({entry} + i) ≡ file ({entry} + i)
 prefix{index} file blank replacement =
   prefix_preserved sample{index} file blank replacement omega
+
+setup{index} : tls_setup ≡ {tuple(setup)}
+setup{index} = refl
+
+call{index} : tls_call ≡ {call}
+call{index} = refl
+
+startup{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → i < 57
+  → resolve sample{index} (load sample{index} file blank) replacement ({entry} + i) ≡ file ({entry} + i)
+startup{index} file blank replacement i small =
+  resolved_text sample{index} file blank replacement ({entry} + i) omega omega
+
+target{index} : {{A : Type 0}} (image replacement : ℕ → A)
+  → (b : ℕ) → b + {size} ≤ 18446744073709551616
+  → (i : ℕ) → i < 8
+  → (b + {iat} + 160 + i ≡ b + {slot} + i)
+    × (b + {slot} + i < 18446744073709551616)
+    × (resolve sample{index} image replacement ({slot} + i) ≡ replacement (176 + i))
+target{index} image replacement =
+  tls_target sample{index} image replacement {iat} {width} {slot} refl refl omega omega
 
 after{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
   → resolve sample{index} (load sample{index} file blank) replacement {entry} ≡ file {entry}

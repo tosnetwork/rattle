@@ -26,30 +26,26 @@ installation directory.
 
 ## Fresh host acceptance
 
-On a separate x64 Windows machine, copy only the trusted installer and
-archive. Use the digest from the build record. Install as above, then
-run from a new, empty working directory without the build tools on PATH.
+Copy only the trusted installer, `accept-preview.ps1` and the trusted
+`rattle-x64-windows.zip` to a separate disposable x64 Windows machine.
+Keep the three files together. Supply the trusted archive digest from
+the build record. The acceptance script **executes code from the archive**.
+Use a nonprivileged account without credentials.
 
 ```powershell
-$oldPath = $env:PATH
-try {
-    $env:PATH = "$env:SystemRoot\System32"
-    foreach ($mode in 'dev','baseline','optimized') {
-        $output = Join-Path $PWD "$mode.exe"
-        $options = @{}
-        if ($mode -eq 'baseline') { $options.Baseline = $true }
-        if ($mode -eq 'optimized') { $options.Optimize = $true }
-        & "$kit\build.ps1" "$kit\example\src\main.rt" $output @options
-        if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
-        $lines = & $output
-        if ($LASTEXITCODE -ne 0 -or ($lines -join "`n") -cne ((Get-Content "$kit\example\expected.txt") -join "`n")) {
-            throw "Unexpected result in $mode"
-        }
-    }
-} finally { $env:PATH = $oldPath }
+.\accept-preview.ps1 -Sha256 $expected
 ```
 
-Record the OS version, compiler and archive digests and all three results.
-The installer unit tests use inert files. The native bootstrap job installs
-the freshly built compiler and tests all three modes on the build host. It does not
-establish that a real compiler ran on an independent host.
+The script installs into a new temporary directory, copies the bank
+source outside the kit and builds it in Dev, explicit baseline and O3
+modes with only System32 on PATH. Each run must exit zero and produce
+the exact output pinned from `rattle/tests/first_programs/bank/expected.txt`.
+The script logs the OS version, compiler identity and results, restores
+PATH and removes its temporary tree.
+
+The bootstrap job additionally runs this script offline in a pinned
+Windows Server Core 2025 container. Only the three input files are
+mounted read-only. The staging digest checks the handoff from the build
+job. It does not authenticate the publisher. The container has a fresh
+filesystem and shares the host kernel. Record a separate machine run
+before claiming independent host acceptance.

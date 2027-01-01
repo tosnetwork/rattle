@@ -24,8 +24,8 @@ def fixture():
     pack_into("<II", data, opt + 56, 0x11000, 4096)
     pack_into("<H", data, opt + 68, 3)
     pack_into("<I", data, opt + 108, 16)
-    pack_into("<II", data, opt + 120, 0x10020, 40)
-    pack_into("<II", data, opt + 208, 0x10010, 16)
+    pack_into("<II", data, opt + 120, 0x100C0, 40)
+    pack_into("<II", data, opt + 208, 0x10010, 176)
     for index, (name, address, size, rights) in enumerate(
         [
             (b".rdata", 0x1000, 4096, 0x40000040),
@@ -54,11 +54,17 @@ def fixture():
         0x10000 - 0x2007,
         bytes.fromhex("4c8d7910"),
     )
-    pack_into("<Q", data, 0x4010, 0x10058)
-    pack_into("<IIIII", data, 0x4020, 0x10048, 0, 0, 0x10060, 0x10010)
-    pack_into("<Q", data, 0x4048, 0x10058)
-    data[0x405A:0x405E] = b"Func"
-    data[0x4060:0x4065] = b"a.dll"
+    data[0x200B:0x2039] = bytes.fromhex(
+        "4883e4f04883ec4031c048890424488944240848894424104889442418"
+        "4889e34881ec8000000041ff97a0000000"
+    )
+    # Twenty placeholder functions, TlsAlloc and a null slot.
+    for offset in (0x4010, 0x40E8):
+        pack_into("<21Q", data, offset, *([0x10198] * 20), 0x101A0)
+    pack_into("<IIIII", data, 0x40C0, 0x100E8, 0, 0, 0x101B0, 0x10010)
+    data[0x419A:0x419E] = b"Func"
+    data[0x41A2:0x41AA] = b"TlsAlloc"
+    data[0x41B0:0x41BC] = b"kernel32.dll"
     return data
 
 
@@ -167,11 +173,53 @@ class MappingTests(unittest.TestCase):
             self.assertIn(b"encoding0", refused.stdout)
             self.assertIn(b"TypeMismatch", refused.stdout)
 
+    def test_tls_name(self):
+        from check_mapping import instance
+
+        data = fixture()
+        data[0x41A2] = ord("X")
+        check_image(data)
+        with self.assertRaisesRegex(ValueError, "TlsAlloc"):
+            instance(data, 0)
+
+    @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
+    def test_tls_mutations(self):
+        with TemporaryDirectory() as folder:
+            sample = Path(folder) / "image.exe"
+            for name in (b"setup0", b"call0", b"target0"):
+                with self.subTest(declaration=name):
+                    data = fixture()
+                    if name == b"setup0":
+                        data[0x200B + 7] ^= 16  # change the first stack reservation
+                    elif name == b"call0":
+                        data[0x2000 + 53] ^= 8  # call a different IAT slot
+                    else:
+                        # Swap the last two functions in both import tables.
+                        for table in (0x4010, 0x40E8):
+                            pack_into("<QQ", data, table + 19 * 8, 0x101A0, 0x10198)
+                    check_image(data)
+                    sample.write_bytes(data)
+                    refused = subprocess.run(
+                        [
+                            sys.executable,
+                            "-B",
+                            Path(__file__).with_name("check_mapping.py"),
+                            "--antt",
+                            os.environ["MAPPING_ANTT"],
+                            sample,
+                        ],
+                        check=False,
+                        capture_output=True,
+                    )
+                    self.assertEqual(refused.returncode, 1)
+                    self.assertIn(name, refused.stdout)
+                    self.assertIn(b"TypeMismatch", refused.stdout)
+
     def test_ffi_import_table(self):
         from check_mapping import instance
 
         data = fixture()
-        self.assertEqual(check_image(data), {0x10010: ("a.dll", "Func")})
+        self.assertEqual(check_image(data)[0x100B0], ("kernel32.dll", "TlsAlloc"))
         with self.assertRaisesRegex(ValueError, "missing ABI calls"):
             instance(data, 0, ffi=True)
 

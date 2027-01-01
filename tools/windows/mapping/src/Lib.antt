@@ -147,3 +147,52 @@ Frame words pairs =
 pub call_frame : (words pairs : ℕ) → 4 ≤ words → words ≡ 2 * pairs → Frame words pairs
 call_frame words pairs home even blocks room bound =
     (omega, omega, omega, omega, λ i small. (omega, omega, omega), λ i lo hi. omega)
+
+-- After the two LEAs the runtime aligns RSP, reserves 64 bytes, zeroes
+-- four words there and saves the block pointer in RBX. Another 128 bytes
+-- precede the indirect CALL [R15+160]. These are encoding specifications,
+-- not executions of the instructions.
+abbrev pub tls_setup :
+    (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ)
+    × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ)
+    × (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ)
+    × (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+tls_setup =
+    ((72, 131, 228, 240), (72, 131, 236, 64), (49, 192),
+     (72, 137, 4, 36), (72, 137, 68, 36, 8),
+     (72, 137, 68, 36, 16), (72, 137, 68, 36, 24),
+     (72, 137, 227), (72, 129, 236, 128, 0, 0, 0))
+
+abbrev pub tls_call : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+tls_call = (65, 255, 151, 160, 0, 0, 0)
+
+-- At an aligned stack top, the return address and home area fit below
+-- the thread block. The four zero stores fit in the block.
+pub tls_stack : (blocks : ℕ) → 12 < blocks → 16 * blocks < 18446744073709551616 →
+    let top = 16 * blocks in
+    let saved = top - 64 in
+    let sp = saved - 128 in
+    (sp ≡ 16 * (blocks - 12))
+    × (sp - 8 + 8 ≡ sp)
+    × (sp - 8 + 40 ≤ saved)
+    × (saved + 32 ≤ top)
+tls_stack blocks room bound = (omega, omega, omega, omega)
+
+-- The extractor supplies the actual named import slot. Each byte read
+-- by the call comes from the replacement at its own import offset.
+pub tls_target :
+    {A : Type 0} (s : Layout) (image replacement : ℕ → A)
+    (iat width slot : ℕ)
+    → s.imports + 16 ≡ iat
+    → iat + 160 ≡ slot
+    → slot + 8 ≤ iat + width
+    → iat + width ≤ s.size
+    → (base : ℕ) → base + s.size ≤ 18446744073709551616
+    → (i : ℕ) → i < 8
+    → (base + iat + 160 + i ≡ base + slot + i)
+      × (base + slot + i < 18446744073709551616)
+      × (resolve s image replacement (slot + i) ≡ replacement (176 + i))
+unfolding resolve
+tls_target s image replacement iat width slot table position inside bounded base fits i byte =
+    let off : slot + i - s.imports ≡ 176 + i = omega in
+    (omega, omega, rw ((ltb-eq-false_iff (slot + i) s.imports).1 omega, off) refl)
