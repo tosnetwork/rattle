@@ -110,7 +110,8 @@ Set-Location C:\rt
 $out = 'rattle\build\windows-native'
 python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe --cpu-start "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe --heap rattle/compiler/backend/runtime_windows/src/blobs.rt "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 python -B tools/windows/check_abi.py --antt C:\rt\antt\target\debug\antt.exe
 ```
 

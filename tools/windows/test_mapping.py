@@ -225,9 +225,29 @@ class MappingTests(unittest.TestCase):
                     regs = minimal.copy()
                     regs[register] ^= 1 << bit
                     rows.append(("cpu_pc 8192 " + " ".join(map(str, regs)), 8851))
+        for n in (0, 2097135, 2097136, 4194303, 4194304, 2**64 - 1):
+            for flags in (33, 34, 35, 0x20022):
+                top = flags == 34 and 2097136 <= n < 4194304
+                rows.append((f"heap_request {flags} {n}", 0x103000 if top else 0x3000))
         claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
         for index, (expr, value) in enumerate(rows):
             claims += f"vector{index} : {expr} ≡ {value}\nvector{index} = refl\n"
+        from check_mapping import heap_claims, instance
+
+        data = startup_fixture()
+        selector = bytes.fromhex(
+            "31c94889f241b8003000004983fa227516488d861000e0ff483d10002000"
+            "73074181c80000100041b90400000041ff5708"
+        )
+        dispatch = bytes(564) + selector
+        data[0x2800 : 0x2800 + len(dispatch)] = dispatch
+        routines = (bytes(data[0x2007:0x2051]), dispatch)
+        claims += instance(data, 0) + heap_claims(data, routines, 0)
+        for i in range(len(selector)):
+            changed = data.copy()
+            changed[0x2800 + 564 + i] ^= 1
+            with self.assertRaisesRegex(ValueError, "linked dispatch"):
+                heap_claims(changed, routines, 0)
         with TemporaryDirectory(dir=HERE) as folder:
             root = Path(folder)
             manifest = "antt-project.json"
@@ -249,6 +269,8 @@ class MappingTests(unittest.TestCase):
                     "cond (ltb (normalized raw) 65)",
                     "tls_",
                 ),
+                ("39 - 32, 65", "38 - 32, 65", "heapBytes"),
+                ("cpu_word heap_top", "cpu_word heap_base", "heapBytes"),
                 ("word / (256 ^ k)", "word / (256 ^ (7 - k))", "vector"),
             ]:
                 with self.subTest(mutation=after):
