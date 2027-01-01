@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- The laws that hold of any function with plain clauses.
 mod Contracts {𝓁} where
@@ -9,9 +11,10 @@ from Prim.Native.Nat use suc, zero, ℕ
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
 from RattleChecker.Contracts {𝓁} use
     AllDescribed, CalleeMeaning, Describes, DescribesAt, DescribesWith, FitsStarred, IsGiven,
-    all_clauses, bounds_before, bounds_under, clauses_for, receiver_left, scene_of
+    all_clauses, bounds_before, bounds_under, clauses_for, receiver_left, scene_of, starred_result
 from RattleChecker.Generics.Meets {𝓁} use stated_bounds, stated_bounds_hold
 from RattleChecker.Goals {𝓁} use CallClauses, clauses_of
+from RattleChecker.Hands {𝓁} use ScalarFact, scalar_fact
 from RattleChecker.Meaning {𝓁} use
     BoundsHold, CallLaw, CalleeLaws, DropLaw, ForEachBelow, HasPostcondition, HasScratch,
     InPlaceLaw, ListedLaws, LoopLaw, MeetsBounds, Moment, PinnedLaw, Scene, TypeMeaning, context_at,
@@ -25,10 +28,10 @@ from RattleChecker.Tables {𝓁} use
 from RattleChecker.Tests use Passes
 from RattleDescriptions.Callable {𝓁} use AllOutlive, Callable, Regions, passed_as
 from RattleDescriptions.Calls use Receiver, as_a_value, in_place
-from RattleDescriptions.Clauses {𝓁} use Arguments, farguments, fleft
+from RattleDescriptions.Clauses {𝓁} use Arguments, farguments, fensures*, fleft
 from RattleLanguage.Options use bind
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Types use Concrete
+from RattleLanguage.Types use Concrete, scalar
 from RattleLanguage.Value use Pointer, Value, from_values, next_value, no_values, ptr
 from RattleMemory.Result use required
 from RattleOwnership.Builtin {𝓁} use HasBuiltins, concretes, field_names, spread
@@ -37,24 +40,27 @@ from RattleOwnership.Formula {𝓁} use Formula, fown
 from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
 from RattleOwnership.Meaning {𝓁} use mean
 from RattleOwnership.Model use Model, listed, nil, pair
-from RattleOwnership.Name {𝓁} use Name, concrete_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, item as named_item
 from RattleOwnership.Observations.Observing use observed
 from RattleOwnership.Proofs.Lifetime use ⊑_static
+from RattleOwnership.References use scalar_model
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleOwnership.Values use non_null_type
+from RattleOwnership.Values use HasType, non_null_type
 from RattleSep.Obtaining use learn
 from RattleSep.Statements.Control {𝓁} use
-    Position, about, before_body, in_function, settled, to_go_on, to_return
+    Activation, Position, about, before_body, executing, in_function, settled, to_go_on, to_return
+from RattleSep.Statements.Scalars use typed_raw
 from RattleSep.Statements.Symbolic use Assigned, Typed, types_of, values_of
 from RattleSpecs.Contract {𝓁} use the_logic
 from RattleSpecs.Proofs.SepAssertion {𝓁} use
     add_emp, alone, along, first, forget, itself, mono, same, ◌⨾◌
 from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
 from RattleSpecs.Proofs.SepScript {𝓁} use
-    Hypotheses, begin, by, entailed, finish, have, held, hypothesis, update, ◌>>=◌, ◌>>◌
+    Hypotheses, Proof, begin, by, entailed, finish, have, held, hypothesis, update, ◌>>=◌, ◌>>◌
 from RattleTypes.Lifetime use ⊑_refl
-from RattleTypes.Observing use observed_both, observed_mono, observed_possible
+from RattleTypes.Observing use observed_both, observed_mono, observed_possible, observed_twice
 from RattleTyping.Context {𝓁} use
     Before, Context, Derivation, Evaluated, Past, Shows, all_alive, atoms_of, going_by_names,
     going_on, held_by, with_atoms, with_operand, with_operands
@@ -492,6 +498,25 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {subject : Sub
             | in_place _ ↦ itself
           ]
 
+  -- The execution at a return supplies the type of its actual MIR value.
+  typed_return : {X : Activation} {Γ : Hypotheses} {A : Assigned} {r : Value}
+      → (HasType X.frame.result r → Proof (executing X) Γ (A, about (to_return r) in_function))
+      → Proof (executing X) Γ (A, about (to_return r) in_function)
+  typed_return next = record {
+    it = record { it = λ begun l knows typed. (next typed).it.it begun l knows typed };
+  }
+
+  -- Scalar ownership ties the model to r. The return focus gives the separate fact
+  -- that r really is a pointer. Neither fact requires recovering provenance from m.
+  result_agrees : (T : Name) (c : Concrete) (m : Model) (r : Value)
+      → HasType c r
+      → ScalarFact T m r
+      → (m, r) ≡ starred_result T c m r
+  result_agrees (named_item _ zero _) (scalar Mir.Ty.raw_pointer) m r typed same =
+      let is_pointer = (typed_raw typed).0 in
+      λ i. ((sym same ∙ ap scalar_model is_pointer) i, is_pointer i)
+  result_agrees _ _ _ _ _ _ = refl
+
   -- The equation is `refl`.
   pub return_law : (T : Name) (starring : Option Starring)
       → T ≡ (own_clauses e).result
@@ -535,14 +560,23 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {subject : Sub
         guards = [];
         frame = Z.frame [] [];
       })
+      typed ← typed_return
+      actual ← obtain "operands" (first _)
+      have [ "operands" ] [ "value", "same" ] itself
+      fact ← learn [ "value" ] (scalar_fact T actual r)
+      have [ "same" ] [ "same", "result model" ] (observed_twice λ π. v π ≡ actual)
+      have [ "value", "same" ] [ "operands" ] (choosing _ actual itself ⨾ alone)
       update [ "tools", "variables" ] [ "tools", "rest" ] (take_it (atoms_of Γ ended))
       m ← obtain "rest" itself
       have [ "rest" ] [ "rest", "its model" ] itself
-      have [ "facts", "its model" ] [ "facts", "variables" ]
-          (observed_both now.Facts (λ π. w π ≡ m) ⨾ alone ⨾ mono itself forget)
+      let Both = λ (π : Ends). (w π ≡ m) × (v π ≡ actual)
+      have [ "its model", "result model" ] [ "both" ]
+          (observed_both (λ π. w π ≡ m) λ π. v π ≡ actual)
+      have [ "facts", "both" ] [ "facts", "variables" ]
+          (observed_both now.Facts Both ⨾ alone ⨾ mono itself forget)
       have [ "others" ] [ "receiver", "_", "others" ] (leaving_behind (base_others (givens e) emp))
       have [ "receiver", "rest", "others" ] [ "others" ] itself
-      let Known = λ (π : Ends). now.Facts π × (w π ≡ m)
+      let Known = λ (π : Ends). now.Facts π × Both π
       let Δ : Context = record Γ {
         variables = [];
         Facts = Known;
@@ -557,8 +591,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {subject : Sub
               begin [ "alive", "facts", "rest" ]
               found ← learn [ "facts" ] (observed_possible λ π. Known π × (v π ≡ result))
               let is_it : m ≡ result =
-                  sym found.1.0.1 ∙ (is_result found.0 found.1.0.0).lower ∙ found.1.1
-              finish [ "alive", "rest" ]
-                  (mono itself (along mean (ap resource is_it ∙ λ i. (is_starred i).2 result r))))
+                  sym found.1.0.1.0 ∙ (is_result found.0 found.1.0.0).lower ∙ found.1.1
+              let real : actual ≡ result = sym found.1.0.1.1 ∙ found.1.1
+              let agrees =
+                  result_agrees (own_clauses e).result (own_instance e).callable.result result r
+                    typed (transport (λ i. ScalarFact (is_its i) (real i) r) fact)
+              let post = fensures* e.arguments (own_instance e).callable.starred
+              finish [ "alive", "rest" ] (
+                  mono itself (
+                    along mean (
+                      ap resource is_it
+                      ∙ (λ i. resource (agrees i).0)
+                      ∙ (λ i. (is_starred i).2 result r)
+                      ∙ λ i. post (sym agrees i).0 (sym agrees i).1))))
           ended itself;
   }

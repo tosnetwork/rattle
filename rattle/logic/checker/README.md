@@ -1,5 +1,10 @@
 # The checker
 
+Copyright 2026 Anthropic PBC<br>
+Copyright 2026 TOS Network
+
+<!-- Modified by TOS Network in 2026. -->
+
 A generated proof gives this checker a derivation, as data. The checker tests that each rule applies, and reads off the goals that are left for the author. It is proved once, from the lemmas in `../typing`. So a function's theorem is an ordinary triple that doesn't mention it, and each rule can still be used by hand.
 
 ## Big ideas
@@ -20,6 +25,8 @@ A step that changes the lifetimes in a variable's type may first take the ties a
 A `by_hand` step hands some whole variables to the author, who proves one statement in the separation logic and gives them back. The rest of the function sees it as a call, with plain clauses that the author chooses. The statement has to end normally, so it can't `return` or leave an outer block.
 
 A variable may be a ghost, which has no local and owns any formula. A function's starred precondition starts as one, and its starred postcondition has to be one at a `return`. A `by_hand` step with no statement exchanges them. A plain call's callee may have an `ensures*`, which is forgotten.
+
+For a raw pointer result, an `ensures*` may use `result.address` directly or through a spec that reduces to it. The ghost carries the pointer's model, which records its address and any block. The return rule uses scalar ownership and the MIR type to show that this model belongs to the returned pointer. `FitsStarred` checks the ghost's formula against the clause on the actual pointer. A spec that needs function or table provenance can require a proof of the whole function by hand, since the model forgets those kinds of provenance.
 
 ## Lent fields
 

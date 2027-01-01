@@ -1,5 +1,7 @@
 -- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by TOS Network in 2026.
 
 -- What generated proofs use to state a proof by hand over source variables.
 mod Hands {𝓁} where
@@ -17,14 +19,14 @@ from RattleDescriptions.Calls use Receiver, as_a_value, in_place
 from RattleDescriptions.Clauses {𝓁} use Arguments, fensures*, frequires*
 from RattleDescriptions.Function {𝓁} use FunctionContract
 use RattleLanguage.Syntax as Mir
-from RattleLanguage.Types use Declarations
+from RattleLanguage.Types use Concrete, Declarations, scalar
 from RattleLanguage.Value use Pointer, Value, Values, ptr
 from RattleOwnership.Builtin {𝓁} use HasBuiltins, IsChar, is_for_char
 from RattleOwnership.Formula {𝓁} use Formula
 from RattleOwnership.Meaning {𝓁} use mean, own
 from RattleOwnership.Model use Model, left_of, number_of, right_of
 from RattleOwnership.Name {𝓁} use Name, args, item as named_item
-from RattleOwnership.References use HasBlock, pointer_model, scalar_model
+from RattleOwnership.References use HasBlock, pointer_from, pointer_model, scalar_model
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
 from RattleOwnership.Values use first_value, other_values, pointer_of
@@ -115,7 +117,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
   abbrev pub handed_variable : {Z : Scene} → Handed Z → Variable → Model → HandedVariable
   handed_variable h x m = record { address = h.addresses x; value = h.values x; model = m }
 
-  scalar_fact : (T : Name) (m : Model) (v : Value) → own T m v ⊢ truth (ScalarFact T m v)
+  pub scalar_fact : (T : Name) (m : Model) (v : Value) → own T m v ⊢ truth (ScalarFact T m v)
   scalar_fact (named_item _ zero _) m v =
       unpack _ _ _ B.scalars _
         λ b _. for_each λ it. give (its_model (IsChar (number_of m)) (is_for_char b) it)
@@ -145,6 +147,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
   passed_facts as_a_value parameters m values = scalar_facts parameters m values
   passed_facts (in_place _) _ _ _ = forget ⨾ give tt
 
+  abbrev representative : Concrete → Model → Value
+  representative (scalar Mir.Ty.raw_pointer) m = ptr (pointer_from m)
+  representative _ _ = Value.bool false
+
   mod _ {subject : Subject} (e : Entry subject) where
     -- A starred clause sees a pointer's value, and the checker keeps only its model. So for each
     -- parameter that is a scalar or a pointer, a proof by hand is told that the two agree.
@@ -165,9 +171,12 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
     abbrev pub rest_on_entry : Regions → Model → Formula
     rest_on_entry _ _ = frequires* e.arguments (own_instance e).callable.starred
 
+    -- A ghost carries the model only. FitsStarred still compares the clause on this
+    -- representative with the clause on the actual pointer, including its provenance.
     abbrev pub rest_on_return : Regions → Model → Formula
     rest_on_return _ result =
-        fensures* e.arguments (own_instance e).callable.starred result (Value.bool false)
+        fensures* e.arguments (own_instance e).callable.starred result
+          (representative (own_instance e).callable.result result)
 
     abbrev pub rest_between : RestOf subject.contract → Regions → Model → Formula
     rest_between rest _ _ = rest e.generics e.arguments
