@@ -69,6 +69,9 @@ first{index} : {{A : Type 0}} (file : ℕ → A) (blank : A)
     × (load sample{index} file blank (({base} + {entry}) - {base}) ≡ file {entry})
 first{index} file blank = entry_at_base sample{index} file blank {base} omega
 
+encoding{index} : entry_bytes {disp} omega ≡ {tuple(prefix)}
+encoding{index} = refl
+
 address{index} : (b : ℕ) → b + {size} ≤ 18446744073709551616
   → (b + {entry} + 7 + {disp} ≡ b + {imports})
     × (b + {entry} + 7 + {disp} + 16 ≡ b + {iat})

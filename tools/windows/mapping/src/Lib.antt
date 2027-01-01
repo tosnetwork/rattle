@@ -3,7 +3,7 @@
 
 -- Four-section console layout before the loader resolves imports.
 -- Positions are byte offsets. Only the import section moves in memory.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use cond
 from std.Path use refl, ◌≡◌
@@ -115,3 +115,11 @@ pub prefix_preserved :
     → resolve s (load s file blank) replacement (s.entry + offset) ≡ file (s.entry + offset)
 prefix_preserved s file blank replacement code offset small =
     resolved_text s file blank replacement (s.entry + offset) omega omega
+
+-- Canonical encoding of lea rcx,[rip+disp32] and lea r15,[rcx+16].
+-- Only the nonnegative half of signed disp32 is used by this profile.
+abbrev pub entry_bytes : (disp : ℕ) → disp < 2147483648 →
+    ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+entry_bytes disp fits =
+    (72, 141, 13, disp % 256, (disp / 256) % 256, (disp / 65536) % 256,
+     disp / 16777216, 76, 141, 121, 16)
