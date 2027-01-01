@@ -61,6 +61,28 @@ def probe(explicit, host_only, *, join_first=False):
 
 if __name__ == "__main__":
     print(sys.platform, platform.machine(), platform.version(), flush=True)
+    index = struct.pack("!I", int(sys.argv[1]))
+    for by_index, unicast in (
+        (False, False),
+        (True, False),
+        (False, True),
+        (True, True),
+    ):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as tx:
+            tx.bind((LOCAL, 0))
+            label = f"{by_index=} {unicast=}"
+            try:
+                tx.setsockopt(
+                    socket.IPPROTO_IP,
+                    socket.IP_MULTICAST_IF,
+                    index if by_index else socket.inet_aton(LOCAL),
+                )
+                if unicast:
+                    tx.setsockopt(socket.IPPROTO_IP, 31, index)
+                print(label, "configured")
+                print(label, "sent", tx.sendto(b"1", (GROUP, 40123)))
+            except OSError as error:
+                print(label, error)
     default = probe(True, False)
     local = probe(True, True)
     print("join before sending", flush=True)
