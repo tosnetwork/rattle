@@ -1,0 +1,111 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
+
+use ids::Class;
+use machine::{Scale, Width};
+use mid::{Addr, Base, BinOp, Func, Index, Inst, LaneOp, Operand, Reg, Term};
+use mid_func::build;
+use mid_func::operand::reg;
+use o3_passes::Tables;
+use refusal::Outcome;
+use simplify::{Effort, simplify};
+use support::run;
+
+fn addr(base: u32, disp: i32, scaled: bool) -> Addr {
+    let base = Base::Reg { reg: Reg { id: base } };
+    let index = if scaled {
+        Index::Scaled { reg: Reg { id: 2 }, scale: Scale::X8 }
+    } else {
+        Index::None
+    };
+    Addr { base, index, disp }
+}
+
+fn write(f: &mut Func, len: u32, shift: i32, change: u32) {
+    build::clear(f);
+    for _ in 0..3 {
+        let param = build::fresh(f, Class::Int);
+        build::push_result(f, param);
+    }
+    f.params = run::from(0, 3);
+    let entry = build::label(f);
+    build::start(f, entry);
+    for group in 0..2 {
+        for k in 0..len {
+            let dst = build::fresh(f, Class::Float);
+            let mut disp = 8 * (k as i32 - if group == 0 { shift } else { 0 });
+            let mid = group == 1 && k == len / 2;
+            let w = if mid && change == 1 { Width::W32 } else { Width::W64 };
+            let base = if mid && change == 2 { 1 } else { 0 };
+            if mid && change == 4 { disp += 4; }
+            let addr = addr(base, disp, mid && change == 3);
+            build::push(f, Inst::Load { w, dst, addr });
+        }
+    }
+    for k in 0..2 * len {
+        let dst = Reg { id: k + 3 };
+        let op = LaneOp::Each { op: BinOp::Add };
+        build::push(f, Inst::Lanes { op, w: Width::W16, dst, lhs: reg(dst), rhs: reg(dst) });
+    }
+    for k in 0..2 * len {
+        let src = reg(Reg { id: k + 3 });
+        let addr = addr(1, 8 * k as i32, false);
+        build::push(f, Inst::Store { w: Width::W64, addr, src });
+    }
+    build::end(f, entry, Term::Return { values: run::EMPTY });
+}
+
+fn id(x: Operand) -> u32 {
+    let Operand::Reg { reg } = x else { panic!("unexpected immediate") };
+    reg.id
+}
+
+fn show(a: Addr) {
+    let Base::Reg { reg } = a.base else { panic!("unexpected frame") };
+    match a.index {
+        Index::None => println!("{} _ {}", reg.id, a.disp),
+        Index::Scaled { reg: index, scale } => println!("{} {} {} {}", reg.id, index.id, scale as u32, a.disp),
+    }
+}
+
+fn dump(f: &Func) {
+    assert!(!f.full && f.nblocks == 1 && f.ncases == 0 && f.noperands == 0);
+    assert!(f.blocks[0].insts.first == 0 && f.blocks[0].insts.len as usize == f.ninsts);
+    let Term::Return { values } = f.blocks[0].term else { panic!("unexpected terminator") };
+    println!("{} {} {} {} {} {} {}", f.ninsts, f.area, f.nregs, f.params.first, f.params.len, values.first, values.len);
+    for r in &f.results[..f.nresults] { println!("param {}", r.id); }
+    for c in &f.classes[..f.nregs] { println!("class {}", *c as u32); }
+    for row in 0..f.ninsts {
+        match f.insts[row] {
+            Inst::Load { w, dst, addr } => { println!("load {} {}", w as u32, dst.id); show(addr); }
+            Inst::Store { w, addr, src } => { println!("store {} {}", w as u32, id(src)); show(addr); }
+            Inst::Lanes { op: LaneOp::Each { op }, w, dst, lhs, rhs } =>
+                println!("lanes {} {} {} {} {}", op as u32, w as u32, dst.id, id(lhs), id(rhs)),
+            Inst::Move { dst, src } => println!("move {} {}", dst.id, id(src)),
+            Inst::Nop => println!("nop"),
+            _ => panic!("unhandled instruction"),
+        }
+    }
+}
+
+fn case(t: &mut Tables, len: u32, shift: i32, change: u32, show_ir: bool) {
+    write(t.function, len, shift, change);
+    let effort = Effort { unrolls: false, vectorizes: true, parts_exits: false, unroll_growth: 0 };
+    let result = simplify(t.function, t.middle.spare, t.middle.saved, t.middle.simplify,
+        t.equations, effort, x64_select::lane_set());
+    assert!(matches!(result, Outcome::Ok));
+    if show_ir { dump(t.function); }
+}
+
+fn main() {
+    let mut tables = o3_worker::zeroed::tables().unwrap();
+    let len = std::env::args().nth(1).unwrap().parse::<u32>().unwrap();
+    let shift = std::env::args().nth(2).unwrap().parse::<i32>().unwrap();
+    let change = std::env::args().nth(3).unwrap().parse::<u32>().unwrap();
+    let times = std::env::args().nth(4).unwrap().parse::<usize>().unwrap();
+    for i in 0..times {
+        case(&mut tables.passes, len, shift, change, i == 0);
+    }
+}

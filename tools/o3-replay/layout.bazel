@@ -1,0 +1,15 @@
+# Copyright 2026 TOS Network
+load("//bazel:rules.bzl", "rattle_binary")
+rattle_binary(
+    name = "tag_bench",
+    o3 = True,
+    fallback = False,
+    proved = False,
+    const_eval = True,
+    deps = [
+        "//compiler/backend/abi/layout",
+        "//compiler/backend/abi/layout/tests:layout_tests",
+        "//compiler/mir",
+        "//library/std",
+    ],
+)

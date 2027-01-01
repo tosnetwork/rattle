@@ -1,0 +1,70 @@
+// Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
+// SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
+
+use std::io::Write;
+use ids::{At, Case, Class, Label};
+use mid::{Block, Operand, Otherwise, Reg, Term};
+use o3_graph::{Callee, EMPTY, Graph, Target, between};
+use o3_pipeline::{Options, optimize};
+
+fn raw_key(index: usize, dims: usize) -> u64 {
+    let axes = [0, 2, 5, 8, 10, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 63];
+    let mut word = (1u64 << 60) | (1u64 << 3);
+    for i in 0..dims.min(17) {
+        if (index >> i) & 1 != 0 {
+            word |= 1u64 << axes[i];
+        }
+    }
+    word
+}
+
+fn label_for(index: usize, dims: usize) -> u64 {
+    let center = 0x15addausize & ((1usize << dims) - 1);
+    if (index ^ center).count_ones() as usize >= dims / 2 { 7 } else { 11 }
+}
+
+fn table(dims: usize, stuck: bool) -> Graph {
+    let mut g = Graph::new();
+    let on = Reg { id: 0 };
+    g.classes.push(Class::Int);
+    g.results.push(on);
+    g.parameters = between(0, 1);
+    g.locations = vec![At::Gpr { n: 7 }, At::Gpr { n: 0 }];
+    g.callees.push(Callee {
+        target: Target::Code, parameters: between(0, 1), results: between(1, 2), leaves: false,
+    });
+    let n = 1usize << dims;
+    for j in 0..n {
+        let k = (j.wrapping_mul(0x9e37_79b9usize) + 173) & (n - 1);
+        let id = if label_for(k, dims) == 7 { 1u32 } else { 2u32 };
+        g.cases.push(Case { key: raw_key(k, dims), to: Label { id } });
+    }
+    let otherwise = if stuck { Otherwise::Stuck } else { Otherwise::Goto { to: Label { id: 3 } } };
+    let term = Term::Switch { on, cases: between(0, n), otherwise };
+    g.blocks.push(Block { insts: EMPTY, term });
+    let answers = [7u64, 11, 19];
+    for j in 0..(if stuck { 2usize } else { 3usize }) {
+        g.operands.push(Operand::Imm { bits: answers[j] });
+        let term = Term::Return { values: between(j, j + 1) };
+        g.blocks.push(Block { insts: EMPTY, term });
+    }
+    g
+}
+
+fn main() {
+    let dims = std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    let stuck = std::env::args().nth(2).unwrap().parse::<usize>().unwrap() == 1;
+    let times = std::env::args().nth(3).unwrap().parse::<usize>().unwrap();
+    let mut all = o3_worker::zeroed::tables().unwrap();
+    let input = table(dims, stuck);
+    let dump = std::env::args().nth(4).is_some();
+    let mut total = 0usize;
+    for _ in 0..times {
+        let body = optimize(&input, Options::usual(), &mut all).expect("pipeline declined");
+        if dump { std::io::stdout().write_all(body.bytes()).unwrap(); }
+        total += body.bytes().len();
+    }
+    if !dump { println!("{}", total); }
+}
