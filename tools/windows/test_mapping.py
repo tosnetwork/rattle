@@ -68,6 +68,19 @@ def fixture():
     return data
 
 
+def startup_fixture():
+    data = fixture()
+    for table in (0x4010, 0x40E8):
+        pack_into("<Q", data, table, 0x101C0)
+    data[0x41C2:0x41CD] = b"ExitProcess"
+    entry = 0x2000
+    data[entry + 57 : entry + 81] = bytes.fromhex(
+        "89c083f8400f8364030000498947f86548891cc580140000"
+    )
+    data[entry + 936 : entry + 946] = bytes.fromhex("b90100000041ff170f0b")
+    return data
+
+
 class MappingTests(unittest.TestCase):
     def test_layout(self):
         data = fixture()
@@ -174,7 +187,7 @@ class MappingTests(unittest.TestCase):
             self.assertIn(b"TypeMismatch", refused.stdout)
 
     @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
-    def test_tls_memory(self):
+    def test_startup_transitions(self):
         from check_mapping import HERE, PROJECT
 
         # The low DWORD is 63. The index cell starts at 9992 and the
@@ -194,6 +207,16 @@ class MappingTests(unittest.TestCase):
                 rows.append(
                     (f"tls_mem little untouched 10000 0 {raw} 4660 {addr}", value)
                 )
+        # Each missing capability must divert execution to old_processor.
+        minimal = [7, 0x38C01000, 6, 296, 32]
+        for regs in (minimal, [8, *minimal[1:]], [0xFFFFFFFF] * 5):
+            rows.append(("cpu_pc 8192 " + " ".join(map(str, regs)), 8380))
+        for register, mask in enumerate(minimal):
+            for bit in range(32):
+                if mask & (1 << bit):
+                    regs = minimal.copy()
+                    regs[register] ^= 1 << bit
+                    rows.append(("cpu_pc 8192 " + " ".join(map(str, regs)), 8851))
         claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
         for index, (expr, value) in enumerate(rows):
             claims += f"vector{index} : {expr} ≡ {value}\nvector{index} = refl\n"
@@ -237,15 +260,8 @@ class MappingTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
     def test_tls_result(self):
-        data = fixture()
-        for table in (0x4010, 0x40E8):
-            pack_into("<Q", data, table, 0x101C0)
-        data[0x41C2:0x41CD] = b"ExitProcess"
+        data = startup_fixture()
         entry = 0x2000
-        data[entry + 57 : entry + 81] = bytes.fromhex(
-            "89c083f8400f8364030000498947f86548891cc580140000"
-        )
-        data[entry + 936 : entry + 946] = bytes.fromhex("b90100000041ff170f0b")
         with TemporaryDirectory() as folder:
             sample = Path(folder) / "startup.exe"
             cmd = [
@@ -278,6 +294,62 @@ class MappingTests(unittest.TestCase):
                     self.assertEqual(refused.returncode, 1)
                     self.assertIn(name, refused.stdout)
                     self.assertIn(b"TypeMismatch", refused.stdout)
+
+    @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
+    def test_cpu_start(self):
+        data = startup_fixture()
+        for table in (0x4010, 0x40E8):
+            pack_into("<Q", data, table + 80, 0x101D0)
+            pack_into("<Q", data, table + 144, 0x101E0)
+        data[0x41D2:0x41DE] = b"GetStdHandle"
+        data[0x41E2:0x41EE] = b"SetErrorMode"
+        entry = 0x2000
+        data[entry + 81 : entry + 200] = bytes.fromhex(
+            "4889dd31c00fa283f8070f8232020000"
+            "b8010000000fa281e10010c03881f90010c0380f8519020000"
+            "31c90f01d083e00683f8060f8508020000"
+            "b80700000031c90fa281e32801000081fb280100000f85ed010000"
+            "b8010000800fa2f7c1200000000f84da010000"
+            "4889ebb90380000041ff9790000000"
+        )
+        data[entry + 659 : entry + 668] = bytes.fromhex("b9f4ffffff41ff5750")
+        with TemporaryDirectory() as folder:
+            sample = Path(folder) / "cpu.exe"
+            cmd = [
+                sys.executable,
+                "-B",
+                Path(__file__).with_name("check_mapping.py"),
+                "--cpu-start",
+                "--antt",
+                os.environ["MAPPING_ANTT"],
+                sample,
+            ]
+            sample.write_bytes(data)
+            subprocess.run(cmd, check=True)
+            for offset, name in [
+                (57, "returnBytes"),
+                (93, "cpuBytes_top"),
+                (106, "cpuBytes_one"),
+                (129, "cpuBytes_state"),
+                (162, "cpuBytes_seven"),
+                (180, "cpuBytes_ext"),
+                (196, "cpuBytes_ready"),
+                (667, "cpuBytes_old"),
+                (None, "cpuSlotSetErrorMode"),
+            ]:
+                with self.subTest(offset=offset):
+                    altered = data.copy()
+                    if offset is None:
+                        for table in (0x4010, 0x40E8):
+                            pack_into("<QQ", altered, table + 144, 0x10198, 0x101E0)
+                    else:
+                        altered[entry + offset] ^= 1
+                    check_image(altered)
+                    sample.write_bytes(altered)
+                    result = subprocess.run(cmd, check=False, capture_output=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn((name + "0").encode(), result.stdout)
+                    self.assertIn(b"TypeMismatch", result.stdout)
 
     def test_tls_name(self):
         from check_mapping import instance

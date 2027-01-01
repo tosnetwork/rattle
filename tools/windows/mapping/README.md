@@ -174,3 +174,25 @@ The memory regression checks 19 expressions including the last slot,
 an index with nonzero high bits, the first invalid index and the failure
 sentinel. It also checks that changing the cutoff or reversing byte
 order breaks the proofs or examples.
+
+### Processor checks after TLS setup
+
+Use `--cpu-start` for stages 2 and 3 and locally linked bank images.
+It includes `--tls-result`. Starting at entry + 81 after the two stores,
+the model takes the observed maximum basic CPUID leaf, leaf 1 ECX,
+XCR0 low word (32 bits), leaf 7 subleaf 0 EBX and extended leaf
+0x80000001 ECX. The basic maximum must be at least 7. The remaining
+values must contain masks 0x38c01000, 6, 0x128 and 0x20 respectively.
+Extra bits are allowed. A passing check reaches entry + 188 after the
+RBX restore instruction. Each failed check branches to entry + 659.
+
+For each image AnTT checks the instruction bytes, including the five
+relative displacements, and the call sequences for SetErrorMode and
+GetStdHandle. It checks the import slot positions and proves that the TLS
+writes preserve those slots and the intervening startup text. Import names
+come from the Python PE reader. As above, the decoder and instruction
+meanings are trusted. Assume uninterrupted execution and that reached
+queries return normally. The code does not check the maximum extended
+leaf. These predicates describe the observations the routine tests.
+They do not certify complete ISA support, prove register preservation,
+or model execution inside the imports or the rest of the error handler.
