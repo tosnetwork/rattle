@@ -317,3 +317,25 @@ digest establishes file identity, not compiler correctness.
 The direct `arm_driver.ps1 -Link -Backend` route still works in one
 invocation with a local checker. Run `test_arm_handoff.ps1` with
 PowerShell 7.4 to check the file validation independently.
+
+### Transfer the unproved ARM64 preview
+
+With the manual command input, the build compares the three compiler
+images again and packages the last image, seven adjacent libraries,
+Vec example, notices and SHA256SUMS. It writes the ZIP twice with
+fixed metadata and requires identical bytes. The artifact expires in
+one day. This is a test artifact and has no independent signature.
+
+A separate Windows ARM64 job checks out only the acceptance script.
+It rejects the builder VM identity, checks the archive against the
+builder digest, verifies the listed files and source revision, then
+builds from a Unicode directory before and after moving the kit.
+The consumer restricts PATH to System32. It compares both PE images
+and expects both runs to return 42. This tests relocation without
+putting developer tools on PATH. It leaves network isolation and
+operation on an unmanaged Windows installation open.
+
+Use `accept-arm-preview.ps1 -Archive <zip> -Revision <commit> -Digest <hash>`
+with PowerShell 7.4 on Windows ARM64. The optional `-VerifyOnly` skips
+execution and permits a cross-host integrity check. Only use artifacts
+from trusted builds. See [the bundled guide](ARM64-KIT.md).

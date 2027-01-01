@@ -119,6 +119,10 @@ jobs:
 
   backend:
     needs: proof
+    outputs:
+      digest: ${{ steps.preview.outputs.digest }}
+      builder: ${{ steps.preview.outputs.builder }}
+      artifact: ${{ steps.preview.outputs.artifact }}
     if: inputs.command || inputs.self_build || inputs.backend
     runs-on: windows-11-arm
     timeout-minutes: 360
@@ -149,3 +153,50 @@ jobs:
             throw "Expected pinned LLVM reader, got $actual"
           }
           ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -DriverInput "$env:RUNNER_TEMP/handoff/arm-driver.exe" -ExpectedHash $env:DRIVER_SHA -Link -Backend -SelfBuild:($env:SELF_BUILD -eq 'true') -BuildCommand:($env:BUILD_COMMAND -eq 'true')
+      - name: Package the unproved ARM64 command
+        id: preview
+        if: inputs.command
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          if ($vm -eq [guid]::Empty) { throw 'Missing builder identity' }
+          $zip = "$env:RUNNER_TEMP/rattle-arm64-windows.zip"
+          $digest = python -B tools/windows/arm_package.py "$env:RUNNER_TEMP/rt" $env:GITHUB_SHA $zip
+          if ($digest -cnotmatch '^[a-f0-9]{64}$') { throw 'Unexpected digest' }
+          Write-Host "ARM64 preview SHA256 $digest"
+          "digest=$digest" >> $env:GITHUB_OUTPUT
+          "builder=$vm" >> $env:GITHUB_OUTPUT
+          "artifact=unproved-arm64-preview-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.command
+        with:
+          name: ${{ steps.preview.outputs.artifact }}
+          path: ${{ runner.temp }}/rattle-arm64-windows.zip
+          if-no-files-found: error
+          retention-days: 1
+  consumer:
+    needs: backend
+    if: inputs.command
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/windows/accept-arm-preview.ps1
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.backend.outputs.artifact }}
+          path: ${{ runner.temp }}/transfer
+      - name: Build and run with the relocated command on another ARM64 host
+        shell: pwsh
+        env:
+          BUILDER: ${{ needs.backend.outputs.builder }}
+          DIGEST: ${{ needs.backend.outputs.digest }}
+        run: |
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          if ($vm -eq [guid]::Empty -or $vm -eq [guid]$env:BUILDER) { throw 'Need a distinct consumer VM' }
+          ./tools/windows/accept-arm-preview.ps1 -Archive "$env:RUNNER_TEMP/transfer/rattle-arm64-windows.zip" -Digest $env:DIGEST -Revision $env:GITHUB_SHA
