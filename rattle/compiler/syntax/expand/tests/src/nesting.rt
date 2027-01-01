@@ -365,12 +365,12 @@ fn a_forwarded_expression_still_has_to_be_a_pattern_when_used() {
     assert!(expand(rules, "start 7").is_ok());
     assert!(expand(rules, "LIMIT ,").is_ok());
     for input in ["start LIMIT", "start [1]", "start 1 + 1"] {
-        assert!(expand(rules, input).is_err(), "{input}");
+        assert!(matches!(expand(rules, input), Err(Error::Syntax(_))), "{input}");
     }
 
     // Keep expression paths valid at either end of a range.
     let range = "{ ($e:expr) => { fn f($e..=10: u8, 0..=$e: u8) {} } }";
     assert!(expand(range, "LIMIT").is_ok());
     assert!(expand(range, "7").is_ok());
-    assert!(expand(range, "1 + 1").is_err());
+    assert!(matches!(expand(range, "1 + 1"), Err(Error::Syntax(_))));
 }
