@@ -339,3 +339,34 @@ Use `accept-arm-preview.ps1 -Archive <zip> -Revision <commit> -Digest <hash>`
 with PowerShell 7.4 on Windows ARM64. The optional `-VerifyOnly` skips
 execution and permits a cross-host integrity check. Only use artifacts
 from trusted builds. See [the bundled guide](ARM64-KIT.md).
+
+### Check Linux contracts on a Windows ARM64 host
+
+With the manual command input the native job also builds an experimental
+proof host. After the command probe, from the repository root run the
+following once per disposable export with the same Rust toolchain and
+LLVM MinGW tools on PATH.
+
+```powershell
+python -B tools/windows/arm_proof.py C:/driver antt/target/release/antt.exe
+```
+
+The [community proof command](https://github.com/anthropics/rattle/tree/8d3ca7598/rattle/windows-arm64/native/prove)
+supplies the source projection. The harness adapts it to the TOS
+diagnostics and output preparation. It restores the x86-64 Linux
+target in a private driver copy, while the compiler builds the tools
+themselves for ARM64 Windows. The proof graph uses the original ABI
+tables separately from the ARM64 backend's crate of the same name.
+
+The command generates Rust shims from the same interfaces. Cargo
+builds the adjacent AnTT DLL from the locked facade dependencies.
+The harness compares the PE imports against DLL exports with
+llvm-readobj, then checks Linux logic, contracts, a valid theorem,
+proof holes, stale inputs, and a false claim. An explicit Windows
+target must fail before replacing a previous output.
+
+Trust the compiler, graph projection, native AnTT extensions, foreign
+call adapters and DLL loader. Import names alone do not establish ABI
+correctness. The checked program targets x86-64 Linux. This test does
+not issue a Windows executable verdict or add proof tools to the
+portable preview.
