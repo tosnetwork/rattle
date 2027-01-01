@@ -5518,6 +5518,9 @@ fn kernel_thread_refused(why: &std::io::Error) -> String {
         "cannot start antt's working thread, which reserves {gib} GiB of address space for its \
          stack: {why}"
     );
+    if cfg!(windows) {
+        return head;
+    }
     let Some(limit) = antt_terms::address_space_limit() else {
         return format!(
             "{head}. This process has no address-space limit (ulimit -v), so a limit on threads \

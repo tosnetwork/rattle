@@ -318,6 +318,25 @@ struct InFolders {
     unlisted: Vec<u32>,
 }
 
+/// Holds a folder open, so that another in its place can be told from it.
+#[cfg(unix)]
+fn hold_open(folder: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(folder)
+}
+
+/// While it is held, others may read the folder and write in it, but neither delete nor rename it.
+#[cfg(windows)]
+fn hold_open(folder: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const SHARE_READ_AND_WRITE: u32 = 1 | 2;
+    // Without this flag, Windows opens only files.
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    (std::fs::OpenOptions::new().read(true))
+        .share_mode(SHARE_READ_AND_WRITE)
+        .custom_flags(BACKUP_SEMANTICS)
+        .open(folder)
+}
+
 /// All of them, in the order of the host's list.
 impl std::ops::Deref for Lower {
     type Target = [Below];
@@ -331,7 +350,7 @@ impl Lower {
         // (the system may let a process open only a few files, and the check needs some to read with)
         let mut room = 0..128;
         let folder = |b: &Below| {
-            let open = || (room.next()).and_then(|_| std::fs::File::open(b.dir.join(CARRIED)).ok());
+            let open = || (room.next()).and_then(|_| hold_open(&b.dir.join(CARRIED)).ok());
             (b.archive.is_none() && b.is_a_steps()).then(open)
         };
         let folders = below.iter().map(folder).collect();
@@ -368,6 +387,16 @@ impl Lower {
 
     /// Whether each of `folders` is still the one at its path. A step replaces its folder by a rename ([`put_the_parts`]), and a new folder cannot take the inode of one that is held open, so
     /// one that was replaced and made again is seen. `unheld`: the answer for one that could not be held open.
+    #[cfg(windows)]
+    pub(crate) fn folders_have_stayed(&self, unheld: bool) -> bool {
+        // Windows neither renames nor removes a folder that [`hold_open`] holds.
+        self.folders
+            .iter()
+            .flatten()
+            .all(|it| it.is_some() || unheld)
+    }
+
+    #[cfg(unix)]
     pub(crate) fn folders_have_stayed(&self, unheld: bool) -> bool {
         use std::os::unix::fs::MetadataExt as _;
         let number = |it: std::fs::Metadata| (it.dev(), it.ino());
@@ -1285,6 +1314,36 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A folder that a check reads stays, or the check sees that it didn't: Windows keeps others from replacing it, and elsewhere its number tells.
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn a_folder_that_was_replaced_is_no_folder_that_stayed() {
+        let dir = std::env::temp_dir().join(format!("antt-held-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join(super::CARRIED);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let below = super::Below {
+            dir: dir.clone(),
+            modules: Default::default(),
+            under: Default::default(),
+            archive: None,
+        };
+        let lower = super::Lower::of(&[below]);
+        assert!(lower.folders_have_stayed(false));
+        std::fs::write(folder.join("new"), "").expect("others may write in it");
+        assert!(lower.folders_have_stayed(false));
+
+        let moved = std::fs::rename(&folder, dir.join("old"));
+        assert_eq!(moved.is_ok(), cfg!(unix));
+        if moved.is_ok() {
+            std::fs::create_dir(&folder).expect("another folder");
+        }
+        assert_eq!(lower.folders_have_stayed(false), cfg!(windows));
+        drop(lower);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!dir.exists(), "nothing holds the folder any longer");
     }
 
     /// The index gives what a look at each directory gives, in the order asked for.

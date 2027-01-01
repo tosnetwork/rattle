@@ -17,13 +17,13 @@
 //! A program that links antt and runs its work by `antt_terms::with_large_stack` calls [`run`] in its
 //! place.
 //!
-//! Linux and macOS ([`resident`]). Other systems have no watcher.
+//! Linux, Windows and macOS ([`resident`]). Other systems have no watcher.
 //! On macOS the default limit is nine tenths of physical memory. The free memory estimate
 //! for scheduling ([`left`]) remains unavailable.
 #![forbid(unsafe_code)]
 
 use std::fs::File;
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
 use std::io::Read;
 use std::path::Path;
 #[cfg(test)]
@@ -67,15 +67,15 @@ impl Hold {
 /// The bytes of memory that this process holds resident, if the system says.
 /// It allocates nothing and takes no lock, so a host's `fork` on another thread cannot catch it holding one.
 pub fn resident() -> Option<u64> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     return antt_process_sys::resident_bytes();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     resident_kib(File::open("/proc/self/status").ok()?)?.checked_mul(1024)
 }
 
 /// Read VmRSS in KiB without allocating. A long Groups line can push the field
 /// past the first read, and a short read may split the key or its value.
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
 fn resident_kib(mut text: impl Read) -> Option<u64> {
     let key = b"VmRSS:";
     let mut piece = [0u8; 4096];
@@ -136,6 +136,9 @@ pub fn left(limit: u64) -> Option<u64> {
 }
 
 fn address_space_left() -> Option<u64> {
+    if cfg!(windows) {
+        return None;
+    }
     let limit = kib_after(
         &std::fs::read("/proc/self/limits").ok()?,
         b"Max address space",
@@ -202,6 +205,17 @@ fn given_up(stat: &[u8], cached: &[&[u8]]) -> u64 {
 /// Pages of files, and the kernel's caches of their names and places, as cgroup v2 names them.
 const CACHED_V2: &[&[u8]] = &[b"active_file ", b"inactive_file ", b"slab_reclaimable "];
 
+#[cfg(windows)]
+fn of_the_machine(key: &[u8]) -> Option<u64> {
+    let (total, available) = antt_process_sys::physical_bytes()?;
+    match key {
+        b"MemTotal:" => Some(total),
+        b"MemAvailable:" => Some(available),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
 fn of_the_machine(key: &[u8]) -> Option<u64> {
     kib_after(&std::fs::read("/proc/meminfo").ok()?, key)?.checked_mul(1024)
 }
@@ -222,7 +236,14 @@ struct Group {
 
 /// Reads `file` from its start into `text`, and says how many bytes came.
 fn said(file: &File, text: &mut [u8]) -> Option<usize> {
-    std::os::unix::fs::FileExt::read_at(file, text, 0).ok()
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::FileExt::seek_read(file, text, 0).ok()
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::FileExt::read_at(file, text, 0).ok()
+    }
 }
 
 fn number(file: &File) -> Option<u64> {
@@ -268,6 +289,9 @@ type Found = (Arc<[Group]>, String, Instant, u32);
 
 /// The control groups that this process stands in. They are opened again if the process has moved, if one of them has gone, after sixty looks (a file may have come, or failed to open), and by a thread that finds `FOUND` held.
 fn groups() -> Arc<[Group]> {
+    if cfg!(windows) {
+        return Arc::default();
+    }
     // (one for the process, since hosts call `left`, `free` and `default_limit`, which take no state)
     static FOUND: Mutex<Option<Found>> = Mutex::new(None);
     let named = || std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
@@ -349,7 +373,8 @@ impl Drop for Wake {
 /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
 ///
 /// If a sample is unavailable this thread warns once on standard error and keeps trying.
-/// With no limit (`u64::MAX`) it just waits. While watching, it allocates nothing and takes
+/// Windows refuses to start if it cannot measure a finite limit. Later warnings there run on a separate thread.
+/// With no limit (`u64::MAX`) it just waits. While watching on Unix, it allocates nothing and takes
 /// no lock, so a host's work may `fork`.
 pub fn run<T: Send + 'static>(
     thread: Builder,
@@ -357,7 +382,22 @@ pub fn run<T: Send + 'static>(
     over: impl FnOnce(u64),
     work: impl FnOnce(Hold) -> T + Send + 'static,
 ) -> std::io::Result<std::thread::Result<T>> {
+    #[cfg(windows)]
+    if limit != u64::MAX && resident().is_none() {
+        return Err(std::io::Error::other(
+            "cannot read the Windows working set to enforce --process-memory",
+        ));
+    }
     run_measuring(thread, limit, over, work, resident, || {
+        #[cfg(windows)]
+        {
+            // A full redirected pipe must not stall the watcher. Try at most
+            // one diagnostic thread, and keep sampling even if it cannot start.
+            let _ = Builder::new().spawn(|| {
+                use std::io::Write;
+                let _ = std::io::stderr().write_all(b"warning: cannot read the Windows working set. The --process-memory limit cannot be enforced until a reading succeeds.\n");
+            });
+        }
         #[cfg(unix)]
         antt_process_sys::try_stderr(
             "warning: cannot read resident memory. The --process-memory limit cannot be enforced until a reading succeeds.\n",
@@ -414,7 +454,7 @@ mod tests {
 
     /// A test holds this lock while it relies on [`resident`] or changes it by tens of MB. All the tests here run in one process
     /// and [`resident`] counts them all, so memory that one takes or frees between another's two readings spoils its sums.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn alone_with_what_is_resident() -> std::sync::MutexGuard<'static, ()> {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
@@ -606,7 +646,7 @@ mod tests {
 
     /// What the system says moves with what the process touches, and reserving address space does not move it.
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     fn what_is_touched_is_seen_and_what_is_reserved_is_not() {
         let _alone = alone_with_what_is_resident();
         let before = resident().expect("the system says");
