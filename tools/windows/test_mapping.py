@@ -45,6 +45,15 @@ def fixture():
             4096 * (index + 1),
             rights,
         )
+    # lea rcx,[rip+disp32] followed by lea r15,[rcx+16].
+    pack_into(
+        "<3si4s",
+        data,
+        0x2000,
+        bytes.fromhex("488d0d"),
+        0x10000 - 0x2007,
+        bytes.fromhex("4c8d7910"),
+    )
     pack_into("<Q", data, 0x4010, 0x10058)
     pack_into("<IIIII", data, 0x4020, 0x10048, 0, 0, 0x10060, 0x10010)
     pack_into("<Q", data, 0x4048, 0x10058)
@@ -71,6 +80,19 @@ class MappingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     check_image(broken)
 
+    def test_entry_prefix(self):
+        from check_mapping import instance
+
+        data = fixture()
+        instance(data, 0)
+        for i in (0, 1, 2, 6, 7, 8, 9, 10):
+            with self.subTest(i=i):
+                broken = data.copy()
+                broken[0x2000 + i] ^= 128
+                check_image(broken)
+                with self.assertRaisesRegex(ValueError, "entry prefix"):
+                    instance(broken, 0)
+
     @unittest.skipUnless(
         os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT to run the proof pair"
     )
@@ -95,3 +117,14 @@ class MappingTests(unittest.TestCase):
             self.assertEqual(refused.returncode, 1)
             self.assertIn(b"TacticRefused", refused.stdout)
             self.assertIn(b"first0", refused.stdout)
+
+            # A stale RIP-relative displacement still has the expected
+            # opcodes and layout, but no longer reaches the runtime cell.
+            data = fixture()
+            data[0x2003] ^= 1
+            check_image(data)
+            sample.write_bytes(data)
+            refused = subprocess.run(cmd, check=False, capture_output=True)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(b"address0", refused.stdout)
+            self.assertIn(b"TypeMismatch", refused.stdout)
