@@ -89,7 +89,7 @@ layout. See [its trust boundary](mapping/README.md).
 Set-Location C:\rt
 $out = 'rattle\build\windows-native'
 python -B tools/windows/check_mapping.py --antt C:\rt\antt\target\debug\antt.exe "$out\stage1.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
-python -B tools/windows/check_abi.py
+python -B tools/windows/check_abi.py --antt C:\rt\antt\target\debug\antt.exe
 ```
 
 The ABI test builds a DLL twice with MSVC, once as C and once as C++
@@ -97,7 +97,10 @@ with a C interface. The third-stage Rattle compiler builds each caller
 in Dev, explicit `--baseline` and `-O3` modes. Each direction checks mixed integer and floating
 arguments, stack arguments, a 24-byte structure passed and returned by
 value, and synchronous callbacks. A separate link must reject a missing
-export. These examples do not establish the complete calling convention.
+export. AnTT checks the [outgoing stack layout](mapping/README.md)
+of all six caller images. The regression also changes an immediate in
+a copy of the C baseline executable and requires a proof failure. These
+examples do not establish the complete calling convention.
 
 ## Checking Rattle contracts on the Windows host
 
