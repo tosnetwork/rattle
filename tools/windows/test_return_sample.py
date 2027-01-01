@@ -186,6 +186,16 @@ class TestReturn(unittest.TestCase):
             b"exitRequest0",
         )
 
+    def test_wrong_ret_precondition(self):
+        # Leave the RET destination and execution unchanged. Check a
+        # different stack word only in its execution precondition.
+        self.reject_frame_change(
+            "CanExecute Ret _ s = IsUserAddress (load 8 (s.register Rsp) s.bytes)",
+            "CanExecute Ret _ s = IsUserAddress (load 8 (s.register Rsp + 8) s.bytes)",
+            b"frame_returns",
+            b"exitRequest0",
+        )
+
     def test_wrong_entry_stack(self):
         # Supply the caller's stack instead of the nested stack at CMP.
         self.reject_frame_change(

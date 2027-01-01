@@ -147,12 +147,16 @@ frame_entries m s bp ax caller nested first second limit room low =
        snapshot_ok (s - 88) (s - 8) (s - 88) nested second limit b omega omega ∙
        rw (inner_top, inner_bp, nested_slot) refl)
 
-abbrev finish : View → ℕ × View
-finish v =
+abbrev beforeRet : View → Core
+beforeRet v =
     let a = execute spillAx 0 0 (core v) in
     let b = execute reloadAx 0 0 a in
     let c = execute restoreSp 0 0 b in
-    let d = execute restoreBp 0 0 c in
+    execute restoreBp 0 0 c
+
+abbrev finish : View → ℕ × View
+finish v =
+    let d = beforeRet v in
     (destination Ret 0 d, view (execute Ret 0 0 d))
 
 finish_ok : (sp bp ax : ℕ) (m : ℕ → ℕ)
@@ -229,6 +233,28 @@ frame_run m s bp ax caller nested first second value room low (_, saved, back, p
         λ v. resume (finish (view (execute (MovAbs Rax value) 0 0 (core v)))) in
     ap (λ v. body (enter v nested second)) outer ∙ ap body inner
       ∙ ap resume one ∙ ap (λ z. (nested, z)) two
+
+-- Check the exact restored states, including the stack word that
+-- determines each RET destination. CanExecute ignores next for RET.
+abbrev pub FrameReturns : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+FrameReturns m s bp ax caller nested first second value =
+    let outer = enter (state (s + 8) bp ax m) caller first in
+    let inner = enter outer nested second in
+    let one = view (execute (MovAbs Rax value) 0 0 (core inner)) in
+    let two = view (execute extendAx 0 0 (core (finish one).1)) in
+    CanExecute Ret 0 (beforeRet one) × CanExecute Ret 0 (beforeRet two)
+
+pub frame_returns : (m : ℕ → ℕ) (s bp ax caller nested first second value : ℕ)
+  → FrameRun m s bp ax caller nested first second value
+  → IsUserAddress caller → IsUserAddress nested
+  → FrameReturns m s bp ax caller nested first second value
+frame_returns m s bp ax caller nested first second value run validCaller validNested =
+    let t = trace m s bp ax caller nested first second value in
+    let one : t.0 ≡ nested = ap (λ p. p.0) run in
+    let two : t.1.0 ≡ caller = ap (λ p. p.1.0) run in
+    let innerValid : IsUserAddress t.0 = rw one validNested in
+    let outerValid : IsUserAddress t.1.0 = rw two validCaller in
+    (innerValid, outerValid)
 
 -- CALL only reads RSP for its precondition. Its destination and the
 -- validity of the two return PCs do not depend on any other register.

@@ -351,6 +351,15 @@ must break the fetch proof. This conditional check does not establish
 reachability with that limit, validity of earlier stack writes under a
 different limit, or Windows exception handling.
 
+For each RET the checker applies the assembler's `CanExecute` rule to
+the state after the spill, reload and register restores. The word at
+the restored RSP must be a user address. The trace identifies that
+word with the nested continuation or caller continuation, respectively.
+Both addresses are within the mapped image below 2^47. Reading the
+adjacent word only in the precondition must block the exit claim.
+This check leaves stack accessibility and target permissions as
+separate obligations.
+
 The decoder covers only these encodings given byte-valued inputs.
 The generator still selects the path and the memory state for each
 instruction. This does not establish a general x64 decoder, a hardware
