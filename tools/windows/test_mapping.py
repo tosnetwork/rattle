@@ -128,3 +128,93 @@ class MappingTests(unittest.TestCase):
             self.assertEqual(refused.returncode, 1)
             self.assertIn(b"address0", refused.stdout)
             self.assertIn(b"TypeMismatch", refused.stdout)
+
+    @unittest.skipUnless(os.environ.get("MAPPING_ANTT"), "set MAPPING_ANTT")
+    def test_encoding_mismatch(self):
+        from check_mapping import HERE, PROJECT, instance
+
+        # Simulate an extractor that supplied a different LEA offset after
+        # Python validated the prefix. The address equations are unchanged.
+        data = fixture()
+        claim = instance(data, 0)
+        original = tuple(data[0x2000:0x200B])
+        changed = (*original[:-1], 24)
+        self.assertEqual(claim.count(str(original)), 1)
+        with TemporaryDirectory(dir=HERE) as folder:
+            root = Path(folder)
+            manifest = "antt-project.json"
+            (root / manifest).write_bytes((PROJECT / manifest).read_bytes())
+            (root / "src").mkdir()
+            model = (PROJECT / "src/Lib.antt").read_text(encoding="utf-8")
+            (root / "src/Lib.antt").write_text(
+                model + claim.replace(str(original), str(changed)),
+                encoding="utf-8",
+                newline="\n",
+            )
+            refused = subprocess.run(
+                [
+                    os.environ["MAPPING_ANTT"],
+                    "check",
+                    "--no-cache",
+                    "-j",
+                    "4",
+                    root / "src",
+                ],
+                check=False,
+                capture_output=True,
+            )
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(b"encoding0", refused.stdout)
+            self.assertIn(b"TypeMismatch", refused.stdout)
+
+    def test_ffi_import_table(self):
+        from check_mapping import instance
+
+        data = fixture()
+        self.assertEqual(check_image(data), {0x10010: ("a.dll", "Func")})
+        with self.assertRaisesRegex(ValueError, "missing ABI calls"):
+            instance(data, 0, ffi=True)
+
+    @unittest.skipUnless(
+        os.environ.get("MAPPING_ANTT") and os.environ.get("MAPPING_ABI_IMAGE"),
+        "set MAPPING_ABI_IMAGE and MAPPING_ANTT for the MSVC fixture",
+    )
+    def test_ffi_frames(self):
+        from check_mapping import instance
+        from ffi_frame import CALL
+
+        data = bytearray(Path(os.environ["MAPPING_ABI_IMAGE"]).read_bytes())
+        instance(data, 0, ffi=True)
+        match = next(m for m in CALL.finditer(data) if data[m.start() + 11] == 6)
+        at = match.start()
+        for offset, diagnostic in (
+            (0, "missing ABI calls"),
+            (3, "import thunk"),
+            (16, "foreign call adapter"),
+        ):
+            with self.subTest(offset=offset):
+                broken = data.copy()
+                broken[at + offset] ^= 1
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    instance(broken, 0, ffi=True)
+
+        with TemporaryDirectory() as folder:
+            image = Path(folder) / "abi.exe"
+            cmd = [
+                sys.executable,
+                "-B",
+                Path(__file__).with_name("check_mapping.py"),
+                "--antt",
+                os.environ["MAPPING_ANTT"],
+                "--ffi",
+                image,
+            ]
+            image.write_bytes(data)
+            subprocess.run(cmd, check=True)
+            # Four still covers the home area, but loses two stack words.
+            data[at + 11] = 4
+            image.write_bytes(data)
+            result = subprocess.run(cmd, check=False, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"TypeMismatch", result.stdout)
+            self.assertRegex(result.stdout, rb"frame_(mixed|transform)0")

@@ -15,8 +15,8 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "mapping"
 
 
-def instance(data, index):
-    check_image(data)
+def instance(data, index, ffi=False):
+    slots = check_image(data)
     pe = unpack_from("<I", data, 60)[0]
     opt = pe + 24
     sections = opt + 240
@@ -39,7 +39,7 @@ def instance(data, index):
         raise ValueError("unexpected x64 entry prefix")
     disp = unpack_from("<i", prefix, 3)[0]
     # Only decimal numerals from validated, fixed-width fields enter source.
-    return f"""
+    model = f"""
 abbrev sample{index} : Layout
 sample{index} = record {{
   text = {text};
@@ -69,6 +69,9 @@ first{index} : {{A : Type 0}} (file : ℕ → A) (blank : A)
     × (load sample{index} file blank (({base} + {entry}) - {base}) ≡ file {entry})
 first{index} file blank = entry_at_base sample{index} file blank {base} omega
 
+encoding{index} : entry_bytes {disp} omega ≡ {tuple(prefix)}
+encoding{index} = refl
+
 address{index} : (b : ℕ) → b + {size} ≤ 18446744073709551616
   → (b + {entry} + 7 + {disp} ≡ b + {imports})
     × (b + {entry} + 7 + {disp} + 16 ≡ b + {iat})
@@ -89,8 +92,14 @@ after{index} file blank replacement =
   resolved_text sample{index} file blank replacement {entry} omega omega
 """
 
+    if ffi:
+        from ffi_frame import frames
 
-def check(antt, images):
+        model += frames(data, slots, text, writable, imports, index)
+    return model
+
+
+def check(antt, images, ffi=False):
     # Keep the same relative mounts as the checked-in project.
     with TemporaryDirectory(dir=HERE) as directory:
         root = Path(directory)
@@ -100,7 +109,7 @@ def check(antt, images):
         digests = []
         for index, image in enumerate(images):
             data = image.read_bytes()
-            model += instance(data, index)
+            model += instance(data, index, ffi)
             digests.append((image, hashlib.sha256(data).hexdigest()))
         (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
         subprocess.run(
@@ -113,9 +122,12 @@ def check(antt, images):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--antt", type=Path, required=True)
+    parser.add_argument(
+        "--ffi", action="store_true", help="require the MSVC ABI fixture"
+    )
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
     try:
-        check(args.antt.resolve(strict=True), args.images)
+        check(args.antt.resolve(strict=True), args.images, args.ffi)
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.returncode) from error
