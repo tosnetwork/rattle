@@ -11,10 +11,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from acceptance import BANK, bank_source, check_failures, check_mutations
+from pe import check_image
+
 ROOT = Path(__file__).resolve().parents[2] / "rattle"
 CLI = "compiler/cli/rattle"
 LIBRARIES = "core,os,access,global,alloc,heap,std"
-EXAMPLE = Path("tests/first_programs/bank")
 TARGET = "x86_64-windows"
 
 
@@ -162,7 +164,7 @@ def compile_program(compiler, output, inputs, crate, optimize, jobs):
         "--unproved",
         "--threads",
         str(jobs),
-        "--unchecked-targets",
+        *(["--unchecked-targets"] if crate == "rattle" else []),
         "--target",
         TARGET,
         "--crate-name",
@@ -179,13 +181,7 @@ def compile_program(compiler, output, inputs, crate, optimize, jobs):
     response.write_bytes(("\n".join(args) + "\n").encode())
     subprocess.run([compiler, "@" + response.as_posix()], check=True)
     data = output.read_bytes()
-    offset = int.from_bytes(data[60:64], "little")
-    if (
-        data[:2] != b"MZ"
-        or data[offset : offset + 6] != b"PE\0\0\x64\x86"
-        or data[offset + 24 : offset + 26] != b"\x0b\x02"
-    ):
-        raise ValueError(f"expected PE32+ x64 output at {output}")
+    check_image(data)
     print(hashlib.sha256(data).hexdigest(), output, flush=True)
 
 
@@ -198,7 +194,7 @@ def bootstrap(args):
     libs = [row for row in inputs if row.partition("=")[0] in LIBRARIES.split(",")]
     if [row.partition("=")[0] for row in libs] != LIBRARIES.split(","):
         raise ValueError("unexpected library graph")
-    bank = [*libs, f"bank={EXAMPLE}/src/main.rt,core,std".replace("\\", "/")]
+    bank = [*libs, f"bank={bank_source(work).as_posix()},core,std"]
     compiler = args.seed
     for stage in range(1, 4):
         dest = work / f"stage{stage}.exe"
@@ -208,8 +204,10 @@ def bootstrap(args):
             example = work / f"bank-{stage}-{'O3' if opt else 'base'}.exe"
             compile_program(compiler, example, bank, "bank", opt, args.jobs)
             result = subprocess.check_output([example.resolve()], timeout=60)
-            if result != (EXAMPLE / "expected.txt").read_bytes():
+            if result != (BANK / "expected.txt").read_bytes():
                 raise ValueError(f"unexpected bank output {result!r}")
+    check_failures(compiler, work, libs, args.jobs)
+    check_mutations(work / "bank-3-O3.exe")
     if (work / "stage2.exe").read_bytes() != (work / "stage3.exe").read_bytes():
         raise ValueError("optimized compiler stages differ")
     print("Native x64 experimental bootstrap reproduced. No executable theorem.")
