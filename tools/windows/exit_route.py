@@ -39,7 +39,7 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     selector = unpack_from("<I", data, call + 9)[0]
     handle = unpack_from("<i", data, dispatch + 1599)[0] % (1 << 64)
     slot = unpack_from("<i", data, dispatch + 1606)[0]
-    guard_claim = guard_proof = ""
+    guard_claim = guard_proof = execution = ""
     if baseline:
         guard_claim = (
             f"frameFetched{index} m b s bp limit × guardsPassed{index} b s limit × "
@@ -50,10 +50,11 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         guard_claim += f"FrameEntries {initial} limit × "
         guard_proof += f"frame_entries {initial} limit omega low, "
         run = f"{initial} baselineImmediate{index}"
-        guard_claim += f"frameCalls{index} b s × FrameRun {run} × "
+        execution = f"  let ran = frame_run {run} omega low (baselineMemory{index} m b s bp limit omega low room word) in\n"
+        guard_claim += f"frameCalls{index} b s × FrameRun {run} × FrameReturns {run} × "
         guard_proof += (
             f"frameControl{index} b s omega fits, "
-            f"frame_run {run} omega low (baselineMemory{index} m b s bp limit omega low room word), "
+            f"ran, frame_returns {run} ran omega omega, "
         )
         args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
         parameters = "(m : ℕ → ℕ) (s bp ax limit : ℕ) (file replacement : ℕ → ℕ)"
@@ -137,5 +138,5 @@ exitRequest{index} : (b : ℕ) {parameters}
     × (({result}) % 4294967296 ≡ contractExpected){ending}
 exitRequest{index} b {binders} =
   let code : {result} ≡ 3 = {proof} in
-  ({guard_proof}exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
+{execution}  ({guard_proof}exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
 """
