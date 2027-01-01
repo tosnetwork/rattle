@@ -20,7 +20,7 @@ env:
 jobs:
   windows-native:
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -34,6 +34,15 @@ jobs:
           cargo build --locked -j 4 -p antt --bin antt
       - name: Check proofs and cache transitions
         run: python .github/native/proofs.py antt/target/debug/antt.exe
+
+      - name: Exercise memory management and folder identity
+        working-directory: antt
+        run: >-
+          cargo test --locked -j 4 -p antt-appendvec -p antt-values -p antt-elab --lib --
+          writing_across_a_chunk_boundary cells_cut_a_place
+          a_folder_that_was_replaced the_build_stamp_names
+      - name: Check changed and missing build identities
+        run: python .github/native/windows_cache.py antt/target/debug/antt.exe
 
   windows:
     if: ${{ !inputs.windows_only }}

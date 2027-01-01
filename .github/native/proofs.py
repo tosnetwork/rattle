@@ -10,11 +10,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cache import require
+from checker_source import MARKER
 
 FIXTURES = Path(__file__).resolve().parents[2] / "antt/fixtures/surface"
 
 
-def report(exe, cache, path, *, reject=False, warm=False):
+def report(exe, cache, path, *, reject=False, warm=False, marker=False, missing=False):
     proc = subprocess.run(
         [exe, "report", path.name],
         cwd=path.parent,
@@ -27,6 +28,16 @@ def report(exe, cache, path, *, reject=False, warm=False):
         proc.returncode == int(reject), (path, proc.returncode, proc.stderr[-1024:])
     )
     doc = json.loads(proc.stdout)
+    stamp = doc["antt"]["kernel_build"]
+    if marker:
+        require(MARKER.encode() in proc.stderr.splitlines(), proc.stderr[-1024:])
+    if missing:
+        require(
+            ".unidentified-" in stamp and b"runs without the cache" in proc.stderr,
+            stamp,
+        )
+    else:
+        require(".bid-" in stamp, stamp)
     trust = doc["trust"]
     require(
         not doc["caught"] and not trust["assumed"] and not trust["native_extensions"],
@@ -36,6 +47,14 @@ def report(exe, cache, path, *, reject=False, warm=False):
     require(("incr.Top" in trust.get("elaboration_from_cache", [])) == warm, trust)
     rows = doc["declarations"]
     require(rows, path)
+    if path.name == "Top.antt":
+        (decl,) = rows
+        require(
+            decl["name"] == "p"
+            and decl["reused"] is warm
+            and decl["kernel_checked"] is not warm,
+            decl,
+        )
     failures = [
         (r["name"], r["status"], [e["kind"] for e in r["errors"]])
         for r in rows
@@ -46,7 +65,7 @@ def report(exe, cache, path, *, reject=False, warm=False):
         failures,
     )
     print(path.name, "warm" if warm else "cold", failures or "accepted")
-    return doc["antt"]["kernel_build"]
+    return stamp
 
 
 def main(exe):

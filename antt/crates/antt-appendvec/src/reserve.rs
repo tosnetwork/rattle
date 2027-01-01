@@ -14,7 +14,7 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// How much of the reservation is made writable at a time: large enough that the system call
-/// is rare (one per 64 MiB written), small enough that commit charge tracks use.
+/// is rare (one per 64 MiB written on Unix, 1 MiB on Windows), small enough that commit charge tracks use.
 #[cfg(not(windows))]
 const CHUNK: usize = 64 << 20;
 #[cfg(windows)]
@@ -97,14 +97,17 @@ impl std::fmt::Display for ReserveError {
 
 impl std::error::Error for ReserveError {}
 
-/// The process's address-space limit (`RLIMIT_AS`, what `ulimit -v` sets), in bytes, if it
-/// has a finite one: what every reservation here counts against. For a caller sizing its
-/// reservations to fit (antt's default arena under a limit).
+/// A sizing budget for the Windows arena and helper stacks. This selects
+/// the small-arena path because committing memory charges the system immediately.
+/// It is independent of any job object or physical memory limit.
 #[cfg(windows)]
 pub fn address_space_limit() -> Option<usize> {
     Some(1 << 30)
 }
 
+/// The process's address-space limit (`RLIMIT_AS`, what `ulimit -v` sets), in bytes, if it
+/// has a finite one: what every reservation here counts against. For a caller sizing its
+/// reservations to fit (antt's default arena under a limit).
 #[cfg(not(windows))]
 pub fn address_space_limit() -> Option<usize> {
     let mut rl = libc::rlimit {
