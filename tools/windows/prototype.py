@@ -44,7 +44,12 @@ def prototype(destination):
         )
         git("apply", "--cached", "--3way", data=patch)
         for path in ["arguments.patch", "command.patch"]:
-            git("apply", "--cached", "--unidiff-zero", HERE / path)
+            git(
+                "apply",
+                "--cached",
+                "--unidiff-zero",
+                data=git("show", f"HEAD:tools/windows/{path}"),
+            )
         tree = git("write-tree").decode().strip()
         for folder, expected in [
             ("compiler", "c3507b91b2c20901dcc6b0169d9785f51c36cf25"),
