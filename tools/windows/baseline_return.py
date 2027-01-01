@@ -31,6 +31,7 @@ def frames(data, text, entry, call, dispatch, index):
     ):
         raise ValueError("unexpected Baseline call or conversion")
     value = unpack_from("<I", data, get + 27)[0]
+    first = unpack_from("<I", data, call + 1)[0]
     back = unpack_from("<I", data, main + 27)[0]
     outer = unpack_from("<I", data, main + 19)[0]
     inner = unpack_from("<I", data, get + 19)[0]
@@ -60,6 +61,18 @@ baselineTargets{index} : (b : ℕ) → b + sample{index}.size ≤ 18446744073709
     × (b + {get} + 23 + {inner} ≡ b + {trap})
     × (b + {trap} + 3 ≤ 18446744073709551616)
 baselineTargets{index} b fits = (omega, omega, omega, omega, omega, omega, omega)
+
+abbrev frameCalls{index} : ℕ → ℕ → Type 0
+frameCalls{index} b s =
+  CallEdge (s + 8) (b + {call + 5}) {first} (b + {main})
+    × CallEdge (s - 88) (b + {main + 31}) {back} (b + {get})
+
+frameControl{index} : (b s : ℕ) → 184 ≤ s → b + sample{index}.size ≤ 2 ^ 47
+  → frameCalls{index} b s
+unfolding WindowsMapping.Frame.sign_extend
+frameControl{index} b s room fits =
+  (call_edge (s + 8) (b + {call + 5}) {first} (b + {main}) omega omega omega omega,
+   call_edge (s - 88) (b + {main + 31}) {back} (b + {get}) omega omega omega omega)
 
 abbrev outerNext{index} : ℕ → ℕ → ℕ → ℕ
 outerNext{index} b s limit =

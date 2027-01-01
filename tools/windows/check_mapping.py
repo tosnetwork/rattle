@@ -279,6 +279,16 @@ def check(
             (root / "src/Leaf.antt").write_text(
                 leaf_source(), encoding="utf-8", newline="\n"
             )
+        if baseline_return:
+            from leaf_step import leaf_source
+
+            model = (
+                "mod Frame\nfrom WindowsMapping.Frame use FrameRun, frame_run, CallEdge, call_edge\n"
+                + model
+            )
+            (root / "src/Frame.antt").write_text(
+                leaf_source(frames=True), encoding="utf-8", newline="\n"
+            )
         digests = []
         for index, image in enumerate(images):
             data = image.read_bytes()
