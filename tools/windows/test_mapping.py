@@ -315,6 +315,30 @@ class MappingTests(unittest.TestCase):
         for ptr in (0, 1, 2**32, 2**64 - 4096, 2**64 - 1):
             rows.append((f"mmap_next {ptr}", 417 if ptr else 408))
             rows.append((f"mmap_result {ptr}", ptr if ptr else 2**64 - 12))
+        rows.extend(
+            [
+                ("release_stack 9 10 5", 666),
+                ("release_stack 10 10 5", 646),
+                ("release_stack 14 10 5", 646),
+                ("release_stack 15 10 5", 666),
+                ("release_end 65536 4096", 69632),
+                ("release_end 65536 4097", 73728),
+                ("release_owner 48 4096 65536", 65536),
+                ("release_owner 48 65536 65536", 0),
+                ("release_owner 0 4096 65536", 0),
+                ("release_return 4294967296", 747),
+                ("release_return 4294967297", 404),
+            ]
+        )
+        for first in (0, 1):
+            for last in (0, 1):
+                for beyond in (0, 1):
+                    rows.append(
+                        (
+                            f"release_path 1 {first} {last} {beyond}",
+                            724 if first and last and not beyond else 747,
+                        )
+                    )
         claims = "\nabbrev untouched : ℕ → ℕ\nuntouched i = 170\n"
         claims += "abbrev index_byte : ℕ → ℕ\nindex_byte i = i\n"
         for index, (expr, value) in enumerate(rows):
@@ -329,15 +353,35 @@ class MappingTests(unittest.TestCase):
             "31c94889f241b8003000004983fa227516488d861000e0ff483d10002000"
             "73074181c80000100041b90400000041ff5708"
         )
-        dispatch = bytearray(627)
+        for table in (0x4010, 0x40E8):
+            pack_into("<QQ", data, table + 16, 0x101D0, 0x101E0)
+        data[0x41D2:0x41DD] = b"VirtualFree"
+        data[0x41E2:0x41EE] = b"VirtualQuery"
+        dispatch = bytearray(823)
         dispatch[175:188] = bytes.fromhex("4c8d791083f8090f8478010000")
         dispatch[408:417] = bytes.fromhex("48c7c0f4ffffffeb00")
         dispatch[564:613] = selector
-        dispatch[613:] = bytes.fromhex("4885c00f842affffffe92effffff")
+        dispatch[613:627] = bytes.fromhex("4885c00f842affffffe92effffff")
+        dispatch[188:197] = bytes.fromhex("83f80b0f84ae010000")
+        dispatch[404:408] = bytes.fromhex("31c0eb09")
+        dispatch[627:] = bytes.fromhex(
+            "488b4c24604839f9721d488d14374839d17314488d8424c00100004889384889"
+            "7008e9fafeffff4989fc4c8d2c374c89e1e8580000004c39e0753d498d4dffe8"
+            "4a0000004c39e0752f498d8dff0f00004881e100f0ffffe8320000004c39e074"
+            "174c89e131d241b80080000041ff571085c00f85a9feffff488b7c2468488b74"
+            "247031dbe853000000e993feffff4883ec28488d94246001000041b830000000"
+            "41ff57184885c0741631c081bc248001000000000100480f4584246801000048"
+            "83c428c3"
+        )
         data[0x2800 : 0x2800 + len(dispatch)] = dispatch
         routines = (bytes(data[0x2007:0x2051]), dispatch)
         claims += instance(data, 0) + heap_claims(data, routines, 0)
-        for i in (*range(175, 188), *range(408, 417), *range(564, 627)):
+        for i in (0x41D2, 0x41E2):
+            changed = data.copy()
+            changed[i] ^= 1
+            with self.assertRaisesRegex(ValueError, "release slot"):
+                heap_claims(changed, routines, 0)
+        for i in (*range(175, 197), *range(404, 417), *range(564, 823)):
             changed = data.copy()
             changed[0x2800 + i] ^= 1
             with self.assertRaisesRegex(ValueError, "linked dispatch"):
@@ -368,6 +412,9 @@ class MappingTests(unittest.TestCase):
                 ("cpu_word mmap_forward", "cpu_word 375", "mmapGate"),
                 ("cpu_word mmap_errno", "cpu_word 12", "mmapFailure"),
                 ("cpu_word mmap_to_error", "cpu_word mmap_to_done", "mmapBranches"),
+                ("cpu_word (32768)", "cpu_word (16384)", "releaseBytes_free"),
+                ("747 - 724", "746 - 724", "releaseBytes_end"),
+                ("cpu_word (352 + 8)", "cpu_word (352 + 16)", "releaseBytes_owner"),
                 ("cpu_word heap_top", "cpu_word heap_base", "heapBytes"),
                 ("word / (256 ^ k)", "word / (256 ^ (7 - k))", "vector"),
             ]:
