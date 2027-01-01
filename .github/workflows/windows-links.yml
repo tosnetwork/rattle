@@ -37,7 +37,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           Get-ItemPropertyValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled
-          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_links.c -o aware.exe -Xlinker /MANIFEST:EMBED -Xlinker /MANIFESTINPUT:runtime/long.manifest
+          $mt = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$mt) { throw 'Windows SDK manifest tool missing' }
+          Copy-Item links.exe aware.exe
+          & $mt.FullName -nologo -manifest runtime/long.manifest '-outputresource:aware.exe;#1'
           foreach ($image in 'links.exe','aware.exe') {
             $exe = (Resolve-Path $image).Path
             $scratch = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
