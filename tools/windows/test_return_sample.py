@@ -177,6 +177,15 @@ class TestReturn(unittest.TestCase):
             b"frame_run",
         )
 
+    def test_wrong_taken_jump(self):
+        # Change only the taken JL edge. Both normal exits stay unchanged.
+        self.reject_frame_change(
+            "cond taken (displace next off) next",
+            "cond taken (displace (next + 1) off) next",
+            b"frameFetch0",
+            b"exitRequest0",
+        )
+
     def test_wrong_guard_register(self):
         # The saved frame base is higher than the candidate stack pointer.
         # Both would pass on this path, but only RAX is the CMP operand.
@@ -235,6 +244,14 @@ class TestReturn(unittest.TestCase):
         self.assertIn(b"not checked: " + dependent, log)
 
     def test_baseline_file_operand(self):
+        # First byte of the inner call displacement.
+        self.reject_file_change(96 + 27)
+
+    def test_baseline_trap_byte(self):
+        # Final UD2 byte at the common trap.
+        self.reject_file_change(1744 + 2, trap=True)
+
+    def reject_file_change(self, offset, *, trap=False):
         from functools import partial
         from unittest.mock import patch
 
@@ -243,10 +260,10 @@ class TestReturn(unittest.TestCase):
         image = Path(os.environ["RETURN_IMAGE"]).with_name("baseline.exe")
         data = image.read_bytes()
         opt = unpack_from("<I", data, 60)[0] + 24
-        pc = unpack_from("<I", data, opt + 292)[0] + 96 + 27
+        pc = unpack_from("<I", data, opt + 292)[0] + offset
 
         def changed(raw, address):
-            # Only the first file byte of the inner call displacement changes.
+            # Change just the file premise.
             # The PE, decoded operand and projected target remain unchanged.
             return raw[address] ^ int(address == pc)
 
@@ -264,7 +281,13 @@ class TestReturn(unittest.TestCase):
             )
         log = raised.exception.stdout + raised.exception.stderr
         self.assertEqual(raised.exception.returncode, 1, log)
-        self.assertIn(b"TypeMismatch: in `frameFetch0`", log)
+        if trap:
+            # One mismatch per branch, in its own memory snapshot.
+            expected = f"TypeMismatch: expected type `file {pc} ≡ 11`".encode()
+            self.assertEqual(log.count(expected), 2, log)
+            self.assertEqual(log.count(b"(in `frameFetch0`)"), 2, log)
+        else:
+            self.assertIn(b"TypeMismatch: in `frameFetch0`", log)
         self.assertIn(b"was not checked: exitRequest0", log)
         self.assertIn(b"2 rejected, 0 with holes", log)
 

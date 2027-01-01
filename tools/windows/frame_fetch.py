@@ -85,7 +85,7 @@ def decoded_runs(data, index, call, main, get):
     ]
 
 
-def frame_fetch(data, index, call, main, get):
+def frame_fetch(data, index, call, main, get, trap):
     blocks = frame_blocks(data, index, call, main, get)
     rows = [
         (step, pc + i, byte) for step, pc, run in blocks for i, byte in enumerate(run)
@@ -104,6 +104,11 @@ def frame_fetch(data, index, call, main, get):
     evidence = ",\n   ".join(
         f"read{k} {pc} omega omega ∙ h{i}" for i, (k, pc, _) in enumerate(rows)
     )
+    # The same trap is reachable from both guards. Bind the actual file
+    # bytes once and read them again after each frame's saved RBP.
+    for j in range(3):
+        inputs += sep + f"(file {trap + j} ≡ {file_byte(data, trap + j)})"
+        names += f", trap{j}"
     decoded = ""
     runs = decoded_runs(data, index, call, main, get)
     for block, ((k, start, raw), ops) in enumerate(zip(blocks, runs, strict=True)):
@@ -141,6 +146,23 @@ def frame_fetch(data, index, call, main, get):
             evidence += (
                 f",\n   ap (frameNext (b + {pc}) {sp} m{k} {flag}) op{pc} ∙ ({proof})"
             )
+            if op.startswith("jumpLess"):
+                # Vary the limit independently of normal-path room, keeping
+                # the same stores and post-CALL pointer at the branch.
+                step = f"frameNext (b + {pc}) (s - {prior}) m{k} (candidateBelow (s - {prior}) bound)"
+                outputs += (
+                    sep
+                    + f"((bound : ℕ) → bound < 2 ^ 63 → s < bound + {depth}"
+                    + f" → {step} (decodeFrame {args}) ≡ b + {trap})"
+                )
+                evidence += (
+                    f",\n   (λ bound valid short. ap ({step}) op{pc} ∙ "
+                    f"(rw (candidateBelow_ok s {prior} bound omega omega omega, "
+                    f"guard_trap s {depth} bound omega valid omega short) omega))"
+                )
+                for j, byte in enumerate((0xCC, 0x0F, 0x0B)):
+                    outputs += sep + f"(m{k} (b + {trap + j}) ≡ {byte})"
+                    evidence += f",\n   read{k} {trap + j} omega omega ∙ trap{j}"
             pc += width
         if pc != start + len(raw):
             raise ValueError("Baseline instruction lengths changed")
