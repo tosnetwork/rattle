@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! Elaboration, which turns a typed tree into typed bodies.
 //!
@@ -84,10 +86,16 @@ pub struct Elaborated {
     has_checked_borrows: bool,
     holdings: Holdings,
     assumed_at: Vec<Span>,
+    unreachable: Vec<(Span, Span)>,
     variant: Option<(u32, u32)>,
 }
 
 impl Elaborated {
+    /// Each unreachable arm and the preceding unguarded binding in the source.
+    pub fn unreachable_arms(&self) -> &[(Span, Span)] {
+        &self.unreachable
+    }
+
     /// Its closures' types, impls and methods, and its promoted statics.
     pub fn items(&self) -> &[Item]
         ensures { result.now ≡ self.now.items }
@@ -233,6 +241,7 @@ fn write_all(
         has_checked_borrows: false,
         holdings: Holdings::new(header.id()),
         assumed_at: Vec::new(),
+        unreachable: Vec::new(),
         variant: None,
     };
     if !walk.cx.is_function() {
@@ -242,6 +251,7 @@ fn write_all(
     if walk.cx.errors.is_empty() {
         let span = tree.span(function.body());
         add_bodies(walk, emitter, tree, span, draft, output, &mut all);
+        all.unreachable = std::mem::replace(&mut walk.unreachable, Vec::new());
         all.assumed_at = frame::holdings::finish(&walk.cx, tree, closures, span, &mut all.holdings);
     }
     all
@@ -345,6 +355,7 @@ pub fn derive<'a>(
         has_checked_borrows: false,
         holdings: Holdings::new(method),
         assumed_at: Vec::new(),
+        unreachable: Vec::new(),
         variant: None,
     };
     if cx.errors.is_empty() {

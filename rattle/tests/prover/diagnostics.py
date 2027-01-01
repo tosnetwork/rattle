@@ -16,7 +16,7 @@ def run():
     compiler = Path(os.environ["RATTLE"]).absolute()
     common = ["--crate-name", "app", "--output", work / "out"]
 
-    def invoke(step, args, status=1, threads=2):
+    def invoke(step, args, status=1, threads=2, expected=()):
         cmd = [compiler, step, *common, "--threads", str(threads), *args]
         text = subprocess.run(cmd, capture_output=True, check=False)
         report = subprocess.run(
@@ -28,6 +28,9 @@ def run():
             )
         if text.stdout or report.stderr != text.stderr:
             raise ValueError((text.stdout, text.stderr, report.stderr))
+        for part in expected:
+            if text.stderr.count(part) != 1:
+                raise ValueError((part, text.stderr))
         data = json.loads(report.stdout)
         if data["version"] != 1 or any(
             error["severity"] != "error" or not error["message"]
@@ -57,6 +60,26 @@ def run():
     ok = build("ok.rt", "fn main() -> u8 { 0 }\n", 0)
     if ok != {"version": 1, "error_count": 0, "diagnostics": []}:
         raise ValueError(ok)
+
+    arms = work / "arms.rt"
+    arms.write_text(
+        "fn main() -> u8 {\n    match 1u8 {\n        other => 0,\n        1 => 1,\n    }\n}\n",
+        encoding="utf-8",
+    )
+    for level in ([], ["--baseline"]):
+        found = invoke(
+            "build",
+            ["--unproved", *level, f"app={arms}"],
+            status=0,
+            expected=(
+                b"warning: unreachable match arm",
+                b"arms.rt:4:9",
+                b"note: this binding matches every value",
+                b"arms.rt:3:9",
+            ),
+        )
+        if found != ok:
+            raise ValueError(found)
 
     for options in (
         ["--incremental"],

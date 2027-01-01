@@ -108,6 +108,18 @@ build/rattle build --unproved --crate-name bank --output build/bank \
 build/bank
 ```
 
+### Unreachable match arms
+
+An unguarded binding such as `other` in `match x { other => 0, 3 => 1 }`
+matches every value. The compiler warns at each later arm and points to the
+binding. Use a qualified variant or a constant if you meant to test a value.
+A guard can fall through, and a final binding or wildcard is fine.
+
+The `mir`, `object` (baseline), `bodies` and `build` steps print these warnings
+to stderr when compiling source. Warnings leave the exit status and version 1
+JSON error report unchanged. This check only covers bare bindings, not general
+overlap between patterns.
+
 ### Machine-readable diagnostics
 
 Add `--diagnostic-format json` to a single `build` or `theorem` invocation.

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What a session can be asked for.
 //!
@@ -160,6 +162,29 @@ impl Session {
     /// Checks every item, and gives each batch's MIR.
     pub fn check(&mut self, pool: &Pool) -> Result<Vec<Arc<Unit>>, Errors> {
         Ok(units(&check_all(self, pool)?))
+    }
+
+    /// Warnings for successfully checked batches, at the current positions of their items.
+    pub fn unreachable_arms(&self) -> Vec<(ItemId, Span, Span)> {
+        let mut warnings = Vec::new();
+        for batch in self.all_batches() {
+            let Some(value) = self.find(Key::Mir(batch)) else {
+                continue;
+            };
+            for &(id, arm, binding) in &value.mir().unreachable {
+                if warnings.len() >= limits::MAX_PRINTED_ERRORS {
+                    return warnings;
+                }
+                // A macro can map both patterns to the same call.
+                if arm != binding && let Some((module, item)) = self.written(id) {
+                    let start = item.span().start();
+                    let arm = crate::error::moved(arm, 0, start);
+                    let binding = crate::error::moved(binding, 0, start);
+                    warnings.push((module, arm, binding));
+                }
+            }
+        }
+        warnings
     }
 
     /// It is `None` unless the batch has been checked since the crate last resolved.

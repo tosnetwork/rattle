@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What macros add to a session. `resolve` expands the calls among items, and each expansion counts
 //! as one more file. A call in a body is expanded when that body is checked.
@@ -31,6 +33,10 @@ pub struct ExpandedBody {
 }
 
 impl ExpandedBody {
+    pub fn in_item(&self, span: Span) -> Span {
+        self.origins.trace(self.file.file().input(), span).in_item
+    }
+
     pub fn new(function: &Member, origins: Origins) -> Arc<Self> {
         let file = function.file().clone();
         Arc::new(ExpandedBody { file, origins })

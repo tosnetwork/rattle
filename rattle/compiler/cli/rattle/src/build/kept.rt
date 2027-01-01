@@ -74,7 +74,13 @@ impl<'a> Job for Turn<'a> {
         } = self;
         let outcome = match step {
             Step::Interfaces(below) => kept.update_interfaces(listed, &below, pool),
-            Step::Object => kept.compile(pool),
+            Step::Object => {
+                let result = kept.compile(pool);
+                if result.is_ok() && let Origin::Source(session) = &kept.origin {
+                    cli::steps::print_warnings(session);
+                }
+                result
+            }
             Step::Specialize(below) => kept.specialize(listed.name, below, pool),
         };
         (listed, kept, outcome)

@@ -1,5 +1,7 @@
 // Copyright 2026 Anthropic PBC
+// Copyright 2026 TOS Network
 // SPDX-License-Identifier: Apache-2.0
+// Modified by TOS Network in 2026.
 
 //! What the front end makes of a batch.
 
@@ -34,6 +36,7 @@ pub struct Checked {
     /// The generic functions that the unit calls directly.
     pub(crate) callees: Vec<ItemId>,
     pub(crate) failures: Vec<Failure>,
+    pub(crate) unreachable: Vec<(ItemId, Span, Span)>,
     /// The definitions that the items looked up. A one-shot build records none.
     pub(crate) reads: Vec<ItemId>,
     /// The ids of the parts that were made up for the items.
@@ -159,6 +162,7 @@ impl Checked {
                 .iter()
                 .zip(other.holders.iter())
                 .all(|(a, b)| a.is_same(b))
+            && self.unreachable == other.unreachable
             && self.printed == other.printed
             && self.headers.len() == other.headers.len()
             && self
@@ -175,6 +179,7 @@ pub struct Gathering {
     /// What has been lowered since the last item.
     pub(crate) lowered: Lowered,
     pub(crate) failures: Vec<Failure>,
+    pub(crate) unreachable: Vec<(ItemId, Span, Span)>,
     pub(crate) reads: Option<Vec<ItemId>>,
     pub(crate) simple_types: SimpleTypes,
     /// If it has this list, an item only adds to that and isn't lowered.
@@ -196,6 +201,7 @@ impl Gathering {
         Box::new(Gathering {
             lowered: Lowered::new(),
             failures: Vec::new(),
+            unreachable: Vec::new(),
             reads: if records_reads {
                 Some(Vec::new())
             } else {
@@ -228,6 +234,13 @@ impl Gathering {
     }
 
     pub fn note_expansion(&mut self, item: ItemId, body: &Arc<ExpandedBody>) {
+        for (id, arm, binding) in self.unreachable.iter_mut().rev() {
+            if *id != item {
+                break;
+            }
+            *arm = body.in_item(*arm);
+            *binding = body.in_item(*binding);
+        }
         if let Some(last) = self.holders.last_mut()
             && last.holdings.item() == item
             && !last.spans.is_empty()
@@ -312,6 +325,7 @@ impl Gathering {
         let Gathering {
             lowered,
             failures,
+            unreachable,
             reads,
             ended,
             headers,
@@ -341,6 +355,7 @@ impl Gathering {
             headers,
             callees,
             failures,
+            unreachable,
             reads,
             claims,
             holders,
