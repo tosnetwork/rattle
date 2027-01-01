@@ -98,11 +98,28 @@ def prototype(destination, *, driver=False):
         with ZipFile(snapshot) as archive:
             materialize(archive, source)
         if driver:
+            stage_driver(source / "rattle/compiler/driver/src/checked.rt")
             stage_interpreter(
                 source / "rattle/compiler/interpreter/src/machine/memory.rt"
             )
         prepare(source / "rattle/windows-arm64")
         source.rename(destination)
+
+
+def stage_driver(path):
+    # Stage 0 supports reversing a usize range, but its SliceIterMut only
+    # implements forward iteration. Keep the stop condition and span edits.
+    original = path.read_bytes()
+    loop = b"        for (id, arm, binding) in self.unreachable.iter_mut().rev() {\n"
+    if original.count(loop) != 1:
+        raise ValueError("unexpected driver expansion loop")
+    path.write_bytes(
+        original.replace(
+            loop,
+            b"        for index in (0usize..self.unreachable.len()).rev() {\n"
+            b"            let (id, arm, binding) = &mut self.unreachable.as_mut_slice()[index];\n",
+        )
+    )
 
 
 def stage_interpreter(path):
