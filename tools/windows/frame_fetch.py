@@ -104,8 +104,9 @@ def frame_fetch(data, index, call, main, get):
     evidence = ",\n   ".join(
         f"read{k} {pc} omega omega ∙ h{i}" for i, (k, pc, _) in enumerate(rows)
     )
+    decoded = ""
     runs = decoded_runs(data, index, call, main, get)
-    for (k, start, raw), ops in zip(blocks, runs, strict=True):
+    for block, ((k, start, raw), ops) in enumerate(zip(blocks, runs, strict=True)):
         pc = start
         for width, op in ops:
             args = " ".join(f"(m{k} (b + {pc + j}))" for j in range(6))
@@ -114,7 +115,28 @@ def frame_fetch(data, index, call, main, get):
             facts = ", ".join(
                 f"read{k} {pc + j} omega omega ∙ h{first + j}" for j in range(width)
             )
-            evidence += f",\n   rw ({facts}) refl"
+            decoded += f"  let op{pc} : decodeFrame {args} ≡ ({width}, {op}) = rw ({facts}) refl in\n"
+            evidence += f",\n   op{pc}"
+            # Each edge must end at the next fetch, including both RETs.
+            target = pc + width
+            if target == start + len(raw):
+                target = blocks[block + 1][1] if block + 1 < len(blocks) else call + 5
+            sp = "(s - 96)" if block == 5 else "s"
+            depth = 88 if block == 2 else 184
+            flag = f"(below_limit s {depth} limit)"
+            outputs += (
+                sep
+                + f"(frameNext (b + {pc}) {sp} m{k} {flag} (decodeFrame {args}) ≡ b + {target})"
+            )
+            if op == "operation Ret":
+                proof = "nested" if block == 5 else "caller"
+            elif op.startswith("jumpLess"):
+                proof = f"rw (guard_pass s {depth} limit omega omega) omega"
+            else:
+                proof = "omega"
+            evidence += (
+                f",\n   ap (frameNext (b + {pc}) {sp} m{k} {flag}) op{pc} ∙ ({proof})"
+            )
             pc += width
         if pc != start + len(raw):
             raise ValueError("Baseline instruction lengths changed")
@@ -141,20 +163,22 @@ abbrev frameFile{index} : (ℕ → ℕ) → Type 0
 frameFile{index} file =
     {inputs}
 
-abbrev frameFetched{index} : (ℕ → ℕ) → ℕ → ℕ → ℕ → Type 0
-frameFetched{index} m0 b s bp =
+abbrev frameFetched{index} : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → Type 0
+frameFetched{index} m0 b s bp limit =
 {memory}    (m6 ≡ stack_final m0 s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index})
     × {outputs}
 
-frameFetch{index} : (m0 file replacement : ℕ → ℕ) (b s bp : ℕ)
-  → 184 ≤ s → (b + {layout}.size ≤ s - 184) ⊎ (s + 8 ≤ b)
+frameFetch{index} : (m0 file replacement : ℕ → ℕ) (b s bp limit : ℕ)
+  → b + {layout}.size ≤ 2 ^ 47 → s + 8 ≤ 9223372036854775808 → limit + 184 ≤ s
+  → (b + {layout}.size ≤ s - 184) ⊎ (s + 8 ≤ b)
   → ((i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
      → m0 (b + i) ≡ resolve {layout} (load {layout} file 0) replacement i)
-  → frameFile{index} file → frameFetched{index} m0 b s bp
-unfolding WindowsMapping.Frame.decodeFrame
-frameFetch{index} m0 file replacement b s bp room separate mapped ({names}) =
+  → StackResult m0 s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}
+  → frameFile{index} file → frameFetched{index} m0 b s bp limit
+unfolding WindowsMapping.Frame.decodeFrame WindowsMapping.Frame.sign_extend
+frameFetch{index} m0 file replacement b s bp limit fits low room separate mapped (_, _, nested, _, caller, _) ({names}) =
 {memory}  let read0 : (i : ℕ) → {layout}.text ≤ i → i < {layout}.writable
         → m0 (b + i) ≡ file i =
         λ i lo hi. mapped i lo hi ∙ resolved_text {layout} file 0 replacement i lo hi in
-{keeps}  (refl, {evidence})
+{keeps}{decoded}  (refl, {evidence})
 """

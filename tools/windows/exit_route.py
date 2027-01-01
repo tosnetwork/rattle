@@ -41,8 +41,10 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     slot = unpack_from("<i", data, dispatch + 1606)[0]
     guard_claim = guard_proof = ""
     if baseline:
-        guard_claim = f"frameFetched{index} m b s bp × guardsPassed{index} b s limit × "
-        guard_proof = f"frameFetch{index} m file replacement b s bp omega separate mapped bytes, bothPass{index} b s limit low room, "
+        guard_claim = (
+            f"frameFetched{index} m b s bp limit × guardsPassed{index} b s limit × "
+        )
+        guard_proof = f"frameFetch{index} m file replacement b s bp limit omega low room separate mapped (baselineMemory{index} m b s bp limit omega low room word) bytes, bothPass{index} b s limit low room, "
         second = unpack_from("<I", data, main + 27)[0]
         run = f"m s bp ax (b + {call + 5}) (b + {main + 31}) {back} {second} baselineImmediate{index}"
         guard_claim += f"frameCalls{index} b s × FrameRun {run} × "

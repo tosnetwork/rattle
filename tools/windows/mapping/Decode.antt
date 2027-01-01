@@ -44,3 +44,14 @@ decodeFrame a b c d e f =
        if eqb (little b c d 0) 0x006D8B then
           (4, operation (Mov Rbp (Mem (addr Rbp (pos 0))))) else rejected)
     else rejected
+
+-- Only RET observes the supplied stack pointer and memory. JL consumes
+-- the signed comparison result from the corresponding frame guard.
+abbrev nextDecoded : ℕ → ℕ → (ℕ → ℕ) → Bool → Decoded → ℕ
+nextDecoded next sp m taken (operation i) = destination i next (core (state sp 0 0 m))
+nextDecoded next _ _ taken (jumpLess off) = cond taken (displace next off) next
+nextDecoded next _ _ _ compareLimit = next
+nextDecoded _ _ _ _ unsupported = 0
+
+abbrev pub frameNext : ℕ → ℕ → (ℕ → ℕ) → Bool → ℕ × Decoded → ℕ
+frameNext pc sp m taken decoded = nextDecoded (pc + decoded.0) sp m taken decoded.1
