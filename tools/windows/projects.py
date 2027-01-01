@@ -1,6 +1,6 @@
 # Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
-"""Replay the standalone exclusions with their declared project dependencies."""
+"""Replay projects with declared dependencies and directory arguments."""
 
 import argparse
 import ast
@@ -42,6 +42,19 @@ PROGRAMS = (
     "dialect/macros/src/main.rt",
     "dialect/real_types/users/src/main.rt",
 )
+DIRECTORY_CASES = (
+    "library/io/extensions.rt",
+    "library/io/threads.rt",
+    "library/paths/attributes.rt",
+    "library/paths/copies.rt",
+    "library/paths/empty.rt",
+    "library/paths/flags.rt",
+    "library/paths/listing.rt",
+    "library/paths/long.rt",
+    "library/paths/to_end.rt",
+    "library/paths/tree.rt",
+)
+
 DIAGNOSTICS = (
     "language/errors/macro_contracts.rt",
     "language/errors/macro_contracts_derive.rt",
@@ -149,7 +162,7 @@ def errors(data):
     return [line for line in data.splitlines() if line.startswith(b"error:")]
 
 
-def verify(compiler, target, libs, src, negative, directory):
+def verify(compiler, target, libs, src, negative, directory, *, directory_arg=False):
     args, metadata, folder = inputs(src, negative, directory)
     for level, flag in LEVELS.items():
         exe = directory / f"{level}.exe"
@@ -193,7 +206,9 @@ def verify(compiler, target, libs, src, negative, directory):
         else:
             if result.returncode:
                 raise ValueError((src, level, result.stderr[:500]))
-            row = observe(exe, directory / level, os.name == "nt")
+            row = observe(
+                exe, directory / level, os.name == "nt", directory_arg=directory_arg
+            )
             if row.get("exit") != metadata.get("status", 0):
                 raise ValueError((src, level, row))
             expected = (
@@ -216,7 +231,10 @@ def run(compiler):
     with TemporaryDirectory(dir="build") as td:
         root = Path(td)
         libs = prepare(compiler, root, target)
-        for negative, names in [(False, PROGRAMS), (True, DIAGNOSTICS)]:
+        for negative, names in [
+            (False, PROGRAMS + DIRECTORY_CASES),
+            (True, DIAGNOSTICS),
+        ]:
             for name in names:
                 with TemporaryDirectory(dir=root) as folder:
                     verify(
@@ -226,6 +244,7 @@ def run(compiler):
                         Path("tests") / name,
                         negative,
                         Path(folder),
+                        directory_arg=name in DIRECTORY_CASES,
                     )
 
 

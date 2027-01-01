@@ -132,7 +132,7 @@ def network_details(name, run):
     return fields
 
 
-def observe(image, work, windows, *, name=None):
+def observe(image, work, windows, *, name=None, directory_arg=False):
     cmd = (
         [image.resolve()]
         if windows
@@ -159,6 +159,8 @@ def observe(image, work, windows, *, name=None):
         ]
     )
     work.mkdir()
+    if directory_arg:
+        cmd.append(str(work.resolve()) if windows else "/work")
     try:
         run = subprocess.run(
             cmd,

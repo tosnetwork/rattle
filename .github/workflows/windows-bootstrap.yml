@@ -55,9 +55,6 @@ jobs:
         id: selfhost
         run: |
           python -u D:\rt\tools\windows\bootstrap.py --antt D:/rt/antt/target/debug/antt.exe --seed kit/rattle-for-windows/rattle.exe
-      - name: Replay programs with the required working directory argument
-        working-directory: D:/rt/rattle
-        run: python -B -u ../tools/windows/directory_cases.py build/windows-native/stage3.exe
       - name: Check PE mapping assumptions on the native images
         run: |
           $out = 'D:\rt\rattle\build\windows-native'
@@ -97,7 +94,7 @@ jobs:
       - name: Test corpus reports and diagnostic rejection handling
         working-directory: D:/rt/tools/windows
         run: python -B -m unittest test_corpus test_projects
-      - name: Check project dependencies and expected diagnostics on Windows
+      - name: Check project dependencies, directory arguments and expected diagnostics on Windows
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         working-directory: D:/rt/rattle
         run: python -B -u ../tools/windows/projects.py build/windows-native/stage3.exe

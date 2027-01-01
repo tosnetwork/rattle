@@ -24,6 +24,44 @@ class ProjectTests(unittest.TestCase):
             self.assertIn("variables/EMPTY=", args)
             self.assertIn('variables/GREETING=a "b" = c', args)
 
+    def test_directory_argument(self):
+        from corpus import observe
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for windows in (True, False):
+                for enabled in (True, False):
+                    work = root / f"scratch {windows} {enabled}"
+                    image = root / "program.exe"
+                    with patch(
+                        "corpus.subprocess.run",
+                        return_value=subprocess.CompletedProcess(
+                            [], 0, stdout=b"", stderr=b""
+                        ),
+                    ) as invoke:
+                        observe(image, work, windows, directory_arg=enabled)
+                    command = invoke.call_args.args[0]
+                    app = image.resolve() if windows else "/app"
+                    directory = str(work.resolve()) if windows else "/work"
+                    self.assertEqual(
+                        command[-2:] if enabled else command[-1:],
+                        [app, directory] if enabled else [app],
+                    )
+                    self.assertEqual(invoke.call_args.kwargs["cwd"], work)
+
+    def test_directory_selection(self):
+        from projects import DIRECTORY_CASES
+
+        files = {
+            src.relative_to(TESTS).as_posix()
+            for src in (TESTS / "library").rglob("*.rt")
+            if b"set_current_dir(env::args().nth(1).unwrap())" in src.read_bytes()
+            or b"set_current_dir(std::env::args().nth(1).unwrap())" in src.read_bytes()
+        }
+        self.assertEqual(len(DIRECTORY_CASES), 10)
+        self.assertEqual(set(DIRECTORY_CASES), files)
+        self.assertTrue(files.isdisjoint(PROGRAMS + DIAGNOSTICS))
+
     def test_refusal(self):
         src = TESTS / "language/errors/macro_contracts.rt"
         output = src.with_suffix(".stderr").read_bytes()

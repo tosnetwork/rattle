@@ -73,10 +73,18 @@ python -B ../tools/windows/projects.py build/windows-native/stage3.exe
 ```
 
 On Linux substitute `build/cross-fixed` as above. This step is separate
-from standalone measurement. Its 26 programs need extra crates or
+from standalone measurement. Of the 36 runnable programs, 26 need extra crates or
 build variables. The library in linked/mains/tool declares a function
 named main and participates through its caller. The 15 diagnostic
 fixtures are expected to fail. All use the explicit baseline and O3.
+
+Ten more programs under library/io and library/paths require a scratch
+directory as their first argument. This follows the default invocation
+in tests/defs.bzl. Each run gets a fresh directory. Linux uses /work
+inside bubblewrap and Windows uses the absolute temporary path. Check
+the complete output against the declared file and require exit zero.
+Omitting the argument triggers an early panic on both platforms. The
+standalone report retains its original no-argument protocol.
 
 The runner reads literal metadata from the selected BUILD files without
 executing them. It supports only these fixtures. It copies sources,
