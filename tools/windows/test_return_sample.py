@@ -129,21 +129,48 @@ class TestReturn(unittest.TestCase):
             )
         )
 
+    def test_dispatch_spills(self):
+        self.check_dispatch(
+            (
+                (31, 92, 84, b"spillRun0"),  # save R10 instead of R11
+                (38, 104, 96, b"spillRun0"),  # overwrite first save
+                (123, 127, 111, b"spillRun0"),  # load instead of store
+                (171, 32, 48, b"spillRun0"),  # last XMM save in scratch
+            )
+        )
+
     def test_wrong_dispatch_stack(self):
+        import dispatch_entry
+
+        self.reject_projection_change(
+            dispatch_entry, "swapped.0 - 448", "swapped.1 - 448", 1, b"dispatchStack0"
+        )
+
+    def test_spill_outside_frame(self):
+        import dispatch_spills
+
+        # Keep the instruction bytes fixed. Move the last 16-byte write
+        # across the end of the 448-byte frame in both the claim and proof.
+        self.reject_projection_change(
+            dispatch_spills, "16 (sp + 288)", "16 (sp + 440)", 3, b"spillRun0"
+        )
+
+    def reject_projection_change(self, module, old, new, count, failure):
         from functools import partial
         from unittest.mock import patch
 
         from check_mapping import check
-        from dispatch_entry import projection
 
-        def changed(index, dispatch):
-            model = projection(index, dispatch)
-            self.assertEqual(model.count("swapped.0 - 448"), 1)
-            return model.replace("swapped.0 - 448", "swapped.1 - 448")
+        projection = module.projection
+
+        def changed(*args):
+            model = projection(*args)
+            self.assertEqual(model.count(old), count)
+            return model.replace(old, new)
 
         capture = partial(subprocess.run, capture_output=True, timeout=300)
         with (
-            patch("dispatch_entry.projection", changed),
+            patch.object(module, "projection", changed),
             patch("check_mapping.subprocess.run", capture),
             self.assertRaises(subprocess.CalledProcessError) as raised,
         ):
@@ -155,7 +182,7 @@ class TestReturn(unittest.TestCase):
             )
         log = raised.exception.stdout + raised.exception.stderr
         self.assertEqual(raised.exception.returncode, 1, log)
-        self.assertIn(b"in `dispatchStack0`", log)
+        self.assertIn(b"in `" + failure + b"`", log)
         self.assertIn(b"was not checked: exitRequest0", log)
         self.assertIn(b"2 rejected, 0 with holes", log)
 
@@ -219,7 +246,7 @@ class TestReturn(unittest.TestCase):
                 if failure == b"exitRequest0":
                     self.assertIn(b"1 rejected, 0 with holes", log)
                     continue
-                if offset == 288:
+                if failure in (b"exitChoice0", b"spillRun0"):
                     self.assertIn(b"was not checked: exitRequest0", log)
                 else:
                     self.assertIn(b"in `exitRequest0`", log)

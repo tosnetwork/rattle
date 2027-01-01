@@ -5,6 +5,7 @@
 from struct import unpack_from
 
 import dispatch_entry
+import dispatch_spills
 from leaf_fetch import fetch_inputs
 
 
@@ -150,6 +151,7 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         evidence = f", ap (λ c. permittedExit c.1.0 ({regs}).1.1 {observed}) decoded ∙ ap (λ r. permittedExit 18446744073709551615 r.1.1 {observed}) transfer ∙ observedExit"
     return f"""
 {dispatch_entry.projection(index, dispatch)}
+{dispatch_spills.projection(data, index, dispatch, iat + slot)}
 abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
 exitRegs{index} mem b rax =
   let valid = eqb (mem (b + {call + 5})) 72 && eqb (mem (b + {call + 6})) 139
@@ -194,6 +196,7 @@ exitWord{index} image replacement =
 
 exitRequest{index} : (b : ℕ) {parameters}
 {premise}
+  → spillFile{index} file
   → {guard_claim}(({regs}).0 ≡ true)
     × (exitBranch{index} ({regs}).1.0 ≡ {dispatch + 1594})
     × (({regs}).1.1 ≡ contractExpected)
@@ -203,12 +206,16 @@ exitRequest{index} : (b : ℕ) {parameters}
       → readWord 8 (gs + 5248 + 8 * tls) {memory} ≡ top
       → (gs + 5248 + 8 * tls + 8 ≤ 18446744073709551616)
         × ((dispatchFrame{index} {memory} gs ({setup}).1).0 + 448 ≡ top))
+    × ((gs : ℕ) (regs : ℕ → ℕ) →
+       let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
+       (b + sample{index}.size ≤ sp) ⊎ (sp + 448 ≤ b)
+       → spillTrace{index} {memory} file b sp regs)
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
     × ({target} ≡ (true, (18446744073709551615, {slot})))
     × (({result}) % 4294967296 ≡ contractExpected){ending}
-exitRequest{index} b {binders} =
+exitRequest{index} b {binders} spills =
   let code : {result} ≡ 3 = {proof} in
 {execution}  let returned : {rax} ≡ 3 = {ax_proof} in
   let transfer : {regs} ≡ (true, ({selector}, 3)) =
@@ -225,6 +232,8 @@ exitRequest{index} b {binders} =
    (λ gs tls top small fits space slot stack.
      let frame = dispatchStack{index} {memory} gs (b + sample{index}.imports) tls top small fits space slot stack in
      (frame.0, ap (λ p. (dispatchFrame{index} {memory} gs p.1).0 + 448) base ∙ frame.1)),
+   (λ gs regs separate. spillRun{index} {memory} file b
+     (dispatchFrame{index} {memory} gs ({setup}).1).0 regs separate readExit spills),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
    omega, {word_proof}, decoded, rw code refl{evidence}){where}
