@@ -241,6 +241,8 @@ privilege or [Developer Mode](https://learn.microsoft.com/en-us/windows/win32/ap
 The runtime returns a permission error if the host denies creation.
 It chooses directory links for targets that are already directories
 relative to the link's parent, and file links for missing targets.
+The directory probe ignores trailing separators while the stored symbolic
+target retains them.
 A dangling file link cannot later become a directory link automatically.
 
 The read operation supports relative symlinks and drive-qualified targets

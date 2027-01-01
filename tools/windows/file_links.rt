@@ -14,6 +14,11 @@ fn main() -> io::Result<()> {
     assert_eq!(fs::read_link("parent/dir")?.to_str(), Some("../target"));
     assert_eq!(fs::read_to_string("parent/dir/data")?, "first");
     fs::remove_file("parent/dir")?;
+    symlink("../target/", "parent/trailing")?;
+    assert_eq!(fs::read_link("parent/trailing")?.to_str(), Some("../target/"));
+    assert_eq!(fs::symlink_metadata("parent/trailing")?.len(), 10);
+    assert_eq!(fs::read_to_string("parent/trailing/data")?, "first");
+    fs::remove_file("parent/trailing")?;
     fs::hard_link("target/data", "other")?;
     assert_eq!(fs::metadata("other")?.nlink(), 2);
     fs::write("other", "second")?;

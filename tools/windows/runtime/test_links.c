@@ -103,6 +103,14 @@ int main(void) {
   EXPECT(0, REQUEST(83, (i64) "sub/link/child"));
   EXPECT(0, REQUEST(84, (i64) "data/child"));
   EXPECT(0, REQUEST(87, (i64) "sub/link"));
+  EXPECT(0, REQUEST(88, (i64) "../data/", (i64) "sub/trailing"));
+  EXPECT(8, REQUEST(89, (i64) "sub/trailing", (i64)buf, sizeof buf));
+  buf[8] = 0;
+  if (!same_text(buf, "../data/"))
+    return 15;
+  EXPECT(0, REQUEST(83, (i64) "sub/trailing/child"));
+  EXPECT(0, REQUEST(84, (i64) "data/child"));
+  EXPECT(0, REQUEST(87, (i64) "sub/trailing"));
   EXPECT(0, REQUEST(84, (i64) "data"));
   EXPECT(0, REQUEST(84, (i64) "sub"));
   EXPECT(0, REQUEST(266, (i64)target, AT_FDCWD, (i64) "broken"));

@@ -303,8 +303,8 @@ static u64 cstrlen(const char *s) {
 /* Converts a Linux path to a Windows one in `out` (PATH_UNITS units). `base` is
  * the directory that a relative path is in, or 0 for the current directory.
  * Returns the length, or a negative errno. */
-static i64 win_path(void **iat, const char *path, const wchar *base,
-                    wchar *out) {
+static i64 convert_path(void **iat, const char *path, const wchar *base,
+                        wchar *out) {
   u64 n = cstrlen(path);
   if (n == 0)
     return -ENOENT;
@@ -360,10 +360,16 @@ static i64 win_path(void **iat, const char *path, const wchar *base,
   for (u64 i = 0; i < at; i++)
     if (out[i] == '/')
       out[i] = '\\';
-  /* A path that ends with a separator (except a root) loses it. */
+  return (i64)at;
+}
+
+/* Normalize lookup paths only. The spelling of a symlink target is data. */
+static i64 win_path(void **iat, const char *path, const wchar *base,
+                    wchar *out) {
+  i64 at = convert_path(iat, path, base, out);
   while (at > 3 && out[at - 1] == '\\')
     out[--at] = 0;
-  return (i64)at;
+  return at;
 }
 
 /* The directory of `dirfd`, as a Windows path, or 0 for the current directory.
@@ -873,7 +879,8 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
     return error;
   if (symbolic && cstrlen(src) >= LINK_PATH_BYTES)
     return -ENAMETOOLONG;
-  i64 m = win_path(iat, src, dir, st->path_b);
+  i64 m = symbolic ? convert_path(iat, src, dir, st->path_b)
+                   : win_path(iat, src, dir, st->path_b);
   if (m < 0)
     return m;
   if (!symbolic) {
@@ -904,7 +911,14 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
       target[i] = st->path_a[i];
     target += n;
   }
+  i64 end = m;
+  while (end > 0 && target[end - 1] == '\\' && !(end == 3 && target[1] == ':'))
+    --end;
+  wchar saved = target[end];
+  if (end)
+    target[end] = 0;
   u32 attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
+  target[end] = saved;
   u32 flags =
       attrs != 0xffffffffu && (attrs & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
   /* Permit unprivileged creation on hosts with Developer Mode enabled. */
