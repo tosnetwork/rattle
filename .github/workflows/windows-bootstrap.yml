@@ -3,6 +3,10 @@ name: Experimental Windows x64 bootstrap
 on:
   workflow_dispatch:
     inputs:
+      winuser:
+        description: Audit direct imports against the pinned Foundation WinUser model
+        type: boolean
+        default: false
       corpus:
         description: Measure the Windows standalone corpus after self-hosting
         type: boolean
@@ -61,6 +65,17 @@ jobs:
           python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage1.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B D:\rt\tools\windows\check_mapping.py --antt D:/rt/antt/target/debug/antt.exe --cpu-start "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
+      - name: Check WinUser DLL rows and main stack arguments
+        if: inputs.winuser
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git fetch --no-tags --depth=1 https://github.com/rattle-foundation/rattle.git b52d69f191cae5dabf7f7cc0ac8ca53b01fb5021
+          $out = 'D:\rt\rattle\build\windows-native'
+          $env:WINUSER_ANTT = 'D:/rt/antt/target/debug/antt.exe'
+          $env:WINUSER_IMAGE = "$out\bank-3-dev.exe"
+          python -B -m unittest discover -s D:/rt/tools/windows -p test_winuser.py -v
+          python -B D:/rt/tools/windows/winuser.py --antt D:/rt/antt/target/debug/antt.exe "$out\stage2.exe" "$out\stage3.exe" "$out\bank-3-dev.exe" "$out\bank-3-baseline.exe" "$out\bank-3-O3.exe"
       - name: Exercise MSVC x64 calls and check the outgoing stack frames
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
