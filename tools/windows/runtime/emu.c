@@ -608,7 +608,18 @@ static i64 do_close(void **iat, struct state *st, i64 fd) {
   return 0;
 }
 
+/* Check access even when an empty request does not reach Windows. */
+static int file_denied(struct fd *f, int writing) {
+  if (f->kind != K_FILE && f->kind != K_NULL)
+    return 0;
+  u32 mode = f->flags & O_ACCMODE;
+  return (f->flags & O_PATH) || mode == O_ACCMODE ||
+         mode == (writing ? 0 : O_WRONLY);
+}
+
 static i64 do_read(void **iat, struct fd *f, u8 *buf, u64 len, i64 offset) {
+  if (file_denied(f, 0))
+    return -EBADF;
   if (f->kind == K_NULL)
     return 0;
   if (f->kind == K_DIR)
@@ -688,8 +699,10 @@ static NOINLINE i64 console_read(void **iat, struct state *st, HANDLE h,
 
 static i64 do_write(void **iat, struct fd *f, const u8 *buf, u64 len,
                     i64 offset) {
+  if (file_denied(f, 1))
+    return -EBADF;
   if (f->kind == K_NULL)
-    return f->flags & O_ACCMODE ? (i64)len : -EBADF;
+    return (i64)len;
   if (f->kind == K_DIR)
     return -EISDIR;
   if (f->kind == K_MEMORY)
@@ -732,6 +745,8 @@ static i64 pipe_vector(void **iat, struct fd *f, struct iovec *v, i64 count);
 
 static i64 do_vector(void **iat, struct fd *f, struct iovec *v, i64 count,
                      i64 offset, int writing) {
+  if (file_denied(f, writing))
+    return -EBADF;
   i64 total = 0;
   for (i64 i = 0; i < count; i++) {
     i64 r = writing ? do_write(iat, f, v[i].base, v[i].len, offset)
@@ -777,7 +792,7 @@ static void wr64(u8 *p, u64 v) {
 
 struct meta {
   u64 dev, ino, nlink, size, atime, mtime, ctime, btime;
-  u32 mode;
+  u32 mode, rdev;
 };
 
 static i64 meta_of(void **iat, struct fd *f, struct meta *m) {
@@ -787,6 +802,10 @@ static i64 meta_of(void **iat, struct fd *f, struct meta *m) {
               : f->kind == K_SOCKET                     ? 0140777
               : f->kind == K_MEMORY                     ? 0100444
                                                         : 0010600;
+    if (f->kind == K_NULL) {
+      m->mode = 0020666;
+      m->rdev = 0x103; /* /dev/null, major 1 and minor 3 */
+    }
     m->size = f->kind == K_MEMORY ? f->dir_used : 0;
     m->nlink = 1;
     return 0;
@@ -828,6 +847,7 @@ static void fill_stat(u8 *out, struct meta *m) {
   wr64(out + 8, m->ino);
   wr64(out + 16, m->nlink);
   wr32(out + 24, m->mode);
+  wr64(out + 40, m->rdev);
   wr64(out + 48, m->size);
   wr64(out + 56, 4096);
   wr64(out + 64, (m->size + 511) / 512);
@@ -867,6 +887,8 @@ static void fill_statx(u8 *out, struct meta *m) {
   split_time(m->mtime, &s, &ns);
   wr64(out + 112, (u64)s);
   wr32(out + 120, ns);
+  wr32(out + 128, m->rdev >> 8);
+  wr32(out + 132, m->rdev & 0xff);
   wr32(out + 136, (u32)(m->dev >> 8));
   wr32(out + 140, (u32)(m->dev & 0xff));
 }
@@ -1045,10 +1067,22 @@ static i64 read_link(void **iat, struct state *st, i64 dirfd, const char *path,
   return result;
 }
 
+static int same_text(const char *a, const char *b) {
+  while (*a && *a == *b) {
+    a++;
+    b++;
+  }
+  return *a == *b;
+}
+
 /* Metadata of a path, relative to dirfd; or of dirfd itself with an empty path.
  */
 static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
                    u64 flags, struct meta *m) {
+  if (path && same_text(path, "/dev/null")) {
+    struct fd device = {.kind = K_NULL};
+    return meta_of(iat, &device, m);
+  }
   if ((flags & AT_EMPTY_PATH) && path && path[0] == 0) {
     struct fd *f = fd_of(st, dirfd);
     if (!f)
@@ -2085,14 +2119,6 @@ static i64 open_resolv(void **iat, struct state *st) {
   st->fds[fd].dir = info;
   st->fds[fd].dir_used = (u32)at;
   return fd;
-}
-
-static int same_text(const char *a, const char *b) {
-  while (*a && *a == *b) {
-    a++;
-    b++;
-  }
-  return *a == *b;
 }
 
 static void close_socket(struct state *st, HANDLE s) {

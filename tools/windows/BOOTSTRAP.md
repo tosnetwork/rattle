@@ -506,3 +506,12 @@ about the reported records. They trust the fixture, successful 48-byte
 queries, field decoding, native nat extension and OS observations.
 They leave concurrent reuse, partial unmaps, other addresses and
 instruction-level correctness of the query routine open.
+
+### File descriptor access in the x64 preview
+
+The runtime checks the open mode of regular files and the emulated
+`/dev/null` before scalar and vectored I/O, even for an empty request.
+Reads on a write-only descriptor, writes on a read-only descriptor,
+and I/O using `O_PATH` return `EBADF`. The exact path `/dev/null` and
+its descriptor report a character device with major 1 and minor 3.
+The runtime supplies these values for Rattle's Linux-compatible interface.
