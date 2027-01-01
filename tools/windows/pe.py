@@ -61,7 +61,7 @@ def check_image(data):
     for i, pair in enumerate(directories):
         if i not in (1, 12):
             require(pair == (0, 0), f"unexpected directory {i}")
-    check_imports(data[offset:], rva, directories[1], directories[12])
+    return check_imports(data[offset:], rva, directories[1], directories[12])
 
 
 def check_imports(section, base, descriptors, table):
@@ -90,6 +90,7 @@ def check_imports(section, base, descriptors, table):
         require(end > index, "import name")
         return section[index:end].decode("ascii")
 
+    slots = {}
     cursor = 0
     for at in range(start - base, lookup - base - 20, 20):
         original, time, chain, dll, thunk = unpack_from("<5I", section, at)
@@ -97,7 +98,8 @@ def check_imports(section, base, descriptors, table):
             (original, time, chain, thunk) == (lookup + cursor, 0, 0, first + cursor),
             "import descriptor",
         )
-        require(string_at(dll).lower().endswith(".dll"), "DLL name")
+        library = string_at(dll).lower()
+        require(library.endswith(".dll"), "DLL name")
         previous = cursor
         while True:
             require(cursor < size, "unterminated import table")
@@ -106,6 +108,7 @@ def check_imports(section, base, descriptors, table):
             if hint == 0:
                 break
             require(hint >= names and hint % 2 == 0, "import hint")
-            string_at(hint + 2)
+            slots[first + cursor - 8] = library, string_at(hint + 2)
         require(cursor > previous + 8, "empty DLL imports")
     require(cursor == size, "unused IAT slots")
+    return slots
