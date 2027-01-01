@@ -1,0 +1,32 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+abbrev pub LeafResult : Core → ℕ → ℕ → ℕ → ℕ → Type 0
+LeafResult s next offset body value =
+    let call = Relative Call offset in
+    let mov = MovAbs Rax value in
+    let t = execute call next 0 s in
+    let u = execute mov (body + 5) 0 t in
+    let v = execute Ret (body + 6) 0 u in
+    CanExecute call next s
+      × (destination call next s ≡ body)
+      × CanExecute mov (body + 5) t
+      × (destination mov (body + 5) t ≡ body + 5)
+      × CanExecute Ret (body + 6) u
+      × (destination Ret (body + 6) u ≡ next)
+      × (v.register Rsp ≡ s.register Rsp)
+      × (v.register Rax ≡ 3)
+      × Writes (s.register Rsp - 8) 8 s.bytes v.bytes
+
+pub leaf_run : (s : Core) (next offset body value : ℕ)
+  → 8 ≤ s.register Rsp → next < 2 ^ 47 → body < 2 ^ 47
+  → displace next offset ≡ body → value ≡ 3
+  → LeafResult s next offset body value
+leaf_run s next offset body value room fits valid dest result =
+    let back = read_back (s.register Rsp - 8) next s.bytes (omega only fits) in
+    let top : s.register Rsp - 8 + 8 ≡ s.register Rsp = omega in
+    let target : IsUserAddress (displace next offset) = rw dest valid in
+    let ok : IsUserAddress (load 8 (s.register Rsp - 8)
+        (stored 8 (s.register Rsp - 8) next s.bytes)) = rw back fits in
+    ((target, room), dest, tt, refl, ok, back, top, result,
+     stored_writes 8 (s.register Rsp - 8) next s.bytes)

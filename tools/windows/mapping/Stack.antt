@@ -1,7 +1,7 @@
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 
-read_back : (a v : ℕ) (m : ℕ → ℕ) → v < 18446744073709551616
+pub read_back : (a v : ℕ) (m : ℕ → ℕ) → v < 18446744073709551616
   → load 8 a (stored 8 a v m) ≡ v
 read_back a v m fits = omega only (load-stored 8 a v m, fits)
 

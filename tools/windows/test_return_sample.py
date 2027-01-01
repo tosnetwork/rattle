@@ -90,11 +90,34 @@ class TestReturn(unittest.TestCase):
                     log = result.stdout + result.stderr
                     self.assertEqual(result.returncode, 1, log)
                     self.assertIn(diagnostic.encode(), log)
-                    if not diagnostic.startswith("ValueError"):
+                    if name in ("result", "main"):
+                        kind = "TypeMismatch" if name == "result" else "TacticRefused"
+                        self.assertIn(f"{kind}: in `leafExecution0`".encode(), log)
+                        self.assertIn(b"2 rejected, 0 with holes", log)
+                    elif not diagnostic.startswith("ValueError"):
                         self.assertIn(b"1 rejected, 0 with holes", log)
 
 
 class StackModel(unittest.TestCase):
+    def test_changed_semantics(self):
+        from unittest.mock import patch
+
+        import leaf_step
+
+        with TemporaryDirectory() as directory:
+            temp = Path(directory)
+            (temp / "specs").mkdir()
+            for file in ("Loaded.antt", "Machine.antt"):
+                rel = "specs/" + file
+                original = (leaf_step.ASSEMBLER / rel).read_bytes()
+                (temp / rel).write_bytes(b"\n" + original)
+                with (
+                    patch.object(leaf_step, "ASSEMBLER", temp),
+                    self.assertRaisesRegex(ValueError, file),
+                ):
+                    leaf_step.leaf_source()
+                (temp / rel).write_bytes(original)
+
     def test_changed_assembler(self):
         from unittest.mock import patch
 
