@@ -93,3 +93,24 @@ at baseline and O3. Each direction checks mixed integer and floating
 arguments, stack arguments, a 24-byte structure passed and returned by
 value, and synchronous callbacks. A separate link must reject a missing
 export. These examples do not establish the complete calling convention.
+
+## Checking Rattle contracts on the Windows host
+
+After bootstrap, from the exported tree, run
+`python -B -u tools/windows/prover.py` once in a fresh build. This uses
+the third-stage compiler to generate the Rust wrappers for the compiler's
+AnTT interface. Cargo builds those wrappers with the locked facade
+dependencies as a Windows DLL. The driver imports this DLL from its own
+directory. Use an isolated, trusted build directory throughout. Do not
+reuse artifacts across DLL or checker changes.
+
+The proof driver checks **x86-64 Linux contracts** and refuses requests
+for a Windows target or an executable verdict. It builds the call table
+from the locked model sources, embeds the 37 stated libraries and checks
+the full 41-library logic in a new directory. The test checks a function
+returning the value its spec names. It then requires rejection of a
+proof hole, a stale spec, a stale source and a fresh but false claim.
+The new driver and the DLL themselves have no correctness theorem.
+The host trusts the seed, the compiler, Rust shims, DLL, enabled AnTT
+extensions and logic generation scripts. This experiment follows the
+separate proof command approach in proposal 1659.

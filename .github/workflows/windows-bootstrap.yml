@@ -35,6 +35,7 @@ jobs:
           MAPPING_ANTT: D:/rt/antt/target/debug/antt.exe
         run: python -B -m unittest discover -s tools/windows -p test_mapping.py -v
       - name: Self-compile and compare optimized stages on Windows
+        id: selfhost
         run: |
           python -u D:\rt\tools\windows\bootstrap.py --antt D:/rt/antt/target/debug/antt.exe --seed kit/rattle-for-windows/rattle.exe
       - name: Check PE mapping assumptions on the native images
@@ -48,3 +49,6 @@ jobs:
           if (!$install) { throw 'Visual Studio x64 tools missing' }
           & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           python -B -u D:\rt\tools\windows\check_abi.py
+      - name: Check Linux-target Rattle contracts with the Windows proof host
+        if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
+        run: python -B -u D:\rt\tools\windows\prover.py

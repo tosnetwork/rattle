@@ -20,13 +20,15 @@ LIBRARIES = "core,os,access,global,alloc,heap,std"
 TARGET = "x86_64-windows"
 
 
-def dependencies(label):
+def dependencies(label, *, proofs=False):
     if label != "library/core":
         yield "library/core"
     path = Path(label.split(":")[0]) / "BUILD.bazel"
     for line in path.read_text(encoding="utf-8").splitlines():
         dep = re.match(r'^ *(?:deps = \[)?"//([^"]+)"', line)
-        if dep and not dep[1].startswith(("compiler/antt", "compiler/proving/")):
+        if dep and (
+            proofs or not dep[1].startswith(("compiler/antt", "compiler/proving/"))
+        ):
             yield dep[1]
 
 
@@ -34,7 +36,7 @@ def name(label):
     return re.split("[/:]", label)[-1]
 
 
-def graph(work):
+def graph(work, *, root=CLI, proofs=False):
     # Mirror bootstrap/steps.sh in dependency order. Only the experimental
     # command omits the proof crates, as in Qubitpage's cli/windows/make.sh.
     visiting = set()
@@ -44,6 +46,7 @@ def graph(work):
         CLI: work / "src/main.rt",
         "compiler_source": work / "source-hash/lib.rt",
         "table_listings": work / "listings/lib.rt",
+        "logic_hashes": work / "logic-hashes/src/lib.rt",
     }
 
     def visit(label):
@@ -55,7 +58,7 @@ def graph(work):
                 raise ValueError(f"duplicate crate name {key}")
             return
         visiting.add(label)
-        deps = list(dependencies(label))
+        deps = list(dependencies(label, proofs=proofs))
         for dep in deps:
             visit(dep)
         visiting.remove(label)
@@ -67,7 +70,7 @@ def graph(work):
         inputs.append((key, path, list(map(name, deps))))
         built[key] = label
 
-    visit(CLI)
+    visit(root)
     return inputs
 
 
@@ -137,6 +140,10 @@ def prepare(work, antt):
         + output.replace(b'"', b"").replace(b"\r\n", b"\n")
     )
     inputs = graph(work)
+    return source_inputs(work, inputs)
+
+
+def source_inputs(work, inputs):
     # Include the actual Windows command and generated ABI tables in this
     # compiler's identity. Keep the output folder out of the identity.
     records = []
