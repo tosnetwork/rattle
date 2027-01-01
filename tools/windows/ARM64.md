@@ -335,6 +335,17 @@ Vec example, notices and SHA256SUMS. It writes the ZIP twice with
 fixed metadata and requires identical bytes. The artifact expires in
 one day. This is a test artifact and has no independent signature.
 
+Before creating the archive, the packager recomputes the two identifiers
+from the prepared compiler and native source trees. Retargeting the
+driver changes a compiler source file, so these values differ from
+the identifiers checked on the fresh exports. The packager checks the
+generated hash modules and requires the associated literal once in
+the file-backed portion of the read-only `.rdata` section of the Dev,
+Baseline and O3 commands, the Baseline and O3 rebuilds and the proof host.
+This checks consistency of trusted build outputs. It does not establish
+that the program uses the literal or authenticate the binary. Only the
+Dev command ships in the preview.
+
 A separate Windows ARM64 job checks out only the acceptance script.
 It rejects the builder VM identity, checks the archive against the
 builder digest, verifies the listed files and source revision, then
