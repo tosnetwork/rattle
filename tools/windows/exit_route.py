@@ -39,7 +39,10 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     selector = unpack_from("<I", data, call + 9)[0]
     handle = unpack_from("<i", data, dispatch + 1599)[0] % (1 << 64)
     slot = unpack_from("<i", data, dispatch + 1606)[0]
+    guard_claim = guard_proof = ""
     if baseline:
+        guard_claim = f"guardsPassed{index} b s limit × "
+        guard_proof = f"bothPass{index} b s limit low room, "
         args = f"m s bp (b + {call + 5}) (b + {main + 31}) baselineImmediate{index}"
         parameters = "(m : ℕ → ℕ) (s bp limit : ℕ) (file replacement : ℕ → ℕ)"
         binders = "m s bp limit file replacement fits low room word separate bound"
@@ -111,7 +114,7 @@ exitWord{index} image replacement =
 
 exitRequest{index} : (b : ℕ) {parameters}
 {premise}
-  → (exitBranch{index} {selector} ≡ {dispatch + 1594})
+  → {guard_claim}(exitBranch{index} {selector} ≡ {dispatch + 1594})
     × (b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
@@ -119,5 +122,5 @@ exitRequest{index} : (b : ℕ) {parameters}
     × (({result}) % 4294967296 ≡ contractExpected){ending}
 exitRequest{index} b {binders} =
   let code : {result} ≡ 3 = {proof} in
-  (exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
+  ({guard_proof}exitChoice{index}, omega, omega, {word_proof}, omega, rw code refl{evidence}){where}
 """

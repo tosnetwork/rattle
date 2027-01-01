@@ -18,6 +18,18 @@ def excerpt(path, first, last, digest):
 
 
 def stack_source():
+    wrap = excerpt(
+        "specs/Machine.antt",
+        40,
+        41,
+        "a5333b1577ab9d1a7a3cf7f7eb930c27ee1900add115ef194b238b0141549cf0",
+    )
+    flip = excerpt(
+        "specs/Machine.antt",
+        59,
+        60,
+        "709fd4a3807ab84a786094dbd2681aeea6a35c4ecb0a487cf3e3c6c173b44ca4",
+    )
     machine = excerpt(
         "specs/Machine.antt",
         78,
@@ -36,13 +48,15 @@ def stack_source():
 -- SPDX-License-Identifier: Apache-2.0
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from native.Bool use eqb
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.Nat use div-add-mod, div-div-eq-div-mul, mul_assoc, pow-succ'
-from std.Bool use cond
+from std.Bool use Bool, cond, false, true
 from std.Logic use ◌⊎◌
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 """
+        + wrap
+        + flip
         + machine
         + "\n"
         + lemmas
