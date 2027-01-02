@@ -413,6 +413,17 @@ one may branch to exit_group. The successor values are image offsets.
 A test makes the earlier 202 case match 231 and jump to the same handler.
 Checking just the final destination would accept that change.
 
+For the seven-byte indirect CALL, AnTT models the eight-byte push
+on memory after all 19 register saves. Assume the pre-call RSP is
+16-byte aligned, at least eight, and the 448-byte frame plus the new
+return slot fits the address space and is disjoint from the image.
+The saved continuation must point to the fallback UD2. Entry RSP is
+eight modulo 16. The 32-byte shadow space ends before the first spill.
+The push preserves all bytes at and above the old RSP and the termination
+import still holds the loader's replacement word. These are stack and
+import conditions for the [WinCall entry model](https://github.com/rattle-foundation/rattle/blob/7648dfaa94/win-model/win-call/antt/WinCall/Before.antt#L116-L133).
+The proof does not establish the full WinCall Starts relation.
+
 The projection assumes the store semantics for this schedule, successful
 control transfer, a valid GS base and TLS contents, accessible stack
 memory and no faults. It does not derive register values from hardware

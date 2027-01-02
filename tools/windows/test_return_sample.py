@@ -566,6 +566,16 @@ class StackModel(unittest.TestCase):
             b"guard_trap",
         )
 
+    @unittest.skipUnless(os.getenv("RETURN_ANTT"), "requires AnTT")
+    def test_exit_call_push(self):
+        for old, new in (
+            ("stored 8 entry (pc + 7)", "stored 8 entry (pc + 6)"),
+            ("(slot + 8 ≤ sp - 8)", "(slot + 8 ≤ sp - 7)"),
+            ("sp % 16 ≡ 0", "sp % 16 ≡ 8"),
+        ):
+            with self.subTest(old=old):
+                self.reject_stack_change(old, new, 1, b"exit_push")
+
     def reject_stack_change(self, old, new, count, lemma):
         from check_mapping import HERE, PROJECT
         from stack_memory import stack_source
