@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -36,7 +37,6 @@ def prototype(destination, *, driver=False):
             [
                 "rattle/compiler",
                 "rattle/windows-arm64/Stage0.ps1",
-                "rattle/windows-arm64/Tools.ps1",
                 "rattle/windows-arm64/native/Library.ps1",
                 "rattle/windows-arm64/native/library",
                 "rattle/windows-arm64/stage0",
@@ -54,6 +54,12 @@ def prototype(destination, *, driver=False):
             "rattle/reference/src",
             "rattle/third_party/minirust/logic/semantics/language/src/Target.antt",
             "rattle/windows-arm64/examples/stage0.rt",
+            "rattle/windows-arm64/examples/answer.rt",
+            "rattle/windows-arm64/Build.ps1",
+            "rattle/windows-arm64/Tools.ps1",
+            "rattle/windows-arm64/model",
+            "rattle/windows-arm64/control",
+            "arm64-model/arm64-mir",
             "rattle/windows-arm64/frontend/write.s",
             "rattle/windows-arm64/stage0/Emit.ps1",
             "rattle/windows-arm64/stage0/src",
@@ -116,8 +122,27 @@ def prototype(destination, *, driver=False):
             stage_interpreter(
                 source / "rattle/compiler/interpreter/src/machine/memory.rt"
             )
+        prepare_expression(source)
         prepare(source / "rattle/windows-arm64")
         source.rename(destination)
+
+
+def prepare_expression(root):
+    """Give the ARM64 expression proof one physical std and native library."""
+    project = root / "arm64-model/arm64-mir/antt-project.json"
+    config = json.loads(project.read_bytes())
+    for name in ("Language", "Integers"):
+        key = "Rattle" + name
+        path = "logic/semantics/" + name.lower()
+        if config["mounts"][key] != "../../rattle/" + path:
+            raise ValueError(f"unexpected {key} mount")
+        config["mounts"][key] = "../../" + path
+    # The expanded export contains rattle/antt and antt. Relocate a private
+    # copy so ../../../antt resolves to the same tree as the machine model.
+    for name in ("integers", "ieee", "language"):
+        path = Path("logic/semantics") / name
+        shutil.copytree(root / "rattle" / path, root / path)
+    project.write_bytes(json.dumps(config).encode())
 
 
 def stage_dns(settings, edits):
