@@ -1226,3 +1226,20 @@ reuse, allocation failure, release failure with nonzero upper bits,
 an interior release and a misaligned replacement. The replay checks
 those examples only. Register transfer to the API, effects on memory
 and the post-success limit store require separate proofs.
+
+### Replacement stack handoff
+
+On successful release and a non-null allocation, argGrow checks the
+24 bytes at entry +1169 in the supplied post-allocation memory. Given
+a 16-byte aligned base, a representable allocation end and the computed
+capacities preserved across both calls, growPlace derives the first
+string address and the exclusive limit from the two LEA displacements.
+The new frame word at RSP + 88 reads back as the allocation end minus
+argSlack. The table remains aligned and the string area accommodates
+the measured total plus the optional empty-path byte.
+
+The five bytes at entry +1193 are checked after the limit store, with
+a separate condition that the store misses those bytes. The signed
+displacement resumes conversion at entry +353. This argument verifies
+address calculations and the projected store. Ownership and writability
+of the supplied memory remain external.

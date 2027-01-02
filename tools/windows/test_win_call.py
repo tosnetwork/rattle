@@ -730,6 +730,18 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.grow_claim", changed), b"Lib.antt:", claim
         )
 
+    def test_grow_new_origin(self):
+        self.reject_growth_byte(1176, 1, b"`argGrow0_1169`")
+
+    def test_grow_limit_displacement(self):
+        self.reject_growth_byte(1185, 0xBD, b"`argGrow0_1169`")
+
+    def test_grow_limit_slot(self):
+        self.reject_growth_byte(1192, 80, b"`argGrow0_1169`")
+
+    def test_grow_resume_target(self):
+        self.reject_growth_byte(1194, 0xB4, b"`argGrow0_1193`")
+
     def test_grow_release_slot(self):
         self.reject_growth_byte(1138, 8, b"`argGrow0_1116`")
 

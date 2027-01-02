@@ -81,3 +81,57 @@ growRun argc envc total ptrs strings old result ac ec limit table space large =
     λ zero new. rw zero (refl, refl),
     λ ok. let nz = (eqb-eq-false_iff (result % 2 ^ 32) 0).1 (λ h. omega) in
       (rw nz refl, rw nz refl, λ new pos. rw (nz, (eqb-eq-false_iff new 0).1 (λ h. omega)) refl))
+
+-- Successful replacement. Both LEAs use the new allocation base.
+abbrev growReadyCode : List ℕ
+growReadyCode =
+  [ 0x49, 0x89, 0xc4, 0x4d, 0x8d, 0xac, 0x34, 0, 0, 240, 3,
+    0x49, 0x8d, 0x84, 0x3c, 0, 188, 255, 255, 0x48, 0x89, 0x44, 0x24, 88 ]
+
+abbrev growJumpCode : List ℕ
+growJumpCode = [ 0xe9, 0xb3, 0xfc, 0xff, 0xff ]
+
+abbrev growStart : ℕ → ℕ → ℕ
+growStart base ptrs = encodeWrap (base + ptrs + growImmediate growReadyCode 7)
+
+abbrev growLimit : ℕ → ℕ → ℕ
+growLimit base bytes = encodeWrap (base + bytes + (2 ^ 64 - 2 ^ 32 + growImmediate growReadyCode 15))
+
+abbrev growWrite : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ
+growWrite mem sp base bytes =
+  stored 8 (encodeWrap (sp + get_or growReadyCode 23 0)) (growLimit base bytes) mem
+
+abbrev growPlacement : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+growPlacement mem sp base n total ptrs bytes =
+  let first = growStart base ptrs in
+  let limit = growLimit base bytes in
+  let written = growWrite mem sp base bytes in
+  (first ≡ argFirst base n total)
+    × (limit ≡ base + argTotal n total - argSlack)
+    × (readWord 8 (sp + 88) written ≡ limit)
+    × argBounds base n total first bytes
+    × ((used : ℕ) → used ≤ total + 1 → first + used ≤ limit)
+    × ((q : ℕ) → (q < sp + 88) ⊎ (sp + 96 ≤ q) → written q ≡ mem q)
+    × (1198 + growImmediate growJumpCode 1 - 2 ^ 32 ≡ 353)
+
+growPlace : (mem : ℕ → ℕ) (sp base n total ptrs bytes : ℕ)
+  → sp + 96 ≤ 2 ^ 64 → base % 16 ≡ 0 → base + argTotal n total ≤ 2 ^ 64
+  → argSmall n total ≡ false → ptrs ≡ argPointers n → bytes ≡ argTotal n total
+  → growPlacement mem sp base n total ptrs bytes
+unfolding readWord
+growPlace mem sp base n total ptrs bytes high aligned fits large table size =
+  let placed = argPlacement base n total aligned fits in
+  let first = growStart base ptrs in
+  let limit = growLimit base bytes in
+  let exact : argFirst base n total ≡ base + ptrs + string_start = rw (table, large) refl in
+  let start : first ≡ argFirst base n total =
+    let addr : first ≡ encodeWrap (base + ptrs + string_start) = refl in
+    omega only (addr, exact, placed.4, fits) in
+  let end : limit ≡ base + argTotal n total - argSlack =
+    let addr : limit ≡ encodeWrap (base + bytes + (2 ^ 64 - argSlack)) = refl in
+    omega only (addr, size, placed.4, fits) in
+  let slot : encodeWrap (sp + get_or growReadyCode 23 0) ≡ sp + 88 = omega in
+  let effect : growWrite mem sp base bytes ≡ stored 8 (sp + 88) limit mem = rw slot refl in
+  (start, end, rw effect (read_back (sp + 88) limit mem (omega only (end, fits))),
+    rw (start, size) placed, λ used bound. rw (start, end) (placed.7 used bound),
+    λ q out. rw effect ((stored_writes 8 (sp + 88) limit mem).keeps q omega), refl)
