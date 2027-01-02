@@ -25,7 +25,7 @@ static u64 cell[2];
     }                                                                          \
   } while (0)
 
-int main(void) {
+int main(int argc, char **argv) {
   HANDLE kernel = LoadLibraryA("kernel32.dll");
   if (!kernel)
     return 2;
@@ -46,6 +46,11 @@ int main(void) {
   IMPORT(CloseHandle);
   IMPORT(FlushFileBuffers);
   IMPORT(WriteFile);
+  IMPORT(ReadFile);
+  IMPORT(SetFilePointerEx);
+  IMPORT(SetEndOfFile);
+  IMPORT(DuplicateHandle);
+  IMPORT(GetCurrentProcess);
   IMPORT(GetFileAttributesW);
   IMPORT(GetFileType);
   IMPORT(GetFileInformationByHandle);
@@ -61,6 +66,41 @@ int main(void) {
   /* Leave standard descriptors occupied so the runtime closes the test file. */
   for (int i = 0; i < 3; ++i)
     state.fds[i].kind = K_NULL;
+  if (argc == 2) {
+    EXPECT(3, REQUEST(2, (i64) "race", O_WRONLY | O_APPEND));
+    for (u32 i = 0; i < 5000; i++) {
+      u32 record = ((u32)argv[1][0] << 24) | i;
+      EXPECT(4, REQUEST(1, 3, (i64)&record, sizeof record));
+    }
+    EXPECT(0, REQUEST(3, 3));
+    return 0;
+  }
+  EXPECT(3, REQUEST(2, (i64) "append", O_CREAT | O_RDWR | O_APPEND));
+  EXPECT(2, REQUEST(1, 3, (i64) "ab", 2));
+  EXPECT(0, REQUEST(8, 3, 0, 0));
+  EXPECT(1, REQUEST(1, 3, (i64) "c", 1));
+  EXPECT(3, REQUEST(8, 3, 0, 1));
+  EXPECT(1, REQUEST(18, 3, (i64) "d", 1, 0));
+  EXPECT(3, REQUEST(8, 3, 0, 1));
+  EXPECT(4, REQUEST(32, 3));
+  EXPECT(0, REQUEST(72, 4, 4, 0));
+  EXPECT(0, REQUEST(8, 3, 0, 0));
+  EXPECT(1, REQUEST(1, 3, (i64) "x", 1));
+  EXPECT(0, REQUEST(72, 3, 4, O_APPEND));
+  EXPECT(1, REQUEST(1, 4, (i64) "y", 1));
+  EXPECT(0, REQUEST(8, 3, 0, 0));
+  EXPECT(5, REQUEST(0, 3, (i64)buf, sizeof buf));
+  buf[5] = 0;
+  if (!same_text(buf, "xbcdy"))
+    return 14;
+  EXPECT(0, REQUEST(77, 4, 2));
+  EXPECT(2, REQUEST(8, 3, 0, 2));
+  EXPECT(0, REQUEST(3, 4));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(3, REQUEST(2, (i64) "append", O_WRONLY | O_APPEND | O_TRUNC));
+  EXPECT(0, REQUEST(8, 3, 0, 2));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "append"));
   /* Both sync forms must still work through the original handle after
    * renaming the file, including the read-only reopen path. */
   EXPECT(3, REQUEST(2, (i64) "sync", O_CREAT | O_WRONLY));

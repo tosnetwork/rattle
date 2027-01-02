@@ -36,6 +36,8 @@ jobs:
           python -B -c "from build_runtime import offsets; from pathlib import Path; offsets(Path('port/rattle/compiler/backend/object/src/windows.rt').read_text(encoding='utf-8'),Path('.'))"
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_access.c -o access.exe
           ./access.exe
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_append.c -o append.exe
+          ./append.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_times.c -o times.exe
           ./times.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_flush.c -o flush.exe
@@ -47,3 +49,17 @@ jobs:
           $scratch = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid()))
           Set-Location $scratch
           & $exe
+          @'
+          import pathlib, struct, subprocess, sys
+          path = pathlib.Path("race")
+          path.touch(exist_ok=False)
+          children = [subprocess.Popen([sys.argv[1], tag]) for tag in "AB"]
+          results = [child.wait(timeout=60) for child in children]
+          if results != [0, 0]:
+              raise SystemExit(f"append writers failed: {results}")
+          records = list(struct.iter_unpack("<I", path.read_bytes()))
+          expected = [((ord(tag) << 24) | i,) for tag in "AB" for i in range(5000)]
+          if sorted(records) != expected:
+              raise SystemExit(f"missing, duplicated or corrupt records among {len(records)} writes")
+          print("Both writers appended all 10,000 distinct records")
+          '@ | python - $exe
