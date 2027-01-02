@@ -90,6 +90,161 @@ done:
   return ok;
 }
 
+// Adapt vromanov/rattle-windows ac1b43c499 test/rest.h. Bind both
+// sockets before releasing the target so the sender cannot take its port.
+static int udp_refusal(int connected) {
+  u8 peer[16] = {2, 0, 0, 0, 127, 0, 0, 1};
+  u8 byte = 0;
+  i32 room = 16;
+  u64 timeout[2] = {1, 0};
+  i64 target = REQUEST(41, 2, 2, 0);
+  i64 tx = REQUEST(41, 2, 2, 0);
+  i64 result = -1;
+  int ok = 0;
+  if (target < 0 || tx < 0 || REQUEST(49, target, (i64)peer, 16) ||
+      REQUEST(49, tx, (i64)peer, 16) ||
+      REQUEST(51, target, (i64)peer, (i64)&room) ||
+      REQUEST(54, tx, 1, 20, (i64)timeout, 16) || REQUEST(3, target))
+    goto done;
+  target = -1;
+  if (connected && REQUEST(42, tx, (i64)peer, 16))
+    goto done;
+  if (REQUEST(44, tx, (i64)&byte, 1, 0, connected ? 0 : (i64)peer,
+              connected ? 0 : 16) != 1)
+    goto done;
+  result = REQUEST(45, tx, (i64)&byte, 1, 0, 0, 0);
+  ok = result == (connected ? -111 : -EAGAIN);
+done:
+  if (tx >= 0)
+    REQUEST(3, tx);
+  if (target >= 0)
+    REQUEST(3, target);
+  printf("udp connected=%d receive=%lld ok=%d\n", connected, result, ok);
+  return ok;
+}
+
+static int mixed_poll(void) {
+  i32 ends[2];
+  if (REQUEST(22, (i64)ends))
+    return 0;
+  i64 rx = REQUEST(41, 2, 2, 0);
+  i64 tx = REQUEST(41, 2, 2, 0);
+  u8 addr[16] = {2, 0, 0, 0, 127, 0, 0, 1}, byte = 42;
+  i32 room = 16;
+  struct entry {
+    i32 fd;
+    u16 want, got;
+  } e[2] = {{ends[0], 1, 0}, {(i32)rx, 1, 0}};
+  int ok = rx >= 0 && tx >= 0 && !REQUEST(49, rx, (i64)addr, 16) &&
+           !REQUEST(51, rx, (i64)addr, (i64)&room) &&
+           !REQUEST(7, (i64)e, 2, 30) &&
+           REQUEST(44, tx, (i64)&byte, 1, 0, (i64)addr, 16) == 1 &&
+           REQUEST(7, (i64)e, 2, 1000) == 1 && !e[0].got && e[1].got == 1 &&
+           REQUEST(1, ends[1], (i64)&byte, 1) == 1 &&
+           REQUEST(7, (i64)e, 2, 1000) == 2 && e[0].got == 1 && e[1].got == 1;
+  if (rx >= 0)
+    REQUEST(3, rx);
+  if (tx >= 0)
+    REQUEST(3, tx);
+  REQUEST(3, ends[0]);
+  REQUEST(3, ends[1]);
+  printf("mixed pipe and socket poll ok=%d\n", ok);
+  return ok;
+}
+
+// Adapt vromanov/rattle-windows ac1b43c499 test/rest.h:72-101.
+static int tcp_cases(void) {
+  u8 peer[16] = {2, 0, 0, 0, 127, 0, 0, 1}, buf[5] = {0};
+  i32 room = 16, err = 0, bytes = 4;
+  i64 listener = REQUEST(41, 2, 1, 0), client = -1, served = -1, alias = -1;
+  i64 interval[2] = {0, 100000};
+  i64 result = listener;
+  u64 start, end, hz;
+  int ok = 0;
+  const char *step = "socket";
+  struct {
+    i32 fd;
+    u16 want, got;
+  } p = {0, 4, 0};
+  if (listener < 0)
+    goto done;
+#define CHECK(label, want, nr, ...)                                            \
+  do {                                                                         \
+    step = label;                                                              \
+    result = REQUEST(nr, __VA_ARGS__);                                         \
+    if (result != (want))                                                      \
+      goto done;                                                               \
+  } while (0)
+  CHECK("bind", 0, 49, listener, (i64)peer, 16);
+  CHECK("port", 0, 51, listener, (i64)peer, (i64)&room);
+  // Reserve the port without listening until the refusal is observed.
+  client = REQUEST(41, 2, 1 | O_NONBLOCK, 0);
+  if (client < 0)
+    goto done;
+  p.fd = (i32)client;
+  CHECK("pending", -115, 42, client, (i64)peer, 16);
+  CHECK("refused poll", 1, 7, (i64)&p, 1, 5000);
+  CHECK("socket error", 0, 55, client, 1, 4, (i64)&err, (i64)&bytes);
+  if (err != 111 || bytes != 4)
+    goto done;
+  CHECK("close refused", 0, 3, client);
+  client = -1;
+  CHECK("listen", 0, 50, listener, 1);
+  client = REQUEST(41, 2, 1, 0);
+  if (client < 0)
+    goto done;
+  CHECK("connect", 0, 42, client, (i64)peer, 16);
+  served = REQUEST(43, listener, (i64)peer, (i64)&room);
+  if (served < 0)
+    goto done;
+  CHECK("receive timeout", 0, 54, served, 1, 20, (i64)interval, 16);
+  void **iat = imports;
+  CALL(fn_Counter, QueryPerformanceFrequency)(&hz);
+  CALL(fn_Counter, QueryPerformanceCounter)(&start);
+  CHECK("timed read", -EAGAIN, 45, served, (i64)buf, 5, 0, 0, 0);
+  CALL(fn_Counter, QueryPerformanceCounter)(&end);
+  if ((end - start) * 1000 < 90 * hz)
+    goto done;
+  printf("tcp refused=%d timeout_ms=%llu\n", err, (end - start) * 1000 / hz);
+  CHECK("dup2", 90, 33, client, 90);
+  alias = 90;
+  CHECK("later send", 5, 44, alias, (i64) "later", 5, 0, 0, 0);
+  for (int at = 0; at < 5;) {
+    step = "later receive";
+    result = REQUEST(45, served, (i64)(buf + at), 5 - at, 0, 0, 0);
+    if (result <= 0)
+      goto done;
+    at += (int)result;
+  }
+  for (int i = 0; i < 5; i++)
+    if (buf[i] != "later"[i])
+      goto done;
+  CHECK("close duplicate", 0, 3, alias);
+  alias = -1;
+  CHECK("close peer", 0, 3, served);
+  served = -1;
+  step = "write after peer close";
+  for (int i = 0; i < 200; i++) {
+    result = REQUEST(44, client, (i64) "x", 1, 0x4000, 0, 0);
+    if (result < 0)
+      break;
+    CALL(fn_Sleep, Sleep)(2);
+  }
+  ok = result == -EPIPE;
+done:
+  if (alias >= 0)
+    REQUEST(3, alias);
+  if (served >= 0)
+    REQUEST(3, served);
+  if (client >= 0)
+    REQUEST(3, client);
+  if (listener >= 0)
+    REQUEST(3, listener);
+  printf("tcp %s result=%lld error=%d ok=%d\n", step, result, err, ok);
+  return ok;
+#undef CHECK
+}
+
 int main(void) {
   cell[0] = (u64)&state;
   HANDLE kernel = LoadLibraryA("kernel32.dll");
@@ -101,6 +256,14 @@ int main(void) {
   return 3
   IMPORT(GetCurrentProcessId);
   IMPORT(GetStdHandle);
+  IMPORT(GetCurrentProcess);
+  IMPORT(DuplicateHandle);
+  IMPORT(CloseHandle);
+  IMPORT(CreatePipe);
+  IMPORT(QueryPerformanceCounter);
+  IMPORT(QueryPerformanceFrequency);
+  IMPORT(GetLastError);
+  IMPORT(Sleep);
   IMPORT(WriteFile);
   IMPORT(LoadLibraryA);
   IMPORT(GetProcAddress);
@@ -110,5 +273,6 @@ int main(void) {
   IMPORT(ReleaseSRWLockExclusive);
   int bound = probe(0);
   int explicit_route = probe(1);
-  return !bound || !explicit_route;
+  return !bound || !explicit_route || !udp_refusal(1) || !udp_refusal(0) ||
+         !mixed_poll() || !tcp_cases();
 }

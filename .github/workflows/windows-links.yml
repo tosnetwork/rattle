@@ -42,6 +42,8 @@ jobs:
           ./duplicate.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -DNATIVE_EVENT_WINDOW -I. runtime/test_events.c runtime/test_message_window.c -luser32 -o events.exe
           ./events.exe
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -DNATIVE_PIPE -I. runtime/test_pipe_mode.c -o pipe-mode.exe
+          ./pipe-mode.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_times.c -o times.exe
           ./times.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_flush.c -o flush.exe

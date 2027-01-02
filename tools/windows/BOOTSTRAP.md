@@ -579,6 +579,18 @@ calls. The workflow uses its pinned Windows compiler for this test.
 
 ### Loopback multicast
 
+The x64 runtime requests UDP port-unreachable reports after a successful
+connect and disables them at creation and after a successful AF_UNSPEC
+disconnect. This is best effort if the provider rejects SIO_UDP_CONNRESET.
+A UDP send or receive reporting WSAECONNRESET returns ECONNREFUSED. TCP retains
+ECONNRESET. The [community loopback cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L49-L72)
+exercise both connected and unconnected sends to a closed local port.
+
+A stream send reporting WSAECONNABORTED returns EPIPE. The receive and
+SO_ERROR paths keep their existing mappings. The [community TCP cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L72-L101)
+cover a refused nonblocking connection, a 100 ms receive timeout followed
+by a successful transfer through a duplicate, and sends after peer close.
+
 For IPv4 UDP sockets bound to 127.0.0.1 the runtime requests loopback
 multicast routing if Winsock reports no selected interface. It serializes
 that decision with explicit interface updates. A failed query or update
@@ -592,7 +604,7 @@ once. This can initialize host routing for other processes. It never
 changes the sender's TTL or group membership. Failed setup preserves the
 original send error. A failed retry reports its own error.
 
-Datagram bind, sendto and setsockopt retain the socket across their
+Datagram connect, bind, sendto and setsockopt retain the socket across their
 Winsock calls. A concurrent close frees the descriptor slot for reuse
 but defers closing the native socket until the last such operation returns.
 The descriptor lock protects the active list and is released before I/O.
@@ -710,6 +722,48 @@ A seek before the beginning of a file reports `EINVAL`. Truncating a
 read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
+
+### Nonblocking pipes on x64
+
+Following the [community pipe cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L127-L142),
+the runtime resolves kernel32.dll's SetNamedPipeHandleState dynamically for
+pipe2 with O_NONBLOCK and for F_SETFL on a pipe. Duplicate descriptors
+share the mode of one endpoint. Each descriptor keeps its own close-on-exec
+flag. A missing API returns ENOSYS. If either endpoint fails during setup,
+both are closed and the caller's descriptor array stays unchanged.
+
+Each scalar or vectored pipe transfer duplicates the handle while holding
+the descriptor lock, releases the lock before I/O and closes the private
+handle after the last transfer. This keeps a retry on the original pipe
+even if another thread replaces the descriptor.
+
+A nonblocking empty read with a live writer and a full write that makes no
+progress return EAGAIN. Closing the last writer allows a drained pipe to
+return EOF. The runtime retries large writes in smaller pieces while keeping
+requests up to 4,096 bytes together. For those smaller requests the runtime
+queries WriteQuotaAvailable through ntdll.dll's NtQueryInformationFile
+before writing. A runtime-wide lock serializes nonblocking pipe writers
+through the quota check and transfer. A mode change during a read or a
+blocking write on the same endpoint, including through a duplicate,
+returns EBUSY. Retry after the transfer completes. Requesting the
+current mode succeeds without calling Windows. Writers outside the runtime do not
+participate in this lock.
+The direct-import checks do not cover these dynamic APIs.
+
+### Pipe readiness on x64
+
+The runtime adapts the [community poll loop](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L1552-L1642)
+for poll and ppoll. A read end reports available bytes and reports hangup
+when the writer closes, including while bytes remain. A write end reports
+space for a 4,096-byte atomic request or an error if the reader is gone.
+The runtime duplicates pipe handles and any sockets in the same wait
+before unlocking the descriptor table. The wait observes these handles
+even if a descriptor number is reused.
+
+With pipes present, waits grow from 1 to 16 milliseconds between probes.
+A performance counter tracks elapsed time. Socket-only waits still use
+one WSAPoll call. This is a sampling loop. It cannot promise a strict
+deadline when another thread has synchronous I/O pending on a pipe.
 
 ### Window messages on x64
 

@@ -187,6 +187,19 @@ static i32 API set_route(HANDLE h, i32 level, i32 option, const void *value,
     ++errors;
   return set(h, level, option, value, size);
 }
+static i32 API connect_and_reuse(HANDLE h, const void *addr, i32 size) {
+  reuse_descriptor();
+  return 0;
+}
+static i32 API report_after_reuse(HANDLE h, u32 op, const void *in, u32 len,
+                                  void *out, u32 space, u32 *got, void *async,
+                                  void *cb) {
+  if (released || descriptor_lock || h != &sender ||
+      state.fds[0].handle != &replacement)
+    ++errors;
+  ++writes;
+  return 0;
+}
 static int retry_tests(void) {
   state.net[N_sendto] = send_probe;
   state.net[N_WSAGetLastError] = last_error;
@@ -209,7 +222,7 @@ static int retry_tests(void) {
     i64 result = socket_call(imports, &state, 44, args, &tx);
     int retry = mode == 0 || mode == 3;
     int expected = mode == 0 || mode == 2   ? 1
-                   : mode == 1 || mode == 3 ? -104
+                   : mode == 1 || mode == 3 ? -111
                                             : -101;
     if (result != expected || errors || sends != 1 + retry ||
         opened != (retry || (mode >= 8 && mode <= 11)) ||
@@ -218,20 +231,24 @@ static int retry_tests(void) {
       return 10 + mode;
   }
   // Close and reuse fd 0 during the failed send, during bind and during
-  // a nested send on a binding socket. Only the last user may close it.
+  // a nested send on a binding socket, and during connect. Only the last user
+  // may close it.
   imports[SLOT_AcquireSRWLockShared] = acquire;
   imports[SLOT_ReleaseSRWLockShared] = release;
   state.net[N_bind] = bind_and_reuse;
   state.net[N_getsockopt] = bind_route;
   state.net[N_setsockopt] = set_route;
   cell[0] = (u64)&state;
-  for (mode = 15; mode <= 17; ++mode) {
+  state.net[N_connect] = connect_and_reuse;
+  state.net[N_WSAIoctl] = report_after_reuse;
+  for (mode = 15; mode <= 18; ++mode) {
     sends = opened = closed = joins = drops = released = writes = 0;
     state.fds[0] =
         (struct fd){.kind = K_SOCKET, .handle = &sender, .datagrams = 1};
     u8 local[16] = {2, 0, 0, 0, 127, 0, 0, 1};
     struct args a = {{0, (i64)local, 16}};
-    i64 result = mode == 15 ? send_and_reuse() : emulate(49, &a, imports, cell);
+    i64 result = mode == 15 ? send_and_reuse()
+                            : emulate(mode == 18 ? 42 : 49, &a, imports, cell);
     if (result != (mode == 15) || released != 1 || errors || held ||
         descriptor_lock || state.fds[0].handle != &replacement ||
         writes != (mode != 15))
