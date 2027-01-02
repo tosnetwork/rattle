@@ -709,6 +709,35 @@ def reader_claim(data, index, entry):
     input_proofs = ",\n      ".join(
         f"{fetch(i)[1]} ∙ loaded {i} (inl (omega, omega)) ∙ c{i}" for i in offsets
     )
+    gate = entry + 446
+    gate_raw = data[gate : gate + 5]
+    gate_source = "".join(
+        f"  → source.byte {gate + i} ≡ {v}\n" for i, v in enumerate(gate_raw)
+    )
+    gate_params = " ".join(f"g{i}" for i in range(5))
+    gate_reads = ", ".join(f"caller.bytes (p.base + {gate + i})" for i in range(5))
+    gate_after = ", ".join(f"returned.bytes (p.base + {gate + i})" for i in range(5))
+    gate_proofs = ",\n      ".join(
+        f"atCaller {446 + i} omega omega ∙ loaded {446 + i} (inl (omega, omega)) ∙ g{i}"
+        for i in range(5)
+    )
+    gate_again = ",\n      ".join(
+        f"resumed.4 (p.base + {gate + i}) omega omega ∙ after {446 + i} omega omega"
+        f" ∙ loaded {446 + i} (inl (omega, omega)) ∙ g{i}"
+        for i in range(5)
+    )
+    resume = entry + 461
+    env_bytes = data[resume : resume + 21]
+    env_source = "".join(
+        f"  → source.byte {resume + i} ≡ {v}\n" for i, v in enumerate(env_bytes)
+    )
+    env_params = " ".join(f"e{i}" for i in range(21))
+    env_reads = ", ".join(f"returned.bytes (p.base + {resume + i})" for i in range(21))
+    env_proofs = ",\n      ".join(
+        f"resumed.4 (p.base + {resume + i}) omega omega ∙ after {461 + i} omega omega"
+        f" ∙ loaded {461 + i} (inl (omega, omega)) ∙ e{i}"
+        for i in range(21)
+    )
     setup = entry + 577
     instructions = data[setup : setup + 13]
     if len(instructions) != 13:
@@ -736,6 +765,24 @@ def reader_claim(data, index, entry):
         for i in range(67)
     )
     return f"""
+argGate{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, gate_raw))} ] envGateCode
+argGate{index}Code = refl
+
+argGate{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (caller : StoreCore)
+  → ((i : ℕ) → 446 ≤ i → i < 451 → caller.bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+{gate_source}  → (◌≡◌ {{A = List ℕ}} [ {gate_reads} ] envGateCode)
+      × (caller.register StoreSi ≡ 0 → envGate (caller.register StoreSi) ≡ 482)
+      × (0 < caller.register StoreSi → envGate (caller.register StoreSi) ≡ 451)
+argGate{index} room source p d a enough calls caller atCaller {gate_params} =
+  let loaded = argFetch{index} room source p d a enough calls in
+  (rw ({gate_proofs}) argGate{index}Code, λ empty. rw empty envGateDone, envGateMore _)
+
+argEnv{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, env_bytes))} ] envCode
+argEnv{index}Code = refl
+
 argInput{index}Code : ◌≡◌ {{A = List ℕ}} [ {input_raw} ] [ {input_expected} ]
 argInput{index}Code = refl
 
@@ -759,7 +806,7 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → (inputCall path caller (p.base + {entry})).register StoreDi + 8 ≤ 2 ^ 64
   → (p.base + {entry + 1414} ≤ (inputCall path caller (p.base + {entry})).register StoreDi)
       ⊎ ((inputCall path caller (p.base + {entry})).register StoreDi + 8 ≤ p.base + {entry + 411})
-{input_source}{setup_source}{source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
+{input_source}{gate_source}{env_source}{setup_source}{source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
   → inputPointer path caller ≡ span.start
   → readWord 8 (caller.register StoreSp + 88) caller.bytes ≡ limit
   → ((inputCall path caller (p.base + {entry})).register StoreDi + 8 ≤ caller.register StoreSp + 88)
@@ -785,9 +832,33 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       × liveReader (λ later. [ {reads} ]) cs s.bytes (s.register StoreCx) span.end
           (s.register StoreSp) (s.register Store8) (s.register Store9) 0
       × encodeToConvert cs s limit (p.base + {entry})
-argReader{index} room source p d a enough calls prior caller path readable frame origin atCaller env readyFrame returnSlot tableFits ptrSlot {input_params} {setup_params} {params} span limit rcx cap capApart
+      × (◌≡◌ {{A = List ℕ}} [ {gate_reads} ] envGateCode)
+      × (caller.register StoreSi ≡ 0 → envGate (caller.register StoreSi) ≡ 482)
+      × (path ≡ inputEnv
+          → 0 < caller.register StoreSi → caller.register StoreSi < 2 ^ 64
+          → caller.register StoreSp + 104 ≤ 2 ^ 64
+          → caller.register StoreDi + 8 ≤ 2 ^ 64
+          → (caller.register StoreDi + 8 ≤ caller.register StoreSp - 8) ⊎ (caller.register StoreSp ≤ caller.register StoreDi)
+          → (caller.register StoreDi + 8 ≤ caller.register StoreSp + 96) ⊎ (caller.register StoreSp + 104 ≤ caller.register StoreDi)
+          → (prior.register StoreSp + 112 ≤ prior.register Store13) ⊎ (limit ≤ prior.register StoreSp + 104)
+          → (p.base + {resume + 21} ≤ prior.register Store13) ⊎ (limit ≤ p.base + {gate})
+          → (p.base + {resume + 21} ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp ≤ p.base + {gate})
+          → prior.register Store13 + argMeasure cs ≤ limit
+          → let returned = envReturned cs prior limit (p.base + {entry}) in
+            let restored = envReload returned (p.base + {entry}) in
+            convertOK (envPopped cs prior limit (p.base + {entry})) (p.base + {entry} + 590)
+                (p.base + {entry} + 461) (argMeasure cs)
+              × (returned.register StoreSp ≡ caller.register StoreSp)
+              × (◌≡◌ {{A = List ℕ}} [ {env_reads} ] envCode)
+              × (restored.register StoreCx ≡ span.start)
+              × envTrace span.units restored.bytes (restored.register StoreCx) span.end
+              × (◌≡◌ {{A = List ℕ}} [ {gate_after} ] envGateCode)
+              × envCycle caller restored span.end)
+argReader{index} room source p d a enough calls prior caller path readable frame origin atCaller env readyFrame returnSlot tableFits ptrSlot {input_params} {gate_params} {env_params} {setup_params} {params} span limit rcx cap capApart
     space stack user pos lo high apart input slot code scratch =
   let loaded = argFetch{index} room source p d a enough calls in
+  let gate = argGate{index} room source p d a enough calls caller
+    (λ i low high. atCaller i omega omega) {gate_params} in
   let saved = λ (i : ℕ) (low : 411 ≤ i) (high : i < 1414).
     inputKeeps path caller (p.base + {entry}) (p.base + ({entry} + i)) readable
       omega omega readyFrame tableFits omega in
@@ -833,5 +904,27 @@ argReader{index} room source p d a enough calls prior caller path readable frame
       (s.register StoreSp) (s.register Store13) limit 0
       omega lo high omega input omega (λ q l h. push.3 q omega)
       (λ later kept. rw ({proofs}) argReader{index}Code) trace),
-    encodeToCaller cs s limit (p.base + {entry}) omega lo high omega user omega push.1)
+    encodeToCaller cs s limit (p.base + {entry}) omega lo high omega user omega push.1,
+    gate.0, gate.1,
+    λ selected count bounded frameRoom diRoom outer cursor savedApart text gap fits.
+      let original : caller.register StoreCx ≡ span.start =
+        let value : inputPointer path caller ≡ caller.register StoreCx = rw selected refl in
+        omega only (value, rcx) in
+      let slots = envSlots caller (p.base + {entry}) frame frameRoom
+        (omega only (original, span.fits, argReadable span.units prior.bytes span.start span.end span.source))
+        omega diRoom outer cursor in
+      let ret : readWord 8 (prior.register StoreSp) prior.bytes ≡ p.base + {entry} + 461 =
+        rw (origin, selected) slots.0 in
+      let addr : prior.register StoreSp + 104 ≡ caller.register StoreSp + 96 = omega in
+      let savedWord : readWord 8 (prior.register StoreSp + 104) prior.bytes ≡ span.start =
+        rw (addr, origin, selected) (slots.1 ∙ original) in
+      let resumed = envResume prior (p.base + {entry}) limit span space omega user lo fits high
+        apart savedApart input slot ret savedWord in
+      let returned = envReturned cs prior limit (p.base + {entry}) in
+      let restored = envReload returned (p.base + {entry}) in
+      let preserved : restored.register StoreSi ≡ caller.register StoreSi =
+        let initial : prior.register StoreSi ≡ caller.register StoreSi = rw (origin, selected) refl in
+        initial in
+      (resumed.0, resumed.1 ∙ priorSp, rw ({env_proofs}) argEnv{index}Code, resumed.2, resumed.3,
+        rw ({gate_again}) argGate{index}Code, envCycleRun caller restored span.end preserved count bounded))
 """
