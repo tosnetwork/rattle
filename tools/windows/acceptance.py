@@ -7,6 +7,7 @@ from pathlib import Path
 from struct import unpack_from
 
 from pe import check_image
+from winuser import inventory
 
 BANK = Path("tests/first_programs/bank")
 WINDOWS = "x86_64-windows"
@@ -232,9 +233,21 @@ def check_tls_index(image):
         raise ValueError("unexpected TlsAlloc index handling")
 
 
+def check_runtime_imports(slots, iat):
+    # As in OpenRattle check_mapped.py, compare the actual slots, not
+    # just the two copies. The linker appends user DLLs after the final
+    # runtime null slot (pe.rt first_own_slot).
+    expected = inventory()
+    first_own = max(expected) + 16
+    actual = {rva - iat: pair for rva, pair in slots.items() if rva - iat < first_own}
+    if actual != expected:
+        raise ValueError("unexpected runtime import order")
+
+
 def check_linked_runtime(image, routines):
     """Match both routines in the checked five-section PE layout."""
-    check_image(image, require_manifest=True)
+    slots = check_image(image, require_manifest=True)
+    check_runtime_imports(slots, unpack_from("<I", image, 88 + 112 + 12 * 8)[0])
     check_tls_index(image)
     pe = unpack_from("<I", image, 60)[0]
     entry = unpack_from("<I", image, pe + 40)[0]
@@ -281,6 +294,22 @@ def check_mutations(program, routines):
     opt = 64 + 24
     sections = opt + 240
     imports = unpack_from("<I", image, sections + 3 * 40 + 20)[0]
+    # Keep both copies equal and structurally valid while exchanging
+    # ExitProcess and VirtualAlloc, which the runtime calls by slot.
+    changed = bytearray(image)
+    descriptors, extent = unpack_from("<II", image, opt + 120)
+    iat = unpack_from("<I", image, opt + 208)[0]
+    for at in (imports + 16, imports + 16 + descriptors + extent - iat):
+        changed[at : at + 16] = image[at + 8 : at + 16] + image[at : at + 8]
+    check_image(changed)
+    try:
+        check_linked_runtime(changed, routines)
+    except ValueError as error:
+        if str(error) != "unexpected runtime import order":
+            raise
+        print("Rejected reordered runtime imports", flush=True)
+    else:
+        raise ValueError("accepted reordered runtime imports")
     cases = [
         (68, "x64 COFF header", 1),
         (opt + 19, "entry point", 0x80),

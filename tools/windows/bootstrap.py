@@ -17,6 +17,7 @@ from acceptance import (
     check_failures,
     check_linked_runtime,
     check_mutations,
+    reject,
 )
 from build_runtime import read_routines
 from pe import check_image
@@ -175,10 +176,13 @@ def source_inputs(work, inputs):
 LEVELS = {"dev": [], "baseline": ["--baseline"], "O3": ["-O3"]}
 
 
-def compile_program(compiler, output, inputs, crate, level, jobs, *, dll=None):
+def compile_program(
+    compiler, output, inputs, crate, level, jobs, *, dll=None, no_fallback=False
+):
     args = [
         "build",
         "--unproved",
+        *(["--no-fallback"] if no_fallback else []),
         "--threads",
         str(jobs),
         *(["--unchecked-targets"] if crate == "rattle" else []),
@@ -200,6 +204,61 @@ def compile_program(compiler, output, inputs, crate, level, jobs, *, dll=None):
     data = output.read_bytes()
     check_image(data)
     print(hashlib.sha256(data).hexdigest(), output, flush=True)
+
+
+def strict_release_images(compiler, work, libs, jobs, routines):
+    # Adapt the single-crate and nested cross-crate cases from
+    # olekspa/rattle-windows-compiler@86829d4c5e port/bootstrap/check_release.py.
+    root = work / "strict-release"
+    root.mkdir()
+    for name, text in {
+        "calls": """fn choose(x: u8, flag: bool) -> u8 {
+    if flag { x } else { 17 }
+}
+fn main() -> u8 { choose(42, true) }
+""",
+        "helper": "pub mod nested;\n",
+        "nested": """pub fn choose(flag: bool, first: u8, other: u8) -> u8 {
+    if flag { first } else { other }
+}
+""",
+        "app": "fn main() -> u8 { helper::nested::choose(false, 9, 73) }\n",
+    }.items():
+        header = "" if name == "nested" else f'#![targets("{TARGET}")]\n'
+        (root / f"{name}.rt").write_text(header + text, encoding="utf-8", newline="\n")
+    helper = f"helper={root.as_posix()}/helper.rt,core"
+    for name, expected, deps in (("calls", 42, []), ("app", 73, [helper])):
+        entry = f"{name}={root.as_posix()}/{name}.rt,core,std"
+        inputs = [*libs, *deps, entry + (",helper" if deps else "")]
+        image = root / f"{name}.exe"
+        compile_program(compiler, image, inputs, name, "O3", jobs, no_fallback=True)
+        check_linked_runtime(image.read_bytes(), routines)
+        # Derive the negative case from the exact successful invocation.
+        # A dropped --no-fallback would turn this into a valid Baseline build.
+        options = image.with_suffix(".args").read_text(encoding="utf-8").splitlines()
+        options[options.index("-O3")] = "--baseline"
+        refused = root / f"{name}-refused.exe"
+        options[options.index(image.as_posix())] = refused.as_posix()
+        response = refused.with_suffix(".args")
+        response.write_bytes(("\n".join(options) + "\n").encode())
+        reject(
+            compiler,
+            ["@" + response.as_posix()],
+            "`--no-fallback` needs `-O3`",
+            refused,
+            preserve=True,
+        )
+        yield image, expected
+
+
+def check_strict_release(compiler, work, libs, jobs, routines):
+    for image, expected in strict_release_images(compiler, work, libs, jobs, routines):
+        result = subprocess.run(
+            [image.resolve()], check=False, capture_output=True, timeout=30
+        )
+        if result.returncode != expected or result.stdout or result.stderr:
+            raise ValueError(f"unexpected strict release result: {result!r}")
+        print("O3 --no-fallback", image.name, "returned", expected, flush=True)
 
 
 def bootstrap(args):
@@ -230,6 +289,7 @@ def bootstrap(args):
             result = subprocess.check_output([example.resolve()], timeout=60)
             if result != (BANK / "expected.txt").read_bytes():
                 raise ValueError(f"unexpected bank output {result!r}")
+    check_strict_release(compiler, work, libs, args.jobs, routines)
     check_failures(compiler, work, libs, args.jobs)
     check_mutations(work / "bank-3-O3.exe", routines)
     if (work / "stage2.exe").read_bytes() != (work / "stage3.exe").read_bytes():
