@@ -1231,7 +1231,7 @@ and the post-success limit store require separate proofs.
 
 On successful release and a non-null allocation, argGrow checks the
 24 bytes at entry +1169 in the supplied post-allocation memory. Given
-a 16-byte aligned base, a representable allocation end and the computed
+a 16-byte aligned base, an exclusive allocation end at most `2^64` and the computed
 capacities preserved across both calls, growPlace derives the first
 string address and the exclusive limit from the two LEA displacements.
 The new frame word at RSP + 88 reads back as the allocation end minus
@@ -1243,3 +1243,20 @@ a separate condition that the store misses those bytes. The signed
 displacement resumes conversion at entry +353. This argument verifies
 address calculations and the projected store. Ownership and writability
 of the supplied memory remain external.
+
+### Startup failure
+
+Given either growth failure at entry +1198, argFailure checks the
+GetStdHandle request for standard error. The two relative branches for
+zero and INVALID_HANDLE_VALUE both skip the write and select entry +936.
+For other 64-bit handles, the checked bytes copy RAX to RCX and address
+the 66-byte CRLF-terminated diagnostic at entry +1265. The output count
+uses RSP +64. After storing a null OVERLAPPED pointer at RSP +32, the
+proof reads back that word and checks the WriteFile call and message
+in the resulting memory. It assumes the store misses both ranges.
+
+After WriteFile returns, the checked jump selects the same ExitProcess
+request with status 1 regardless of the write result. These are conditional
+instruction and memory projections. The caller supplies preserved code
+and data across API returns. They establish neither delivery of the message
+nor actual process termination.

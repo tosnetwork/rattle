@@ -717,18 +717,32 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.measure_claim", changed), b"Lib.antt:", claim
         )
 
-    def reject_growth_byte(self, offset, value, claim):
-        from argument_layout import grow_claim
+    def reject_growth_byte(self, offset, value, claim, target="grow_claim"):
+        import argument_layout
+
+        original = getattr(argument_layout, target)
 
         def changed(data, index, entry):
             altered = bytearray(data)
             self.assertNotEqual(altered[entry + offset], value)
             altered[entry + offset] = value
-            return grow_claim(altered, index, entry)
+            return original(altered, index, entry)
 
         self.reject_model(
-            patch("argument_layout.grow_claim", changed), b"Lib.antt:", claim
+            patch.object(argument_layout, target, changed), b"Lib.antt:", claim
         )
+
+    def test_failure_invalid_target(self):
+        self.reject_growth_byte(1222, 0xDF, b"`argFailure0_1207`", "failure_claim")
+
+    def test_failure_overlapped(self):
+        self.reject_growth_byte(1251, 40, b"`argFailure0_1226`", "failure_claim")
+
+    def test_failure_text(self):
+        self.reject_growth_byte(1329, 10, b"`argFailure0_1265`", "failure_claim")
+
+    def test_failure_exit(self):
+        self.reject_growth_byte(937, 0, b"`argFailure0_936`", "failure_claim")
 
     def test_grow_new_origin(self):
         self.reject_growth_byte(1176, 1, b"`argGrow0_1169`")

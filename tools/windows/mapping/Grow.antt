@@ -135,3 +135,73 @@ growPlace mem sp base n total ptrs bytes high aligned fits large table size =
   (start, end, rw effect (read_back (sp + 88) limit mem (omega only (end, fits))),
     rw (start, size) placed, λ used bound. rw (start, end) (placed.7 used bound),
     λ q out. rw effect ((stored_writes 8 (sp + 88) limit mem).keeps q omega), refl)
+
+-- The common diagnostic is best effort. A missing handle skips WriteFile.
+abbrev failRequest : List ℕ
+failRequest = [ 0xb9, 244, 255, 255, 255, 0x41, 0xff, 0x57, 80 ]
+
+abbrev failTests : List ℕ
+failTests = [ 0x48, 0x85, 0xc0, 0x0f, 0x84, 232, 254, 255, 255,
+              0x48, 0x83, 0xf8, 255, 0x0f, 0x84, 222, 254, 255, 255 ]
+
+abbrev failSetup : List ℕ
+failSetup = [ 0x48, 0x89, 0xc1, 0x48, 0x8d, 0x15, 29, 0, 0, 0,
+              0x41, 0xb8, 66, 0, 0, 0, 0x4c, 0x8d, 0x4c, 0x24, 64,
+              0x48, 0xc7, 0x44, 0x24, 32, 0, 0, 0, 0 ]
+
+abbrev failCall : List ℕ
+failCall = [ 0x41, 0xff, 0x57, 88 ]
+
+abbrev failJump : List ℕ
+failJump = [ 0xe9, 183, 254, 255, 255 ]
+
+abbrev failExit : List ℕ
+failExit = [ 0xb9, 1, 0, 0, 0, 0x41, 0xff, 0x17, 0x0f, 0x0b ]
+
+abbrev failText : List ℕ
+failText = [ 84, 104, 105, 115, 32, 112, 114, 111, 103, 114, 97, 109, 32,
+  99, 111, 117, 108, 100, 32, 110, 111, 116, 32, 115, 116, 97, 114, 116, 32,
+  119, 105, 116, 104, 32, 105, 116, 115, 32, 97, 114, 103, 117, 109, 101, 110,
+  116, 115, 32, 97, 110, 100, 32, 101, 110, 118, 105, 114, 111, 110, 109,
+  101, 110, 116, 46, 13, 10 ]
+
+abbrev failTarget : ℕ → ℕ
+failTarget h = cond (eqb h 0) (1216 + growImmediate failTests 5 - 2 ^ 32)
+  (cond (eqb h (2 ^ 64 - 1)) (1226 + growImmediate failTests 15 - 2 ^ 32) 1226)
+
+abbrev failStore : (ℕ → ℕ) → ℕ → ℕ → ℕ
+failStore mem sp = stored 8 (encodeWrap (sp + get_or failSetup 25 0)) (growImmediate failSetup 26) mem
+
+abbrev failEffect : (ℕ → ℕ) → ℕ → ℕ → Type 0
+failEffect mem sp h =
+  (growImmediate failRequest 1 ≡ 2 ^ 32 - 12)
+    × (get_or failRequest 8 0 ≡ 80)
+    × (h ≡ 0 → failTarget h ≡ 936)
+    × (h ≡ 2 ^ 64 - 1 → failTarget h ≡ 936)
+    × (0 < h → h < 2 ^ 64 - 1 → failTarget h ≡ 1226)
+    × (1236 + growImmediate failSetup 6 ≡ 1265)
+    × (growImmediate failSetup 12 ≡ length failText)
+    × (encodeWrap (sp + get_or failSetup 20 0) ≡ sp + 64)
+    × (readWord 8 (sp + 32) (failStore mem sp) ≡ 0)
+    × ((q : ℕ) → (q < sp + 32) ⊎ (sp + 40 ≤ q) → failStore mem sp q ≡ mem q)
+    × (get_or failCall 3 0 ≡ 88)
+    × (1265 + growImmediate failJump 1 - 2 ^ 32 ≡ 936)
+    × (growImmediate failExit 1 ≡ 1)
+
+failRun : (mem : ℕ → ℕ) (sp h : ℕ) → sp + 68 ≤ 2 ^ 64 → failEffect mem sp h
+unfolding readWord
+failRun mem sp h high =
+  let slot : encodeWrap (sp + get_or failSetup 25 0) ≡ sp + 32 = omega in
+  let effect : failStore mem sp ≡ stored 8 (sp + 32) 0 mem = rw slot refl in
+  (refl, refl, λ zero. rw zero refl, λ invalid. rw invalid refl,
+   λ pos ok. rw ((eqb-eq-false_iff h 0).1 (λ e. omega),
+     (eqb-eq-false_iff h (2 ^ 64 - 1)).1 (λ e. omega)) refl,
+   refl, refl, omega, rw effect (read_back (sp + 32) 0 mem omega),
+   λ q out. rw effect ((stored_writes 8 (sp + 32) 0 mem).keeps q omega), refl, refl, refl)
+
+growFailed : (reply new : ℕ)
+  → (reply % 2 ^ 32 ≡ 0) ⊎ ((0 < reply % 2 ^ 32) × (new ≡ 0))
+  → growNext reply new ≡ 1198
+growFailed reply new (inl isZero) = rw isZero refl
+growFailed reply new (inr (ok, isZero)) =
+  rw ((eqb-eq-false_iff (reply % 2 ^ 32) 0).1 (λ e. omega), isZero) refl
