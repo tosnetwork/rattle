@@ -723,6 +723,17 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Redirected standard devices on x64
+
+Following the [community standard stream checks](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L181-L194),
+the runtime queries console mode on inherited character handles. An access
+denial keeps the console path for write-only consoles. Other non-console
+character devices use ReadFile and WriteFile with a temporary duplicate
+during blocking I/O. The descriptor records nonblocking status across
+copies without changing pipe mode. This does not configure serial port
+timeouts. The native test gives a child process NUL as stdin and stdout
+and checks EOF, writes, descriptor copies, metadata, seek and polling.
+
 ### Current executable on x64
 
 The standard library reads `/proc/self/exe`. The x64 runtime implements

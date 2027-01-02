@@ -162,7 +162,8 @@ enum {
   K_PIPE,
   K_NULL,
   K_SOCKET,
-  K_MEMORY
+  K_MEMORY,
+  K_DEVICE
 };
 
 #define NET_FUNCTIONS 21
@@ -292,12 +293,20 @@ static struct state *init(void **iat, u64 *cell) {
     HANDLE h = CALL(fn_GetStdHandle, GetStdHandle)((u32)(-10 - (i32)i));
     st->fds[i].handle = h;
     st->fds[i].borrowed = 1;
-    u32 type = h ? CALL(fn_GetFileType, GetFileType)(h) : 0;
-    /* A program with windows has no standard streams: like /dev/null then. */
-    st->fds[i].kind = !h || h == (HANDLE)(i64)-1 ? K_NULL
-                      : type == 2                ? K_CONSOLE
-                      : type == 3                ? K_PIPE
-                                                 : K_FILE;
+    /* Adapt vromanov/rattle-windows ac1b43c499. NUL and serial ports
+     * are character devices too. A write-only console may deny a mode
+     * query, so keep ERROR_ACCESS_DENIED on the console path. */
+    int missing = !h || h == (HANDLE)(i64)-1;
+    u32 type = missing ? 0 : CALL(fn_GetFileType, GetFileType)(h);
+    u32 mode;
+    int console =
+        type == 2 && (CALL(fn_GetConsoleMode, GetConsoleMode)(h, &mode) ||
+                      CALL(fn_GetLastError, GetLastError)() == 5);
+    st->fds[i].kind = missing     ? K_NULL
+                      : console   ? K_CONSOLE
+                      : type == 2 ? K_DEVICE
+                      : type == 3 ? K_PIPE
+                                  : K_FILE;
     if (st->fds[i].kind == K_PIPE)
       st->fds[i].pipe_id = ++st->next_pipe;
     st->fds[i].flags = i == 0 ? 0 : O_WRONLY;
@@ -720,7 +729,8 @@ static int defer_close(struct state *st, HANDLE handle) {
  * Keep a ring under the descriptor lock. Zero denotes a singleton, so a
  * closed slot can be immediately reused without inheriting any aliases. */
 static void join_alias(struct state *st, struct fd *f, i64 to) {
-  if (f->kind != K_FILE && f->kind != K_SOCKET && f->kind != K_PIPE)
+  if (f->kind != K_FILE && f->kind != K_SOCKET && f->kind != K_PIPE &&
+      f->kind != K_DEVICE)
     return;
   st->fds[to].next_alias =
       f->next_alias ? f->next_alias : (u32)(f - st->fds) + 1;
@@ -757,7 +767,8 @@ static i64 do_close(void **iat, struct state *st, i64 fd) {
 
 /* Check access even when an empty request does not reach Windows. */
 static int file_denied(struct fd *f, int writing) {
-  if (f->kind != K_FILE && f->kind != K_NULL && f->kind != K_PIPE)
+  if (f->kind != K_FILE && f->kind != K_NULL && f->kind != K_PIPE &&
+      f->kind != K_DEVICE)
     return 0;
   u32 mode = f->flags & O_ACCMODE;
   return (f->flags & O_PATH) || mode == O_ACCMODE ||
@@ -767,7 +778,8 @@ static int file_denied(struct fd *f, int writing) {
 static i64 do_read(void **iat, struct fd *f, u8 *buf, u64 len, i64 offset) {
   if (file_denied(f, 0))
     return -EBADF;
-  if (f->kind == K_NULL || (f->kind == K_PIPE && offset < 0 && !len))
+  if (f->kind == K_NULL ||
+      ((f->kind == K_PIPE || f->kind == K_DEVICE) && offset < 0 && !len))
     return 0;
   if (f->kind == K_DIR)
     return -EISDIR;
@@ -969,10 +981,11 @@ struct meta {
 static i64 meta_of(void **iat, struct fd *f, struct meta *m) {
   zero(m, sizeof *m);
   if (f->kind != K_FILE && f->kind != K_DIR) {
-    m->mode = f->kind == K_CONSOLE || f->kind == K_NULL ? 0020620
-              : f->kind == K_SOCKET                     ? 0140777
-              : f->kind == K_MEMORY                     ? 0100444
-                                                        : 0010600;
+    m->mode = f->kind == K_CONSOLE || f->kind == K_DEVICE || f->kind == K_NULL
+                  ? 0020620
+              : f->kind == K_SOCKET ? 0140777
+              : f->kind == K_MEMORY ? 0100444
+                                    : 0010600;
     if (f->kind == K_NULL) {
       m->mode = 0020666;
       m->rdev = 0x103; /* /dev/null, major 1 and minor 3 */
@@ -3000,7 +3013,8 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
      hold the lock: the one that it waits for may be another thread of this
      program. A file's reads and writes hold it, as one at an offset moves the
      file's position and puts it back. */
-  int reads = nr == 0 || nr == 19;
+  /* Match the cursor reads accepted by call_locked, including preadv2(-1). */
+  int reads = nr == 0 || nr == 19 || ((nr == 295 || nr == 327) && A3 < 0);
   int writes = nr == 1 || nr == 20 || ((nr == 296 || nr == 328) && A3 < 0);
   int sockets =
       (nr >= 42 && nr <= 55 && nr != 46 && nr != 47 && nr != 53) || nr == 288;
@@ -3045,7 +3059,7 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
     struct fd *f = fd_of(st, A0);
     if (f)
       copy = *f;
-    if (f && copy.kind == K_PIPE && !sockets) {
+    if (f && (copy.kind == K_PIPE || copy.kind == K_DEVICE) && !sockets) {
       /* The descriptor can close between partial transfers. Keep a
        * private handle across all retries without locking over I/O. */
       i64 result = -EBADF;
@@ -3058,9 +3072,10 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
           kept = 0;
         }
       }
-      int gate = kept && writes && (copy.flags & O_NONBLOCK);
+      int pipe_write = writes && copy.kind == K_PIPE;
+      int gate = kept && pipe_write && (copy.flags & O_NONBLOCK);
       struct pipe_transfer pending;
-      if (kept) {
+      if (kept && copy.kind == K_PIPE) {
         CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
         if (!gate) {
           pending.id = copy.pipe_id;
@@ -3080,17 +3095,20 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
         else if (nr == 1)
           result = do_write(iat, &copy, (const u8 *)A1, (u64)A2, -1);
         else
-          result = reads ? do_vector(iat, &copy, (struct iovec *)A1, A2, -1, 0)
-                         : pipe_vector(iat, &copy, (struct iovec *)A1, A2);
+          result = pipe_write ? pipe_vector(iat, &copy, (struct iovec *)A1, A2)
+                              : do_vector(iat, &copy, (struct iovec *)A1, A2,
+                                          -1, writes);
       }
-      if (!gate) {
-        CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
-        struct pipe_transfer **link = &st->transfers;
-        while (*link != &pending)
-          link = &(*link)->next;
-        *link = pending.next;
+      if (copy.kind == K_PIPE) {
+        if (!gate) {
+          CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
+          struct pipe_transfer **link = &st->transfers;
+          while (*link != &pending)
+            link = &(*link)->next;
+          *link = pending.next;
+        }
+        CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
       }
-      CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
       CALL(fn_CloseHandle, CloseHandle)(kept);
       return result;
     }
@@ -3184,7 +3202,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   case 8: { /* lseek */
     if (!(f = fd_of(st, A0)))
       return -EBADF;
-    if (f->kind == K_NULL)
+    if (f->kind == K_NULL || f->kind == K_DEVICE)
       return 0;
     if (f->kind != K_FILE)
       return -ESPIPE;
@@ -3413,6 +3431,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
           return -EBADF;
         share_status(st, f, O_APPEND, (u32)A2);
       }
+      if (f->kind == K_DEVICE)
+        share_status(st, f, O_NONBLOCK, (u32)A2);
       if (f->kind == K_PIPE)
         return pipe_mode(iat, st, f, (u32)A2);
       if (f->kind == K_SOCKET)

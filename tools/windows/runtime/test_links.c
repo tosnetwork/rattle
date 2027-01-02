@@ -62,6 +62,35 @@ int main(int argc, char **argv) {
   IMPORT(VirtualAlloc);
   IMPORT(VirtualFree);
   IMPORT(MoveFileExW);
+  /* Adapt vromanov ac1b43c499 test/faults.h:219-228. Python passes
+   * inherited NUL handles as stdin and stdout to this child. */
+  if (argc == 2 && same_text(argv[1], "nul")) {
+    IMPORT(GetStdHandle);
+    IMPORT(GetConsoleMode);
+    IMPORT(SetConsoleCP);
+    IMPORT(SetConsoleOutputCP);
+    u8 data[16] = {0}, info[144] = {0}, ready[8] = {0, 0, 0, 0, 1};
+    struct iovec vector = {data, sizeof data};
+    EXPECT(0, REQUEST(0, 0, (i64)data, sizeof data));
+    EXPECT(0, REQUEST(19, 0, (i64)&vector, 1));
+    EXPECT(0, REQUEST(327, 0, (i64)&vector, 1, -1));
+    EXPECT(-ENOTTY, REQUEST(16, 0, 0x5401));
+    EXPECT(0, REQUEST(5, 0, (i64)info));
+    EXPECT(0020000, rd32(info + 24) & 0170000);
+    EXPECT(0, REQUEST(8, 0, 0, 0));
+    EXPECT(1, REQUEST(7, (i64)ready, 1, 0));
+    EXPECT(1, ready[6]);
+    EXPECT(3, REQUEST(32, 0));
+    EXPECT(0, REQUEST(72, 3, 4, O_NONBLOCK));
+    EXPECT(O_NONBLOCK, REQUEST(72, 0, 3));
+    EXPECT(0, REQUEST(0, 3, (i64)data, sizeof data));
+    EXPECT(0, REQUEST(8, 3, 0, 0));
+    EXPECT(-EBADF, REQUEST(1, 3, (i64)data, 0));
+    EXPECT(0, REQUEST(3, 3));
+    EXPECT(16, REQUEST(1, 1, (i64)data, sizeof data));
+    EXPECT(16, REQUEST(20, 1, (i64)&vector, 1));
+    return 0;
+  }
   cell[0] = (u64)&state;
   char buf[4096];
   /* Leave standard descriptors occupied so the runtime closes the test file. */

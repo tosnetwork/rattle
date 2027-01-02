@@ -57,6 +57,9 @@ jobs:
           & $exe
           @'
           import pathlib, struct, subprocess, sys
+          subprocess.run([sys.argv[1], "nul"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, timeout=30, check=True)
+          print("Inherited Windows NUL streams and duplicate passed")
           path = pathlib.Path("race")
           path.touch(exist_ok=False)
           children = [subprocess.Popen([sys.argv[1], tag]) for tag in "AB"]
