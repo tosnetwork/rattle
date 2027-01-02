@@ -114,3 +114,51 @@ stack_byte m s bp caller nested value p room apart =
       ∙ (stored_writes 8 (s - 96) nested b).keeps p omega
       ∙ (stored_writes 8 (s - 8) bp a).keeps p omega
       ∙ (stored_writes 8 s caller m).keeps p omega
+
+-- The dispatcher's CALL [R15+disp32] occupies seven bytes. Its return
+-- address points at the fallback UD2. The stack argument is RSP before
+-- CALL, after the dispatcher saved the caller's registers.
+abbrev pub ExitPush : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+ExitPush memory sp pc back slot target =
+  let entry = sp - 8 in
+  let called = stored 8 entry (pc + 7) memory in
+  (entry + 8 ≡ sp)
+    × (entry % 16 ≡ 8)
+    × (entry + 40 ≤ sp + 96)
+    × (load 8 entry called ≡ back)
+    × (load 8 slot called ≡ target)
+    × ((p : ℕ) → sp ≤ p → called p ≡ memory p)
+
+pub exit_push : (memory : ℕ → ℕ) (sp pc back slot target : ℕ)
+  → 8 ≤ sp → sp % 16 ≡ 0
+  → pc + 7 ≡ back → back < 18446744073709551616
+  → (slot + 8 ≤ sp - 8) ⊎ (sp ≤ slot)
+  → load 8 slot memory ≡ target
+  → ExitPush memory sp pc back slot target
+exit_push memory sp pc back slot target room aligned next fits apart fetched =
+  let write = stored_writes 8 (sp - 8) (pc + 7) memory in
+  (omega, omega, omega,
+   read_back (sp - 8) (pc + 7) memory omega ∙ next,
+   load_unchanged 8 slot write omega ∙ fetched,
+   λ p above. write.keeps p omega)
+
+-- Recover a word from the byte equations of the startup TLS stores.
+little_load : (n a word : ℕ) (mem : ℕ → ℕ)
+  → ((i : ℕ) → i < n → mem (a + i) ≡ (word / (256 ^ i)) % 256)
+  → load n a mem ≡ word % (256 ^ n)
+unfolding load
+little_load zero a word mem bytes = omega
+little_load (suc n) a word mem bytes =
+  let rest = little_load n (a + 1) (word / 256) mem
+        (λ i inside.
+          let pos : a + 1 + i ≡ a + suc i = omega in
+          rw (div-div-eq-div-mul word 256 (256 ^ i), ← pow-succ' 256 i)
+            (rw pos (bytes (suc i) omega))) in
+  let first : mem a ≡ word % 256 = rw (add-zero a, div-one word) at (bytes 0 omega) in
+  rw (first, mod-mod word 256, rest, low_bytes-suc n word) refl
+
+pub little_word : (a word : ℕ) (mem : ℕ → ℕ)
+  → word < 18446744073709551616
+  → ((i : ℕ) → i < 8 → mem (a + i) ≡ (word / (256 ^ i)) % 256)
+  → load 8 a mem ≡ word
+little_word a word mem fits bytes = omega only (fits, little_load 8 a word mem bytes)

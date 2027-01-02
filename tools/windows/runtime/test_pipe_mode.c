@@ -34,14 +34,20 @@ static void API acquire(void *p) {
 static void API release(void *p) {
   if (--held)
     ++bad;
-  if (switching && (gated || REQUEST(72, 2, 4, O_NONBLOCK) != -EBUSY ||
-                    REQUEST(72, 1, 3) != O_WRONLY))
-    ++bad;
+  if (switching) {
+    int before = modes;
+    u32 original = st.fds[2].flags;
+    if (gated || REQUEST(72, 2, 4, original) || modes != before ||
+        REQUEST(72, 2, 4, original ^ O_NONBLOCK) != -EBUSY || modes != before ||
+        REQUEST(72, switching == 1, 3) != original)
+      ++bad;
+  }
 }
 static HANDLE API self(void) { return &st; }
 static i32 API duplicate(HANDLE from, HANDLE h, HANDLE to, HANDLE *out,
                          u32 access, i32 inherit, u32 flags) {
-  if (!held || h != &modes || inherit || flags != 2)
+  if (!held || h != (switching == 2 ? &closed : &modes) || inherit ||
+      flags != 2)
     ++bad;
   *out = &kept;
   return 1;
@@ -63,6 +69,12 @@ static i32 API close_handle(HANDLE h) {
   return 1;
 }
 static u32 API denied(void) { return 5; }
+static i32 API read_pipe(HANDLE h, void *buf, u32 n, u32 *done, void *over) {
+  if (held || gated || kept || h != &kept)
+    ++bad;
+  *done = 1;
+  return 1;
+}
 static i32 API write_pipe(HANDLE h, const void *buf, u32 n, u32 *done,
                           void *over) {
   if (held || kept || h != &kept)
@@ -222,6 +234,24 @@ int main(void) {
   struct args a = {{ends[1], (i64)block, sizeof block}};
   if (REQUEST(72, 1, 4, 0))
     return 25;
+  iat[SLOT_ReadFile] = read_pipe;
+  st.fds[2] = st.fds[0];
+  st.fds[2].handle = &switching;
+  join_alias(&st, &st.fds[0], 2);
+  switching = 2;
+  struct args read_args = {{0, (i64)block, 1}};
+  if (emulate(0, &read_args, iat, cell) != 1 || bad || kept != 1)
+    return 36;
+  kept = 0;
+  if (REQUEST(72, 2, 4, O_NONBLOCK) || REQUEST(72, 0, 3) != O_NONBLOCK)
+    return 37;
+  struct iovec vec = {block, 1};
+  if (emulate(19, &(struct args){{0, (i64)&vec, 1}}, iat, cell) != 1 || bad ||
+      kept != 1)
+    return 38;
+  if (REQUEST(72, 2, 4, 0) || REQUEST(3, 2))
+    return 39;
+  kept = 0;
   st.fds[2] = st.fds[1];
   st.fds[2].handle = &switching;
   join_alias(&st, &st.fds[1], 2);

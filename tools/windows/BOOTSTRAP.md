@@ -7,6 +7,27 @@ Use an isolated Windows x64 test machine with no credentials, Git for Windows,
 This branch tests a compiler that cannot issue a proof verdict. Keep its
 outputs separate from releases and verified Linux builds.
 
+## Check direct imports against the Windows SDK
+
+The [link workflow](../../.github/workflows/windows-links.yml) adapts
+[OpenRattle's SDK checks](https://github.com/openrattleorg/rattle/blob/5d5a6c028b/rattle/library/std/windows-sdk/check.py)
+to the Windows x64 runtime. From `tools/windows` on a Windows x64 host
+with the Windows SDK, run these commands in an x64 Visual Studio Developer PowerShell.
+
+```powershell
+python -B -m unittest -v test_sdk
+python -B check_sdk.py "$env:TEMP/sdk.inc"
+cl /nologo /std:c++17 /EHsc /W4 /WX /I "$env:TEMP" runtime/test_sdk.cpp "/Fo$env:TEMP/sdk.obj" "/Fe$env:TEMP/sdk.exe"
+& "$env:TEMP/sdk.exe"
+```
+
+The check resolves all 60 direct imports from system DLLs. For 42 C
+call signatures it checks argument count, scalar width and signedness,
+pointer category and non-void pointee size. Enum parameters use their
+width. LARGE_INTEGER by value uses the signed 64-bit calling convention.
+Assembly-only imports get export checks. Dynamically resolved functions,
+struct field offsets, pointer contents and API behavior are outside this check.
+
 ## Reproduce the experiment
 
 Start in a fresh checkout of the experiment commit. The
@@ -81,9 +102,23 @@ the bank example in Dev, explicit `--baseline` and `-O3` modes with target check
 copy includes an explicit Windows target declaration. Each program must
 exit successfully with the exact expected output.
 
+Stage 3 also runs two [release cases from olekspa](https://github.com/olekspa/rattle-windows-compiler/blob/86829d4c5edf4d41204daf241c6f27cffdc5005c/port/bootstrap/check_release.py#L19-L33)
+through the Windows build command with `-O3 --no-fallback`. The single
+crate must return 42 and the call through a nested module in another
+crate must return 73. Both must be silent and use the pinned runtime.
+Switching each response file to Baseline must reject the flag and
+preserve an existing output. The flag rejects whole-program retries.
+Individual optimizations may still decline functions. These unproved
+checks do not certify the executable or the seed.
+
 The PE layout test checks the console layout, entry
-point, permissions, import descriptors and address tables. The runtime
-initializes its own pointers. This layout has no base relocation directory.
+point, permissions, import descriptors and address tables. For images with
+the pinned runtime, the [OpenRattle ordered-import check](https://github.com/openrattleorg/rattle/blob/5d5a6c028b/rattle/tests/windows/check_mapped.py#L129-L141)
+is adapted to compare the 60 runtime slots against the source inventory
+used by WinUser. The check includes the gaps between DLLs and the final
+null slot. Extra application DLLs may follow. Swapping ExitProcess and
+VirtualAlloc in both the lookup and address tables must fail even though
+the two copies still agree. The runtime initializes its own pointers. This layout has no base relocation directory.
 The seed may emit four sections. Later stages and bank images must include
 a fifth, read-only resource section with the exact application manifest.
 The manifest opts into long paths on hosts with LongPathsEnabled set.
@@ -412,6 +447,29 @@ fourteen comparisons must fall through to the next pair. Only the last
 one may branch to exit_group. The successor values are image offsets.
 A test makes the earlier 202 case match 231 and jump to the same handler.
 Checking just the final destination would accept that change.
+
+For the seven-byte indirect CALL, AnTT models the eight-byte push
+on memory after all 19 register saves. As in `tls_stack`, assume an
+aligned Windows stack top of `16 * blocks` below 2^64, with at least
+33 blocks. Assume the 520 bytes below that top are disjoint from the
+image and the TEB slot array lies outside the image. Start with a
+successful TlsAlloc result whose low 32 bits are below 64 and a thread
+block 64 bytes below the aligned top. Assume the eight bytes immediately
+before the IAT and the eight bytes in the selected GS slot agree with
+their post-startup values immediately before the sample call. Require
+the selected GS slot to be outside the Rattle stack write range. The
+index cell is inside the already disjoint image. AnTT proves that the
+caller's push in Dev and O3 or all six Baseline writes preserve both
+ranges through return. The two startup stores and little-endian loads
+then recover the index and thread block pointer at dispatch.
+The dispatcher's TLS read and 448-byte subtraction then determine
+the pre-call RSP. AnTT derives its alignment and room for the push.
+The saved continuation must point to the fallback UD2. Entry RSP is
+eight modulo 16. The 32-byte shadow space ends before the first spill.
+The push preserves all bytes at and above the old RSP and the termination
+import still holds the loader's replacement word. These are stack and
+import conditions for the [WinCall entry model](https://github.com/rattle-foundation/rattle/blob/7648dfaa94/win-model/win-call/antt/WinCall/Before.antt#L116-L133).
+The proof does not establish the full WinCall Starts relation.
 
 The projection assumes the store semantics for this schedule, successful
 control transfer, a valid GS base and TLS contents, accessible stack
@@ -750,9 +808,10 @@ return EOF. The runtime retries large writes in smaller pieces while keeping
 requests up to 4,096 bytes together. For those smaller requests the runtime
 queries WriteQuotaAvailable through ntdll.dll's NtQueryInformationFile
 before writing. A runtime-wide lock serializes nonblocking pipe writers
-through the quota check and transfer. Enabling nonblocking mode while a
-blocking write is active on that endpoint returns EBUSY. The caller can
-retry after the write completes. Writers outside the runtime do not
+through the quota check and transfer. A mode change during a read or a
+blocking write on the same endpoint, including through a duplicate,
+returns EBUSY. Retry after the transfer completes. Requesting the
+current mode succeeds without calling Windows. Writers outside the runtime do not
 participate in this lock.
 The direct-import checks do not cover these dynamic APIs.
 
