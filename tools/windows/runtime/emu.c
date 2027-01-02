@@ -1286,6 +1286,44 @@ static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
 typedef i32(API *fn_SetFileInformationByHandle)(HANDLE, i32, const void *, u32);
 typedef void(API *fn_GetSystemTimePreciseAsFileTime)(u64 *);
 
+/* Adapt vromanov/rattle-windows ac1b43c499. After access denied,
+ * check and remove the same object. Never clear a shared read-only
+ * attribute or follow a directory link to its target. */
+static i64 remove_denied(void **iat, struct state *st, int dir) {
+  HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
+      st->path_a, 0x10000 /* DELETE */ | FILE_READ_ATTRIBUTES, FILE_SHARE_ALL,
+      0, 3, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0);
+  if (h == INVALID_HANDLE)
+    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  u32 info[2] = {0};
+  i64 result = -EACCES;
+  if (!CALL(fn_GetFileInformationByHandleEx,
+            GetFileInformationByHandleEx)(h, 9, info, sizeof info)) {
+    result = errno_of(CALL(fn_GetLastError, GetLastError)());
+  } else {
+    int folder = (info[0] & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    int link = leads_on(info[0], info[1]);
+    if (dir && (!folder || link))
+      result = -ENOTDIR;
+    else if (!dir && folder && !link)
+      result = -EISDIR;
+    else if ((info[0] & FILE_ATTRIBUTE_READONLY) || (folder && link)) {
+      fn_SetFileInformationByHandle set =
+          (fn_SetFileInformationByHandle)file_api(iat, st,
+                                                  "SetFileInformationByHandle");
+      /* FileDispositionInfoEx: DELETE | POSIX_SEMANTICS |
+       * IGNORE_READONLY_ATTRIBUTE */
+      u32 flags = 1 | 2 | 0x10;
+      if (set)
+        result = set(h, 21, &flags, sizeof flags)
+                     ? 0
+                     : errno_of(CALL(fn_GetLastError, GetLastError)());
+    }
+  }
+  CALL(fn_CloseHandle, CloseHandle)(h);
+  return result;
+}
+
 static HANDLE open_attributes(void **iat, const wchar *path) {
   return CALL(fn_CreateFileW, CreateFileW)(path, FILE_READ_ATTRIBUTES | 0x100,
                                            FILE_SHARE_ALL, 0, 3,
@@ -3017,16 +3055,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
                  : CALL(fn_DeleteFileW, DeleteFileW)(st->path_a);
     if (!ok) {
       u32 e = CALL(fn_GetLastError, GetLastError)();
-      /* A link to a folder goes as a folder does, and what it leads to stays.
-       */
-      if (!dir && e == 5 && is_link_at(iat, st->path_a) &&
-          CALL(fn_RemoveDirectoryW, RemoveDirectoryW)(st->path_a))
-        return 0;
-      return (!dir && e == 5 &&
-              (CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_a) &
-               0x10))
-                 ? -EISDIR
-                 : errno_of(e);
+      return e == 5 ? remove_denied(iat, st, dir) : errno_of(e);
     }
     return 0;
   }
