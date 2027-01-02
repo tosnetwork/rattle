@@ -82,6 +82,10 @@ jobs:
         if: env.LINK_DRIVER == 'true'
         shell: pwsh
         run: ./tools/windows/arm_control.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
+      - name: Verify the linked ARM64 count image through the output adapter
+        if: env.LINK_DRIVER == 'true'
+        shell: pwsh
+        run: ./tools/windows/arm_control_image.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
       - name: Generate Windows ARM64 compiler driver MIR
         if: env.DRIVER == 'true'
         shell: pwsh

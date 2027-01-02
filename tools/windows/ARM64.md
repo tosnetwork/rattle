@@ -200,6 +200,28 @@ a different message event in the certificate. Only the original linked
 program runs. The reference evaluator, parser and native system calls
 remain outside the control-flow proof.
 
+### Check the complete count image in the ARM64 user model
+
+Run this after the control-flow sample and the initial arm_sample.ps1
+setup in the same export.
+
+```powershell
+./tools/windows/arm_control_image.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+```
+
+The second check uses Drussilla's [Windows user model](https://github.com/drussilla/rattle/blob/8d3ca7598c/arm64-model/arm64-user/src/Lib.antt)
+on the same count.exe. It follows the linked adapter and import thunks
+from one modeled entry state within 4096 steps. A successful write returns
+42 with the 26 expected bytes and restores SP, FP and LR. A failed write
+and a one-byte-short write reach ExitProcess with status 256 and produce
+zero and 25 bytes respectively. Changing the adapter's failure status to
+257 in a copy of the extracted image must invalidate the failure proof.
+
+Only normal output runs on Windows. PE extraction, import resolution and
+the three synchronous API models remain trusted. This check is specific
+to the count fixture and its frame layout. It does not establish a
+general correspondence between the control-flow and machine models.
+
 ### Compile the Windows standard library to MIR
 
 The linked driver also checks the seven standard library crates and a
