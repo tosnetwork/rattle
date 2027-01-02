@@ -596,5 +596,31 @@ its limit, including the pointer table and disjoint image and TLS cells.
 The optional WinCall checks also cover entry offsets 1331–1536, from
 measure through the encoder's prefix table. The proof does not derive
 the decoded list from Windows memory, specify the nonzero payload bytes,
-model scratch writes or show that all strings together meet the budget.
+or model scratch writes. The vector proof below supplies the budget.
 Instruction execution and stability of inputs between passes remain open.
+
+### Full argument and environment vectors
+
+[Vector.antt](Vector.antt) takes the same two lists of decoded strings
+for both passes. The first pass measures arguments, a second copy of
+the first argument when present, then the environment. The second pass
+writes arguments, environment and finally the path. With no arguments
+the empty path needs one extra byte. The cumulative bound supplies room
+for each encode call without a separate size premise per string.
+
+The allocation model interleaves pointer and string writes. It includes
+argc, the argv separator, the environment terminator and two auxiliary
+vector zeros. The path consumes no extra pointer slot in this block.
+Given the placement assumptions, argVector proves the guards succeed
+and the writes preserve bytes below the table and from the string limit
+onward. argVectorKeeps applies this to a disjoint image and TLS slot.
+argStackLimit checks the rounding and subtraction used for RLIMIT_STACK,
+including space for the final 8192 bytes above the rounded top.
+
+Linked checks now include offsets 387–607 and 946–1041. The tests redirect
+the path conversion and environment measurement calls, and separately
+drop the repeated path from the modeled count. The model still assumes
+stable decoded input and counts in the range of argArithmetic. It omits
+the Windows scratch pointer, helper call frames, the separate stack-limit
+store and the effects of external APIs. It does not interpret the x64
+instructions or establish the nonzero payload values.

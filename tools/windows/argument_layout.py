@@ -8,6 +8,49 @@ from struct import unpack_from
 # little-endian bytes from the arithmetic used in the AnTT proof.
 BLOCKS = (
     (353, ("488b4c245048634424404801c84883c00548c1e0034c89ed4829c54883e5f04889ef",)),
+    # Write argc, argv, separator, environment, three zeros and the path.
+    (
+        387,
+        (
+            "48634424404889074883c70831f648634424404839c6730e498b0cf6e8",
+            "(570 - 420)",
+            "48ffc6ebe848c707000000004883c708488b4c2448488b7424504885f6741f48894c2460e8",
+            "(570 - 461)",
+            "488b4c24604883c102668379fe0075f548ffceebdc31c04889074889470848894710",
+            "4d85f67416837c244000740f498b0e488d7c2470e8",
+            "(570 - 520)",
+            "eb0841c645000049ffc5",
+        ),
+    ),
+    # Stack limit update, jump to linux_start, and convert calling encode.
+    (
+        530,
+        (
+            "498d85",
+            "argHeadroom",
+            "482500f0ffff4c29e0482d",
+            "argGuard",
+            "488943104889ec31c031c931d2e9",
+            "(1537 - 570)",
+            "4c892f4883c7084d89e84c8b4c2460e8",
+            "(1345 - 590)",
+            "4885c074044901c5c34883c408e9",
+            "(1198 - 608)",
+        ),
+    ),
+    # Count argv, the optional second path and then the environment.
+    (
+        946,
+        (
+            "48c74424680000000031f648634424404839c6730e498b0cf6e8",
+            "(1331 - 976)",
+            "48ffc6ebe8837c2440007408498b0ee8",
+            "(1331 - 996)",
+            "488b4c2448488b7424504885f6741f48894c2460e8",
+            "(1331 - 1021)",
+            "488b4c24604883c102668379fe0075f548ffceebdc",
+        ),
+    ),
     (
         1042,
         (
@@ -118,7 +161,7 @@ def argument_claims(data, index, slots):
 argFetch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p)
-  → (i : ℕ) → ((353 ≤ i) × (i < 387)) ⊎ (((1042 ≤ i) × (i < 1198)) ⊎ ((1331 ≤ i) × (i < 1537)))
+  → (i : ℕ) → ((353 ≤ i) × (i < 608)) ⊎ (((946 ≤ i) × (i < 1198)) ⊎ ((1331 ≤ i) × (i < 1537)))
   → beforeArgs sample{index} p calls (p.base + ({entry} + i)) ≡ source.byte ({entry} + i)
 argFetch{index} room source p d a enough calls i site =
   let kept = startKeeps room loadedImage{index} p sample{index} calls a enough refl in
