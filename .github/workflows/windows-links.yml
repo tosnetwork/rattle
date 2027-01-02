@@ -41,6 +41,11 @@ jobs:
           import os, subprocess
           for scenario in range(8):
               subprocess.run(["./start.exe", str(scenario)], check=True, timeout=30)
+          expected = b"This program could not start with its arguments and environment.\r\n"
+          for scenario in ("9", "10"):
+              child = subprocess.run(["./start.exe", scenario], capture_output=True, timeout=30)
+              if (child.returncode, child.stdout, child.stderr) != (1, b"", expected):
+                  raise SystemExit(f"Unexpected growth failure in scenario {scenario}: {child!r}")
           env = os.environ.copy()
           for i in range(40):
               env[f"RATTLE_BIG_{i:02}"] = "一" * 30000

@@ -678,7 +678,13 @@ allocates enough space for both plus 63 MiB of stack. The Windows call
 stack remains separate. Failure to obtain the input, grow the stack or
 encode a string stops startup with status 1. The Windows test runs the
 assembly with injected failures and a child with 40 real environment
-variables of 30,000 three-byte characters each. The PE mapping checks
+variables of 30,000 three-byte characters each. Following the
+[community child-process check](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L311-L320),
+scenarios 9 and 10 force a replacement allocation failure and a release
+failure respectively. They use the real Windows GetStdHandle, WriteFile
+and ExitProcess calls. The parent checks status 1, empty standard output
+and the complete 66-byte diagnostic on standard error including CRLF.
+The PE mapping checks
 still cover the initial allocation and CPU branches. They do not prove
 the subsequent resizing or encoding loop.
 

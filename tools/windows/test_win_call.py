@@ -765,6 +765,42 @@ class WinCallTests(unittest.TestCase):
     def test_grow_null_target(self):
         self.reject_growth_byte(1168, 28, b"`argGrow0_1164`")
 
+    def test_diagnostic_replay_length(self):
+        self.reject_fragment(
+            "Grow.antt",
+            "\n    failText (growImmediate failSetup 12) result used",
+            "\n    failText 65 result used",
+            b"`diagnosticExamples`",
+            b"TypeMismatch",
+        )
+
+    def test_diagnostic_replay_handle(self):
+        self.reject_fragment(
+            "Grow.antt",
+            "diagnosticAllowed (growImmediate failRequest 1) h (eqb (failTarget h) 1226)",
+            "diagnosticAllowed (growImmediate failRequest 1) h (not (eqb h 0))",
+            b"`diagnosticExamples`",
+            b"TypeMismatch",
+        )
+
+    def test_growth_trace_success(self):
+        self.reject_fragment(
+            "Grow.antt",
+            "cond (eqb (growNext reply new) 1198)",
+            "cond true",
+            b"`growthExitExamples`",
+            b"TypeMismatch",
+        )
+
+    def test_growth_trace_release(self):
+        self.reject_fragment(
+            "Grow.antt",
+            "failedGrowth stack_size 65536 target",
+            "failedGrowth stack_size 65536 65536",
+            b"`growthExitExamples`",
+            b"TypeMismatch",
+        )
+
     def test_grow_free_width(self):
         self.reject_fragment(
             "Grow.antt",
