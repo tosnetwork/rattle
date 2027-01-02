@@ -186,7 +186,7 @@ struct fd {
   u32 kind;
   u32 flags; /* Linux open flags */
   struct buffered *buffer;
-  u32 next_file; /* K_FILE only, next duplicate's slot plus one, or zero */
+  u32 next_alias; /* File or socket, next duplicate's slot plus one, or zero */
   u32 borrowed, cloexec;
   u32 datagrams; /* a socket of datagrams */
   u64 endpoint;  /* 0 ordinary, 1 peer closed, otherwise a stream pair ID */
@@ -606,23 +606,24 @@ static int defer_close(struct state *st, HANDLE handle) {
   return 0;
 }
 
-/* A file's duplicates share status flags but each has a Windows handle.
+/* File and socket duplicates share status flags across Windows handles.
  * Keep a ring under the descriptor lock. Zero denotes a singleton, so a
  * closed slot can be immediately reused without inheriting any aliases. */
-static void join_file(struct state *st, struct fd *f, i64 to) {
-  if (f->kind != K_FILE)
+static void join_alias(struct state *st, struct fd *f, i64 to) {
+  if (f->kind != K_FILE && f->kind != K_SOCKET)
     return;
-  st->fds[to].next_file = f->next_file ? f->next_file : (u32)(f - st->fds) + 1;
-  f->next_file = (u32)to + 1;
+  st->fds[to].next_alias =
+      f->next_alias ? f->next_alias : (u32)(f - st->fds) + 1;
+  f->next_alias = (u32)to + 1;
 }
 
-static void leave_file(struct state *st, struct fd *f) {
-  if (!f->next_file)
+static void leave_alias(struct state *st, struct fd *f) {
+  if (!f->next_alias)
     return;
-  struct fd *next = &st->fds[f->next_file - 1], *prev = next;
-  while (&st->fds[prev->next_file - 1] != f)
-    prev = &st->fds[prev->next_file - 1];
-  prev->next_file = prev == next ? 0 : f->next_file;
+  struct fd *next = &st->fds[f->next_alias - 1], *prev = next;
+  while (&st->fds[prev->next_alias - 1] != f)
+    prev = &st->fds[prev->next_alias - 1];
+  prev->next_alias = prev == next ? 0 : f->next_alias;
 }
 
 static i64 do_close(void **iat, struct state *st, i64 fd) {
@@ -630,8 +631,7 @@ static i64 do_close(void **iat, struct state *st, i64 fd) {
   struct fd *f = fd_of(st, fd);
   if (!f)
     return -EBADF;
-  if (f->kind == K_FILE)
-    leave_file(st, f);
+  leave_alias(st, f);
   if (f->endpoint > 1)
     close_endpoint(st, f);
   if (f->kind == K_SOCKET) {
@@ -1593,8 +1593,28 @@ static void address_out(u8 *from, i32 size, u8 *to, i32 *room) {
   *room = size;
 }
 
-static void set_blocking(struct state *st, HANDLE s, u32 nonblocking) {
-  NET(fn_ioctlsocket, ioctlsocket)(s, (i32)0x8004667e, &nonblocking);
+/* Hold the descriptor lock until every alias reflects the new mode. */
+static void share_status(struct state *st, struct fd *f, u32 mask, u32 bits) {
+  struct fd *member = f;
+  do {
+    member->flags = (member->flags & ~mask) | (bits & mask);
+    if (!member->next_alias)
+      break;
+    member = &st->fds[member->next_alias - 1];
+  } while (member != f);
+}
+
+static i64 set_nonblocking(struct state *st, HANDLE s, u32 on) {
+  return NET(fn_ioctlsocket, ioctlsocket)(s, (i32)0x8004667e, &on)
+             ? net_failed(st)
+             : 0;
+}
+
+static i64 socket_mode(struct state *st, struct fd *f, u32 on) {
+  i64 result = set_nonblocking(st, f->handle, on);
+  if (!result)
+    share_status(st, f, O_NONBLOCK, on ? O_NONBLOCK : 0);
+  return result;
 }
 
 static i64 do_socket(void **iat, struct state *st, i64 family, i64 kind,
@@ -1618,8 +1638,10 @@ static i64 do_socket(void **iat, struct state *st, i64 family, i64 kind,
     NET(fn_setsockopt, setsockopt)(s, 41, 27, &off, 4);
   if ((kind & 0xf) == 2)
     NET(fn_WSAIoctl, WSAIoctl)(s, 0x9800000c, &off, 4, 0, 0, &got, 0, 0);
-  if (kind & SOCK_NONBLOCK)
-    set_blocking(st, s, 1);
+  if ((kind & SOCK_NONBLOCK) && (r = set_nonblocking(st, s, 1)) < 0) {
+    close_socket(st, s);
+    return r;
+  }
   r = new_fd(st, s, K_SOCKET, 2 | (u32)(kind & (O_NONBLOCK | O_CLOEXEC)));
   if (r < 0) {
     NET(fn_CloseHandle, closesocket)(s);
@@ -1992,8 +2014,12 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
     if (t == (HANDLE)(i64)-1)
       return net_failed(st);
     u32 nonblocking = nr == 288 && (a[3] & SOCK_NONBLOCK);
-    set_blocking(st, t,
-                 nonblocking); /* Windows' takes this from the listener */
+    /* Windows inherits the listener's mode. Set the requested mode
+     * before publishing the accepted socket. */
+    if ((r = set_nonblocking(st, t, nonblocking)) < 0) {
+      close_socket(st, t);
+      return r;
+    }
     NET(fn_SetHandleInformation, SetHandleInformation)(t, 1, 0);
     CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
     r = new_fd(st, t, K_SOCKET,
@@ -2189,7 +2215,7 @@ static i64 copy_fd(void **iat, struct state *st, struct fd *f, i64 to,
   st->fds[to].cloexec = cloexec;
   if (f->buffer)
     ++f->buffer->refs;
-  join_file(st, f, to);
+  join_alias(st, f, to);
   return to;
 }
 
@@ -2841,19 +2867,10 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
       if (f->kind == K_FILE) {
         if (f->flags & O_PATH)
           return -EBADF;
-        struct fd *member = f;
-        do {
-          member->flags =
-              (member->flags & ~(u32)O_APPEND) | (u32)(A2 & O_APPEND);
-          if (!member->next_file)
-            break;
-          member = &st->fds[member->next_file - 1];
-        } while (member != f);
+        share_status(st, f, O_APPEND, (u32)A2);
       }
-      if (f->kind == K_SOCKET) {
-        set_blocking(st, f->handle, (A2 & O_NONBLOCK) != 0);
-        f->flags = (f->flags & ~(u32)O_NONBLOCK) | (u32)(A2 & O_NONBLOCK);
-      }
+      if (f->kind == K_SOCKET)
+        return socket_mode(st, f, (A2 & O_NONBLOCK) != 0);
       return 0;
     case 3:
       return f->flags; /* F_GETFL */
@@ -2868,12 +2885,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
             */
     if (!(f = fd_of(st, A0)))
       return -EBADF;
-    if (f->kind == K_SOCKET && (u32)A1 == 0x5421) {
-      u32 on = *(const u32 *)A2 != 0;
-      set_blocking(st, f->handle, on);
-      f->flags = (f->flags & ~(u32)O_NONBLOCK) | (on ? O_NONBLOCK : 0);
-      return 0;
-    }
+    if (f->kind == K_SOCKET && (u32)A1 == 0x5421)
+      return socket_mode(st, f, *(const u32 *)A2 != 0);
     if (f->kind == K_SOCKET && (u32)A1 == 0x541b)
       return NET(fn_ioctlsocket, ioctlsocket)(f->handle, 0x4004667f, (u32 *)A2)
                  ? net_failed(st)
