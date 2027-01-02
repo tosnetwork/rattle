@@ -141,3 +141,24 @@ exit_push memory sp pc back slot target room aligned next fits apart fetched =
    read_back (sp - 8) (pc + 7) memory omega ∙ next,
    load_unchanged 8 slot write omega ∙ fetched,
    λ p above. write.keeps p omega)
+
+-- Recover a word from the byte equations of the startup TLS stores.
+little_load : (n a word : ℕ) (mem : ℕ → ℕ)
+  → ((i : ℕ) → i < n → mem (a + i) ≡ (word / (256 ^ i)) % 256)
+  → load n a mem ≡ word % (256 ^ n)
+unfolding load
+little_load zero a word mem bytes = omega
+little_load (suc n) a word mem bytes =
+  let rest = little_load n (a + 1) (word / 256) mem
+        (λ i inside.
+          let pos : a + 1 + i ≡ a + suc i = omega in
+          rw (div-div-eq-div-mul word 256 (256 ^ i), ← pow-succ' 256 i)
+            (rw pos (bytes (suc i) omega))) in
+  let first : mem a ≡ word % 256 = rw (add-zero a, div-one word) at (bytes 0 omega) in
+  rw (first, mod-mod word 256, rest, low_bytes-suc n word) refl
+
+pub little_word : (a word : ℕ) (mem : ℕ → ℕ)
+  → word < 18446744073709551616
+  → ((i : ℕ) → i < 8 → mem (a + i) ≡ (word / (256 ^ i)) % 256)
+  → load 8 a mem ≡ word
+little_word a word mem fits bytes = omega only (fits, little_load 8 a word mem bytes)

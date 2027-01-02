@@ -438,7 +438,12 @@ For the seven-byte indirect CALL, AnTT models the eight-byte push
 on memory after all 19 register saves. As in `tls_stack`, assume an
 aligned Windows stack top of `16 * blocks` below 2^64, with at least
 33 blocks. Assume the 520 bytes below that top are disjoint from the
-image and the indexed TLS slot still points 64 bytes below the top.
+image and the TEB slot array lies outside the image. Start with a
+successful TlsAlloc result whose low 32 bits are below 64 and a thread
+block 64 bytes below the aligned top. Assume the eight bytes immediately
+before the IAT and the eight bytes in the selected GS slot agree with
+their post-startup values at dispatch. AnTT uses the two startup stores
+and little-endian loads to recover the index and thread block pointer.
 The dispatcher's TLS read and 448-byte subtraction then determine
 the pre-call RSP. AnTT derives its alignment and room for the push.
 The saved continuation must point to the fallback UD2. Entry RSP is

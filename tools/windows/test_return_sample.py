@@ -173,6 +173,16 @@ class TestReturn(unittest.TestCase):
                     dispatch_entry, old, new, 1, b"exitStack0"
                 )
 
+    def test_exit_tls_reads(self):
+        import dispatch_entry
+
+        for old, new in (
+            ("current (cell + i)", "current (cell + 1 + i)"),
+            ("current (addr + i)", "current (addr + 1 + i)"),
+        ):
+            with self.subTest(old=old):
+                self.reject_projection_change(dispatch_entry, old, new, 1, b"exitTls0")
+
     def test_spill_outside_frame(self):
         import dispatch_spills
 
