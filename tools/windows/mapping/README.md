@@ -1090,13 +1090,21 @@ the API effects on the growing allocation path remain open.
 
 The argMeasureRun claim starts at entry + 1331 with an input span at
 RCX. It checks the eight bytes of XOR R8D,R8D and CALL before the
-stack write. The projected CALL targets entry + 1345 and saves entry
-+ 1339. Both the input and the subsequent instruction fetches must
+stack write. The projected CALL targets entry + 1345 and saves
+entry + 1339. Both the input and the subsequent instruction fetches must
 miss that eight-byte slot. With R8 zero, encode clears EAX, reads the
 terminated span from post-push memory and counts without output writes.
 
 The claim checks the linked reader, width, guard and loop tail templates
 in the post-CALL memory, the return value and restored RSP at the inner
 RET, then the five bytes of the ADD in the resumed memory. It checks one
-call with a caller-supplied valid span. Composing the outer loop visits,
-the ADD and outer RET with the projected pass remains separate.
+call with a caller-supplied valid span.
+
+The continuation projects the ADD at entry + 1339 using the resumed
+RAX and RSP. It writes the low 64 bits of the sum to RSP + 112 and
+preserves the outer return word and the two environment slots. RSP
+here still includes the outer return address. The following RET byte
+at entry + 1344 is checked in memory after that write. With an initial
+return word in user space the outer RET targets that word and advances
+RSP by eight. The proof does not yet derive that word from a particular
+outer CALL or compose all visits with the projected measurement pass.

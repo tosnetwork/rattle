@@ -734,6 +734,27 @@ class WinCallTests(unittest.TestCase):
             b"`measureRead`",
         )
 
+    def test_measure_outer_ret(self):
+        self.reject_measure_byte(1344, 0x90, b"`argMeasureRun0`")
+
+    def test_measure_add_source(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "readWord 8 addr s.bytes + s.register StoreAx",
+            "readWord 8 addr s.bytes + s.register StoreCx",
+            b"`measureLeave`",
+            b"RewriteNoOccurrence",
+        )
+
+    def test_measure_outer_slot(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "readWord 8 (s.register StoreSp) s.bytes ≡ back",
+            "readWord 8 (s.register StoreSp + 8) s.bytes ≡ back",
+            b"`measureLeave`",
+            b"TypeMismatch",
+        )
+
     def test_measure_missing_nul(self):
         self.reject_fragment(
             "MeasureFrame.antt",
