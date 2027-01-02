@@ -1,0 +1,163 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- measureMany indexes the cursor by the number of entries remaining
+-- after this one. Recover that table from the original counted block.
+abbrev measureCursors : (base : ℕ → ℕ) → List (ArgSpan base) → ℕ → ℕ
+measureCursors base [] i = 0
+measureCursors base (s ∷ rest) i =
+  cond (eqb i (argEntries (argDecodeAll base rest))) s.start (measureCursors base rest i)
+
+abbrev measureApart : (base : ℕ → ℕ) → List (ArgSpan base) → ℕ → Type 0
+measureApart base [] sp = ◌≡◌ {A = ℕ} 0 0
+measureApart base (s ∷ rest) sp =
+  ((s.end ≤ sp - 16) ⊎ (sp + 112 ≤ s.start)) × measureApart base rest sp
+
+abbrev measureStable : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → Type 0
+measureStable base mem sp =
+  (q : ℕ) → (q < sp - 16) ⊎ (sp + 112 ≤ q) → mem q ≡ base q
+
+measurePushStable : (entry sp cursor : ℕ) (mem : ℕ → ℕ)
+  → 16 ≤ sp → measureStable mem (measurePush measureEnv entry sp cursor mem) sp
+measurePushStable entry sp cursor mem low q away =
+  let saved = measureSave measureEnv sp cursor mem in
+  let outer = stored 8 (sp - 8) (entry + measureBack measureEnv) saved in
+  (stored_writes 8 (sp - 16) (entry + 1339) outer).keeps q omega
+    ∙ (stored_writes 8 (sp - 8) (entry + measureBack measureEnv) saved).keeps q omega
+    ∙ measureSaveKeeps measureEnv sp cursor mem q omega
+
+measureOneStable : (site : MeasureSite) (entry sp cursor : ℕ) (cs : List ArgPoint) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → measureStable mem (measureOne site entry sp cursor cs mem) sp
+measureOneStable site entry sp cursor cs mem low high q away =
+  measureUntouched site entry sp cursor cs mem low high q omega omega
+    ∙ measureSaveKeeps site sp cursor mem q omega
+
+measureManyStable : (site : MeasureSite) (entry sp : ℕ) (cursors : ℕ → ℕ)
+  (items : ArgStrings) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → measureStable mem (measureMany site entry sp cursors items mem) sp
+measureManyStable site entry sp cursors [] mem low high q away = refl
+measureManyStable site entry sp cursors (cs ∷ rest) mem low high q away =
+  let cursor = cursors (argEntries rest) in
+  let after = measureOne site entry sp cursor cs mem in
+  measureManyStable site entry sp cursors rest after low high q away
+    ∙ measureOneStable site entry sp cursor cs mem low high q away
+
+-- Start each visit at the previous scan's exclusive end. Read the
+-- saved pointer in the memory after both returns and the total write.
+abbrev measureVisits : (base : ℕ → ℕ) → List (ArgSpan base) → ℕ → ℕ → ℕ → ℕ
+  → (ℕ → ℕ) → (ℕ → ℕ) → Type 0
+measureVisits base [] entry sp pos n mem final =
+  (n ≡ 0) × (measureGate n ≡ 1042) × (mem ≡ final)
+measureVisits base (s ∷ rest) entry sp pos n mem final =
+  let cs = argDecode s.units in
+  let after = measureOne measureEnv entry sp pos cs mem in
+  let cursor = readWord 8 (sp + 96) after in
+  (measureGate n ≡ 1011)
+    × (pos ≡ s.start)
+    × readerTrace readerCode cs (measurePush measureEnv entry sp pos mem) s.start s.end
+    × (cursor ≡ pos)
+    × envTraceAt 1037 s.units after cursor s.end
+    × (envDec n + 1 ≡ n)
+    × measureVisits base rest entry sp s.end (envDec n) after final
+
+measureVisitsRun : (base : ℕ → ℕ) (spans : List (ArgSpan base)) (entry sp pos n : ℕ)
+  (mem cursors : ℕ → ℕ)
+  → envBlock base spans pos → measureApart base spans sp → measureStable base mem sp
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → n < 2 ^ 64
+  → n ≡ argEntries (argDecodeAll base spans)
+  → ((i : ℕ) → i < n → cursors i ≡ measureCursors base spans i)
+  → measureVisits base spans entry sp pos n mem
+      (measureMany measureEnv entry sp cursors (argDecodeAll base spans) mem)
+measureVisitsRun base [] entry sp pos n mem cursors block apart stable low high small count plan =
+  (count, rw count refl, refl)
+measureVisitsRun base (s ∷ rest) entry sp pos n mem cursors block apart stable low high small count plan =
+  let k = argEntries (argDecodeAll base rest) in
+  let cs = argDecode s.units in
+  let after = measureOne measureEnv entry sp pos cs mem in
+  let same = measureOneStable measureEnv entry sp pos cs mem low high in
+  let next : measureStable base after sp = λ q out. same q out ∙ stable q out in
+  let pushed = measurePush measureEnv entry sp pos mem in
+  let live : argSameSpan base pushed s.start s.end =
+    λ q lo hi. let away : (q < sp - 16) ⊎ (sp + 112 ≤ q) = omega only (lo, hi, apart.0) in
+      measurePushStable entry sp pos mem low q away ∙ stable q away in
+  let first = argSourceSame s.units base pushed s.start s.end s.source live in
+  let read = readerRun cs pushed s.start s.end s.fits
+    (λ q lo hi. rw (live q lo hi) (s.byteBound q lo hi))
+    (argDecodeReads s.units pushed s.start s.end first) in
+  let second = argSourceSame s.units base after s.start s.end s.source
+    (λ q lo hi. next q (omega only (lo, hi, apart.0))) in
+  let room = argReadable s.units base s.start s.end s.source in
+  let saved = measureSave measureEnv sp pos mem in
+  let cursor : readWord 8 (sp + 96) after ≡ pos =
+    load_cong 8 (sp + 96) (sp + 96) saved after
+      (λ i ok. ap (◌% 256) (measureUntouched measureEnv entry sp pos cs mem low high (sp + 96 + i) omega omega))
+      ∙ read_back (sp + 96) pos mem (omega only (room, block.0, s.fits)) in
+  let dec : envDec n ≡ k = omega in
+  let hit : eqb k k ≡ true = grind in
+  let head : cursors k ≡ pos = plan k omega ∙ rw hit (sym block.0) in
+  let tail : (i : ℕ) → i < envDec n → cursors i ≡ measureCursors base rest i =
+    λ i lt. let miss = (eqb-eq-false_iff i k).1 (λ h. omega) in plan i omega ∙ rw miss refl in
+  let run = measureVisitsRun base rest entry sp s.end (envDec n) after cursors
+    block.2 apart.1 next low high omega dec tail in
+  (rw (envGateMore n omega) refl, block.0, read,
+    cursor, rw (cursor ∙ block.0) (envScanAt 1037 s.units after s.start s.end s.fits second),
+    omega, rw head run)
+
+abbrev measurePrefix : ℕ → ℕ → (ℕ → ℕ) → ArgStrings → (ℕ → ℕ) → ℕ → ℕ
+measurePrefix entry sp cursors args mem =
+  let init = stored 8 (sp + 104) 0 mem in
+  let argv = measureMany measureArg entry sp cursors args init in
+  measureMany measurePath entry sp cursors (measureCopy args) argv
+
+abbrev measureBlockResult : (s : StoreCore) (entry : ℕ) → ArgStrings
+  → List (ArgSpan (envSave s entry).bytes) → Type 0
+measureBlockResult s entry args spans =
+  let sp = s.register StoreSp in
+  let saved = envSave s entry in
+  let cursors = measureCursors saved.bytes spans in
+  let env = argDecodeAll saved.bytes spans in
+  let done = envFinish saved entry (argEntries env) in
+  let start = measurePrefix entry sp cursors args done.bytes in
+  let final = measurePass entry sp cursors args env done.bytes in
+  measureVisits saved.bytes spans entry sp (readWord 8 (sp + 72) start)
+    (readWord 8 (sp + 80) start) start final
+    × measuredHandoff s entry cursors args env
+
+measureBlockRun : (s : StoreCore) (entry : ℕ) (args : ArgStrings)
+  (spans : List (ArgSpan (envSave s entry).bytes))
+  → let sp = s.register StoreSp in
+    let saved = envSave s entry in
+    let env = argDecodeAll saved.bytes spans in
+    envBlock saved.bytes spans (s.register StoreAx) → measureApart saved.bytes spans sp
+    → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47
+    → s.register StoreAx < 2 ^ 64 → argEntries env < 2 ^ 64 → argBudget args env < 2 ^ 64
+    → measureBlockResult s entry args spans
+measureBlockRun s entry args spans block apart low high user fits small bound =
+  let sp = s.register StoreSp in
+  let saved = envSave s entry in
+  let cursors = measureCursors saved.bytes spans in
+  let env = argDecodeAll saved.bytes spans in
+  let n = argEntries env in
+  let done = envFinish saved entry n in
+  let init = stored 8 (sp + 104) 0 done.bytes in
+  let argv = measureMany measureArg entry sp cursors args init in
+  let start = measurePrefix entry sp cursors args done.bytes in
+  let frame = envFrame s entry n omega fits small in
+  let zeroed = read_back (sp + 104) 0 done.bytes omega in
+  let a = measureManyRun measureArg entry sp cursors args init low high user omega omega in
+  let b = measureManyRun measurePath entry sp cursors (measureCopy args) argv low high user
+    omega (omega only (a.0, bound, zeroed, measureCopySize args)) in
+  let zero = stored_writes 8 (sp + 104) 0 done.bytes in
+  let keep : argSameSpan done.bytes start (sp + 72) (sp + 88) =
+    λ q lo hi. b.1 q lo hi ∙ a.1 q lo hi ∙ zero.keeps q omega in
+  let ptr = load_cong 8 (sp + 72) (sp + 72) done.bytes start
+    (λ i ok. ap (◌% 256) (keep (sp + 72 + i) omega omega)) ∙ frame.0 in
+  let count = load_cong 8 (sp + 80) (sp + 80) done.bytes start
+    (λ i ok. ap (◌% 256) (keep (sp + 80 + i) omega omega)) ∙ frame.1 in
+  let outside : measureStable saved.bytes start sp =
+    λ q away. measureManyStable measurePath entry sp cursors (measureCopy args) argv low high q away
+      ∙ measureManyStable measureArg entry sp cursors args init low high q away
+      ∙ zero.keeps q omega ∙ frame.2 q omega in
+  (rw (ptr, count) (measureVisitsRun saved.bytes spans entry sp (s.register StoreAx) n start cursors
+      block apart outside low high small refl (λ i lt. refl)),
+    measureTransfer s entry cursors args env low high user bound (envTransfer s entry n omega fits small))

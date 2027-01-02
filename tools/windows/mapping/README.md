@@ -1137,5 +1137,26 @@ the total slot at RSP + 104 because the scan rereads the span after
 the ADD. The scan stops after the terminating zero, and RSI decreases
 by one. The back edge reaches entry + 1006, where a remaining count
 of zero selects 1042 and a positive count selects 1011. This proves
-one iteration given an input span and the current count. Deriving
-all visits from the initial environment block remains separate.
+one iteration given an input span and the current count.
+
+### Environment measurement order
+
+[MeasureBlock.antt](MeasureBlock.antt) connects the successful argCount
+case to a traversal of the same nonempty UTF-16 strings. It assumes
+each string, including its NUL, misses the interval from RSP − 16
+through RSP + 111. The count store, total initialization, argument
+measurements and repeated path preserve these input bytes. The first
+pointer and count come from the two frame words after that prefix.
+
+The measureVisits trace checks the gate at each step. Each reader sees
+the memory after the cursor save and both pushes. Each subsequent scan
+uses the saved cursor and bytes after the total update. The next visit
+starts at the exclusive end of that scan with a decremented count. An
+empty block goes directly to the zero-count exit. The final memory
+equals measurePass with a cursor table derived from the counted spans,
+so the same state supplies the byte budget and conversion handoff.
+
+This trace uses the measureOne memory projection and fixed instruction
+templates. It does not execute a linked instruction stream recursively.
+The single-call claim separately checks linked bytes. The order of
+argv visits and the allocation path still need independent proofs.
