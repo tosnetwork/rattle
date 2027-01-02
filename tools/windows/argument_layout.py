@@ -667,6 +667,20 @@ argScratch{index} room source p d a enough calls mem stable {params}
 
 def reader_claim(data, index, entry):
     """Bind the UTF-16 reader trace to the loaded MOVZX through final ADD."""
+    setup = entry + 577
+    instructions = data[setup : setup + 13]
+    if len(instructions) != 13:
+        raise ValueError("truncated encoder register setup")
+    setup_source = "".join(
+        f"  → source.byte {setup + i} ≡ {v}\n" for i, v in enumerate(instructions)
+    )
+    setup_params = " ".join(f"a{i}" for i in range(13))
+    setup_reads = ", ".join(f"prior.bytes (p.base + {setup + i})" for i in range(13))
+    setup_proofs = ",\n      ".join(
+        f"atSetup {i} omega ∙ loaded {577 + i} (inl (omega, omega)) ∙ a{i}"
+        for i in range(13)
+    )
+    expected = "[ 0x4d, 0x89, 0xe8, 0x4c, 0x8b, 0x4c, 0x24, 96, 0xe8, 243, 2, 0, 0 ]"
     pc = entry + 1347
     raw = data[pc : pc + 67]
     if len(raw) != 67:
@@ -680,16 +694,23 @@ def reader_claim(data, index, entry):
         for i in range(67)
     )
     return f"""
+argSetup{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, instructions))} ] {expected}
+argSetup{index}Code = refl
+
 argReader{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] readerCode
 argReader{index}Code = refl
 
 argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p) → (prior : StoreCore)
-  → ((i : ℕ) → i < 67 → prior.bytes (p.base + ({pc} + i))
+  → ((i : ℕ) → i < 13 → prior.bytes (p.base + ({setup} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({setup} + i)))
+{setup_source}  → ((i : ℕ) → i < 67 → prior.bytes (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
 {source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
-  → 16 ≤ prior.register StoreSp → prior.register StoreSp + 8 < 2 ^ 64
+  → prior.register StoreCx ≡ span.start
+  → readWord 8 (prior.register StoreSp + 96) prior.bytes ≡ limit
+  → 16 ≤ prior.register StoreSp → prior.register StoreSp + 104 ≤ 2 ^ 64
   → p.base + {entry} + 1532 < 2 ^ 47
   → 0 < prior.register Store13 → prior.register Store13 ≤ limit → limit + 4 < 2 ^ 64
   → (prior.register StoreSp + 8 ≤ prior.register Store13) ⊎ (limit ≤ prior.register StoreSp - 16)
@@ -697,17 +718,26 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → (span.end ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp ≤ span.start)
   → (p.base + {pc + 67} ≤ prior.register Store13) ⊎ (limit ≤ p.base + {pc})
   → (p.base + {pc + 67} ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp ≤ p.base + {pc})
-  → let s = encoderEnter prior (p.base + {entry}) in
+  → let prepared = encoderSetup prior (p.base + {entry}) in
+    let s = encoderEnter prepared (p.base + {entry}) in
     let cs = argDecode span.units in
-    encoderCalls prior (p.base + {entry})
-      × liveReader (λ later. [ {reads} ]) cs s.bytes span.start span.end
-          (s.register StoreSp) (s.register Store13) limit 0
+    (◌≡◌ {{A = List ℕ}} [ {setup_reads} ] {expected})
+      × encoderCalls prepared (p.base + {entry})
+      × (s.register StoreCx ≡ span.start)
+      × (s.register Store8 ≡ prior.register Store13)
+      × (s.register Store9 ≡ limit)
+      × liveReader (λ later. [ {reads} ]) cs s.bytes (s.register StoreCx) span.end
+          (s.register StoreSp) (s.register Store8) (s.register Store9) 0
       × encodeToConvert cs s limit (p.base + {entry})
-argReader{index} room source p d a enough calls prior stable {params} span limit
+argReader{index} room source p d a enough calls prior atSetup {setup_params} stable {params} span limit rcx cap
     space stack user pos lo high apart input slot code scratch =
   let loaded = argFetch{index} room source p d a enough calls in
-  let s = encoderEnter prior (p.base + {entry}) in
-  let push = encodePush prior (p.base + {entry}) omega user in
+  let prepared = encoderSetup prior (p.base + {entry}) in
+  let s = encoderEnter prepared (p.base + {entry}) in
+  let regs = encoderInputs prior (p.base + {entry}) stack in
+  let start = regs.0 ∙ rcx in
+  let bound = regs.2 ∙ cap in
+  let push = encodePush prepared (p.base + {entry}) omega user in
   let sp : s.register StoreSp ≡ prior.register StoreSp - 8 = refl in
   let dst : s.register Store13 ≡ prior.register Store13 = refl in
   let before : (i : ℕ) → i < 67 → s.bytes (p.base + ({pc} + i))
@@ -716,10 +746,10 @@ argReader{index} room source p d a enough calls prior stable {params} span limit
   let cs = argDecode span.units in
   let trace = readerRun cs prior.bytes span.start span.end span.fits span.byteBound
     (argDecodeReads span.units prior.bytes span.start span.end span.source) in
-  (push.0,
-    liveRun (λ later. [ {reads} ]) cs prior.bytes s.bytes span.start span.end
+  (rw ({setup_proofs}) argSetup{index}Code, push.0, start, regs.1, bound,
+    rw (start, regs.1, bound) (liveRun (λ later. [ {reads} ]) cs prior.bytes s.bytes span.start span.end
       (s.register StoreSp) (s.register Store13) limit 0
       omega lo high omega input omega (λ q l h. push.3 q omega)
-      (λ later kept. rw ({proofs}) argReader{index}Code) trace,
+      (λ later kept. rw ({proofs}) argReader{index}Code) trace),
     encodeToCaller cs s limit (p.base + {entry}) omega lo high omega user omega push.1)
 """

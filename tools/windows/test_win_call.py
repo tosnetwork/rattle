@@ -568,7 +568,7 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
-    def reject_reader(self, offset, value):
+    def reject_reader(self, offset, value, claim=b"`argReader0Code`"):
         from argument_layout import reader_claim
 
         def changed(data, index, entry):
@@ -580,7 +580,7 @@ class WinCallTests(unittest.TestCase):
         self.reject_model(
             patch("argument_layout.reader_claim", changed),
             b"Lib.antt:",
-            b"`argReader0Code`",
+            claim,
         )
 
     def test_reader_mask(self):
@@ -637,4 +637,31 @@ class WinCallTests(unittest.TestCase):
             b"Lib.antt:",
             b"`argReader0`",
             b"TacticRefused",
+        )
+
+    def test_setup_destination(self):
+        self.reject_reader(579, 0xE0, b"`argSetup0Code`")
+
+    def test_setup_limit_slot(self):
+        self.reject_reader(584, 88, b"`argSetup0Code`")
+
+    def test_setup_register(self):
+        self.reject_reader(582, 0x44, b"`argSetup0Code`")
+
+    def test_setup_missing_limit(self):
+        from argument_layout import reader_claim
+
+        def changed(data, index, entry):
+            original = reader_claim(data, index, entry)
+            altered = original.replace(
+                "readWord 8 (prior.register StoreSp + 96)",
+                "readWord 8 (prior.register StoreSp + 88)",
+            )
+            self.assertNotEqual(original, altered)
+            return altered
+
+        self.reject_model(
+            patch("argument_layout.reader_claim", changed),
+            b"Lib.antt:",
+            b"`argReader0`",
         )

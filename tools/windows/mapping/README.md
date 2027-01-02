@@ -958,3 +958,17 @@ preserves the input and code. The live trace and the return proof use
 the same decoded points and post-CALL state. The input span is supplied
 by the caller. Establishing the RCX binding and OS access rights remains
 separate.
+
+### Encoder input registers
+
+The linked reader claim now begins at entry + 577. It checks the two
+MOV instructions and the relative CALL. The projected machine copies
+R13 into R8 and loads R9 from eight bytes at RSP + 96. This displacement
+includes the return address of convert and the frame's 88-byte offset
+for the limit. The eight-byte read must fit without address wrap.
+
+The projection preserves RCX across both moves and the CALL. The live
+reader uses RCX, R8 and R9 from the resulting state. The caller must
+supply a terminated span starting at the incoming RCX and a matching
+limit word. This does not establish stack read permissions or the
+origin of the pointer before convert.
