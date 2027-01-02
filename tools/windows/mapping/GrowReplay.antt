@@ -41,3 +41,59 @@ growInterior = refl
 pub growMisaligned : growAllowed 67108864 65536 65536 32768 1 true 67174448 12288 4 69632 ≡ false
 unfolding growAllowed model
 growMisaligned = refl
+
+-- The standard stream can be absent. A write can fail or be partial.
+abbrev diagnosticWrite : Bool → ℕ → List ℕ → ℕ → ℕ → ℕ → List (List Event)
+diagnosticWrite false h text count result used = []
+diagnosticWrite true h text count result used =
+  [ call Api.WriteFile [ a h, Arg.bytes text, a count, Arg.room 4, Arg.null ]
+      (gives result [ put 3 (dword used) ]) ]
+
+pub diagnosticAllowed : ℕ → ℕ → Bool → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+diagnosticAllowed selector h write text count result used status observed =
+  endsWith (go
+    (call Api.GetStdHandle [ a selector ] (gives h []) ∷
+      (diagnosticWrite write h text count result used ++
+        [ [ Event.start 0 Api.ExitProcess [ a status ] ] ]))) observed
+
+abbrev pub diagnosticText : List ℕ
+diagnosticText = [ 84, 104, 105, 115, 32, 112, 114, 111, 103, 114, 97, 109, 32,
+  99, 111, 117, 108, 100, 32, 110, 111, 116, 32, 115, 116, 97, 114, 116, 32,
+  119, 105, 116, 104, 32, 105, 116, 115, 32, 97, 114, 103, 117, 109, 101, 110,
+  116, 115, 32, 97, 110, 100, 32, 101, 110, 118, 105, 114, 111, 110, 109,
+  101, 110, 116, 46, 13, 10 ]
+
+pub diagnosticAbsent :
+  diagnosticAllowed 0xFFFFFFF4 0 false diagnosticText 66 0 0 1 1 ≡ true
+unfolding diagnosticAllowed endsWith model
+diagnosticAbsent = refl
+
+pub diagnosticInvalid :
+  diagnosticAllowed 0xFFFFFFF4 18446744073709551615 false diagnosticText 66 0 0 1 1 ≡ true
+unfolding diagnosticAllowed endsWith model
+diagnosticInvalid = refl
+
+pub diagnosticFull :
+  diagnosticAllowed 0xFFFFFFF4 84 true diagnosticText 66 1 66 1 1 ≡ true
+unfolding diagnosticAllowed endsWith model
+diagnosticFull = refl
+
+pub diagnosticPartial :
+  diagnosticAllowed 0xFFFFFFF4 84 true diagnosticText 66 1 10 1 1 ≡ true
+unfolding diagnosticAllowed endsWith model
+diagnosticPartial = refl
+
+pub diagnosticFailed :
+  diagnosticAllowed 0xFFFFFFF4 84 true diagnosticText 66 0 0 1 1 ≡ true
+unfolding diagnosticAllowed endsWith model
+diagnosticFailed = refl
+
+pub diagnosticExcess :
+  diagnosticAllowed 0xFFFFFFF4 84 true diagnosticText 66 1 67 1 1 ≡ false
+unfolding diagnosticAllowed endsWith model
+diagnosticExcess = refl
+
+pub diagnosticWrongExit :
+  diagnosticAllowed 0xFFFFFFF4 84 true diagnosticText 66 1 66 1 0 ≡ false
+unfolding diagnosticAllowed endsWith model
+diagnosticWrongExit = refl

@@ -1260,3 +1260,16 @@ request with status 1 regardless of the write result. These are conditional
 instruction and memory projections. The caller supplies preserved code
 and data across API returns. They establish neither delivery of the message
 nor actual process termination.
+
+### Diagnostic replay
+
+The WinUser examples use the linked standard error selector, handle
+branch, diagnostic bytes, length and exit status. Each trace starts in
+the model's initial state. A null or invalid handle goes directly to
+ExitProcess. For a synthetic handle of 84 the model permits a complete
+write, a ten-byte partial write and a failed write reporting zero bytes.
+All five traces permit status 1. The replay rejects a reported count of
+67 for a 66-byte request and an observed status of zero after a full
+write. These closed examples exercise the pinned model separately from
+the allocation traces. They assume the request arguments and replies,
+including a writable four-byte count buffer.

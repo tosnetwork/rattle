@@ -205,3 +205,19 @@ growFailed : (reply new : ℕ)
 growFailed reply new (inl isZero) = rw isZero refl
 growFailed reply new (inr (ok, isZero)) =
   rw ((eqb-eq-false_iff (reply % 2 ^ 32) 0).1 (λ e. omega), isZero) refl
+
+abbrev diagnosticReplay : ℕ → ℕ → ℕ → ℕ → Bool
+diagnosticReplay h result used observed =
+  diagnosticAllowed (growImmediate failRequest 1) h (eqb (failTarget h) 1226)
+    failText (growImmediate failSetup 12) result used (growImmediate failExit 1) observed
+
+diagnosticExamples :
+  (diagnosticReplay 0 0 0 1 ≡ true)
+    × (diagnosticReplay 18446744073709551615 0 0 1 ≡ true)
+    × (diagnosticReplay 84 1 66 1 ≡ true)
+    × (diagnosticReplay 84 1 10 1 ≡ true)
+    × (diagnosticReplay 84 0 0 1 ≡ true)
+    × (diagnosticReplay 84 1 67 1 ≡ false)
+    × (diagnosticReplay 84 1 66 0 ≡ false)
+unfolding readWord
+diagnosticExamples = (diagnosticAbsent, diagnosticInvalid, diagnosticFull, diagnosticPartial, diagnosticFailed, diagnosticExcess, diagnosticWrongExit)
