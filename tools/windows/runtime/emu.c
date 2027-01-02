@@ -3014,7 +3014,8 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
      hold the lock: the one that it waits for may be another thread of this
      program. A file's reads and writes hold it, as one at an offset moves the
      file's position and puts it back. */
-  int reads = nr == 0 || nr == 19;
+  /* Match the cursor reads accepted by call_locked, including preadv2(-1). */
+  int reads = nr == 0 || nr == 19 || ((nr == 295 || nr == 327) && A3 < 0);
   int writes = nr == 1 || nr == 20 || ((nr == 296 || nr == 328) && A3 < 0);
   int sockets =
       (nr >= 42 && nr <= 55 && nr != 46 && nr != 47 && nr != 53) || nr == 288;

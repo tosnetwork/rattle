@@ -73,6 +73,7 @@ int main(int argc, char **argv) {
     struct iovec vector = {data, sizeof data};
     EXPECT(0, REQUEST(0, 0, (i64)data, sizeof data));
     EXPECT(0, REQUEST(19, 0, (i64)&vector, 1));
+    EXPECT(0, REQUEST(327, 0, (i64)&vector, 1, -1));
     EXPECT(-ENOTTY, REQUEST(16, 0, 0x5401));
     EXPECT(0, REQUEST(5, 0, (i64)info));
     EXPECT(0020000, rd32(info + 24) & 0170000);

@@ -25,6 +25,30 @@ static i32 API mode(HANDLE h, u32 *out) {
 }
 static u32 API error(void) { return last; }
 static i32 API codepage(u32 cp) { return 1; }
+static u32 held, closed, wrong, transfers;
+static void API acquire(void *p) { ++held; }
+static void API release(void *p) { --held; }
+static HANDLE API process(void) { return &st; }
+static i32 API copy_handle(HANDLE from, HANDLE h, HANDLE to, HANDLE *out,
+                           u32 access, i32 inherit, u32 flags) {
+  if (!held || h != &st.fds[0] || flags != 2)
+    ++wrong;
+  *out = &closed;
+  return 1;
+}
+static i32 API read_file(HANDLE h, void *buf, u32 len, u32 *got, void *over) {
+  if (held || h != &closed)
+    ++wrong;
+  ++transfers;
+  *got = 0;
+  return 1;
+}
+static i32 API close_handle(HANDLE h) {
+  if (h != &closed)
+    ++wrong;
+  ++closed;
+  return 1;
+}
 int main(void) {
   iat[SLOT_VirtualAlloc] = allocate;
   iat[SLOT_GetStdHandle] = stream;
@@ -53,6 +77,22 @@ int main(void) {
   if (call_locked(iat, &st, 72, &(struct args){{0, 4, O_NONBLOCK}}) ||
       !(st.fds[0].flags & O_NONBLOCK))
     return 8;
+  iat[SLOT_AcquireSRWLockShared] = iat[SLOT_AcquireSRWLockExclusive] = acquire;
+  iat[SLOT_ReleaseSRWLockShared] = iat[SLOT_ReleaseSRWLockExclusive] = release;
+  iat[SLOT_GetCurrentProcess] = process;
+  iat[SLOT_DuplicateHandle] = copy_handle;
+  iat[SLOT_ReadFile] = read_file;
+  iat[SLOT_CloseHandle] = close_handle;
+  u8 ch = 0;
+  struct iovec vector = {&ch, 1};
+  struct args args = {{0, (i64)&vector, 1, -1}};
+  if (emulate(327, &args, iat, cell) || held || wrong || transfers != 1 ||
+      closed != 1)
+    return 10;
+  st.fds[0].kind = K_PIPE;
+  if (emulate(327, &args, iat, cell) || held || wrong || transfers != 2 ||
+      closed != 2)
+    return 11;
   second = 1;
   cell[0] = 0;
   if (init(iat, cell) != &st || probes != 3 || st.fds[0].kind != K_NULL ||
