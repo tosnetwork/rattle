@@ -160,6 +160,19 @@ class TestReturn(unittest.TestCase):
             dispatch_entry, "swapped.0 - 448", "swapped.1 - 448", 1, b"dispatchStack0"
         )
 
+    def test_exit_stack_layout(self):
+        import dispatch_entry
+
+        for old, new in (
+            ("size + 520", "size + 519"),  # one return byte overlaps the image
+            ("16 * blocks - 64", "16 * blocks - 56"),  # misaligned thread block
+            ("32 < blocks", "31 < blocks"),  # room for spills but no push
+        ):
+            with self.subTest(old=old):
+                self.reject_projection_change(
+                    dispatch_entry, old, new, 1, b"exitStack0"
+                )
+
     def test_spill_outside_frame(self):
         import dispatch_spills
 

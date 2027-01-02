@@ -202,10 +202,13 @@ exitRequest{index} : (b : ℕ) {parameters}
        (b + sample{index}.size ≤ sp) ⊎ (sp + 448 ≤ b)
        → spillTrace{index} {memory} file b sp regs
          × branchTrace{index} (afterSaves{index} {memory} sp regs) b ({regs}).1.0)
-    × ((gs : ℕ) (regs : ℕ → ℕ) →
+    × ((gs tls blocks : ℕ) (regs : ℕ → ℕ) →
        let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
-       8 ≤ sp → sp % 16 ≡ 0 → sp + 448 ≤ 18446744073709551616
-       → (b + sample{index}.size ≤ sp - 8) ⊎ (sp + 448 ≤ b)
+       tls < 64 → gs + 5760 ≤ 18446744073709551616
+       → 32 < blocks → 16 * blocks < 18446744073709551616
+       → (b + sample{index}.size + 520 ≤ 16 * blocks) ⊎ (16 * blocks ≤ b)
+       → readWord 8 (b + sample{index}.imports + 8) {memory} ≡ tls
+       → readWord 8 (gs + 5248 + 8 * tls) {memory} ≡ 16 * blocks - 64
        → ExitPush (afterSaves{index} {memory} sp regs) sp
            (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement))
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
@@ -237,12 +240,19 @@ exitRequest{index} b {binders} spills branches =
      let saved = spillRun{index} {memory} file b sp regs separate readExit spills in
      (saved, exitChoice{index} (afterSaves{index} {memory} sp regs) file b
        ({regs}).1.0 saved.1 branches (ap (λ r. r.1.0) transfer))),
-   (λ gs regs space aligned stackBound apart.
+   (λ gs tls blocks regs small gsBound room bound separate slot stack.
      let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
-     let saved = spillRun{index} {memory} file b sp regs omega readExit spills in
+     let frame = dispatchStack{index} {memory} gs (b + sample{index}.imports) tls
+       (16 * blocks - 64) small gsBound (omega only room) slot stack in
+     let depth : sp + 448 ≡ 16 * blocks - 64 =
+       ap (λ p. (dispatchFrame{index} {memory} gs p.1).0 + 448) base ∙ frame.1 in
+     let layout = exitStack{index} blocks sp b sample{index}.size room bound separate depth in
+     let space = layout.0 in
+     let apart = layout.3 in
+     let saved = spillRun{index} {memory} file b sp regs (omega only (space, apart)) readExit spills in
      exit_push (afterSaves{index} {memory} sp regs) sp
        (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement)
-       space aligned omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord)),
+       space layout.1 omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord)),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
    omega, importWord, decoded, rw code refl{evidence}){where}

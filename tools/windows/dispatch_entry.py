@@ -54,4 +54,15 @@ dispatchStack{index} mem gs cell tls top small fits room slot stack =
   let loaded = ap (λ a. readWord 8 a mem) addr ∙ stack in
   let enough : top - 448 + 448 ≡ top = omega in
   (omega, ap (λ w. (w - 448) + 448) loaded ∙ enough)
+
+-- Use the same aligned top as tls_stack. The first 64 bytes belong to
+-- the thread block, followed downwards by the frame and CALL slot.
+exitStack{index} : (blocks sp b size : ℕ)
+  → 32 < blocks → 16 * blocks < 18446744073709551616
+  → (b + size + 520 ≤ 16 * blocks) ⊎ (16 * blocks ≤ b)
+  → sp + 448 ≡ 16 * blocks - 64
+  → (8 ≤ sp) × (sp % 16 ≡ 0) × (sp + 448 ≤ 18446744073709551616)
+    × ((b + size ≤ sp - 8) ⊎ (sp + 448 ≤ b))
+exitStack{index} blocks sp b size room bound apart frame =
+  (omega, omega, omega, omega)
 """
