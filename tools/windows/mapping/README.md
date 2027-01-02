@@ -966,8 +966,8 @@ includes the return address of convert and the frame's 88-byte offset
 for the limit. The eight-byte read must fit without address wrap.
 
 The projection preserves RCX across both moves and the CALL. The live
-reader uses RCX, R8 and R9 from the resulting state. The limit word and the OS access
-permissions remain caller obligations.
+reader uses RCX, R8 and R9 from the resulting state. The limit word and
+OS access permissions remain caller obligations.
 
 ### Calling convert
 
@@ -986,8 +986,10 @@ eight-byte load and register update as the machine projection because
 its address type has no scaled index.
 
 The linked claim compares 39 bytes across the three sites and the
-first two instructions of convert. It requires the code to agree with
-the loaded image at the relevant stages, including after the cursor
-save, return address push and table write. Proving this preservation
-from disjoint regions, proving the loop guards and preserving the
-saved cursor across conversion remain separate obligations.
+first two instructions of convert. The caller supplies the initial
+code bytes in the half-open range [entry + 411, entry + 1414).
+When that interval misses the environment save slot, outer return
+address and table write, inputKeeps proves that each stage preserves
+those bytes. The linked claim uses the resulting memory for each
+subsequent fetch. The loop guards and preservation of the saved
+cursor across conversion remain separate obligations.

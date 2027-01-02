@@ -750,20 +750,16 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → 215 ≤ room → (calls : StartCalls sample{index} p) → (prior caller : StoreCore) (path : InputPath)
   → inputRoom path caller → 8 ≤ caller.register StoreSp
   → prior ≡ inputPrior path caller (p.base + {entry})
-  → ((i : ℕ) → 411 ≤ i → i < 520 → caller.bytes (p.base + ({entry} + i))
+  → ((i : ℕ) → 411 ≤ i → i < 1414 → caller.bytes (p.base + ({entry} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
-  → ((i : ℕ) → 415 ≤ i → i < 520 → (inputReady path caller (p.base + {entry})).bytes (p.base + ({entry} + i))
-      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
-  → ((i : ℕ) → i < 3 → (inputCall path caller (p.base + {entry})).bytes (p.base + ({entry + 570} + i))
-      ≡ beforeArgs sample{index} p calls (p.base + ({entry + 570} + i)))
-  → ((i : ℕ) → i < 4 → prior.bytes (p.base + ({entry + 573} + i))
-      ≡ beforeArgs sample{index} p calls (p.base + ({entry + 573} + i)))
-{input_source}
-  → ((i : ℕ) → i < 13 → prior.bytes (p.base + ({setup} + i))
-      ≡ beforeArgs sample{index} p calls (p.base + ({setup} + i)))
-{setup_source}  → ((i : ℕ) → i < 67 → prior.bytes (p.base + ({pc} + i))
-      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
-{source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
+  → (p.base + {entry + 1414} ≤ caller.register StoreSp + 96) ⊎ (caller.register StoreSp + 104 ≤ p.base + {entry + 411})
+  → 8 ≤ (inputReady path caller (p.base + {entry})).register StoreSp
+  → (p.base + {entry + 1414} ≤ (inputReady path caller (p.base + {entry})).register StoreSp - 8)
+      ⊎ ((inputReady path caller (p.base + {entry})).register StoreSp ≤ p.base + {entry + 411})
+  → (inputCall path caller (p.base + {entry})).register StoreDi + 8 ≤ 2 ^ 64
+  → (p.base + {entry + 1414} ≤ (inputCall path caller (p.base + {entry})).register StoreDi)
+      ⊎ ((inputCall path caller (p.base + {entry})).register StoreDi + 8 ≤ p.base + {entry + 411})
+{input_source}{setup_source}{source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
   → inputPointer path caller ≡ span.start
   → readWord 8 (prior.register StoreSp + 96) prior.bytes ≡ limit
   → 16 ≤ prior.register StoreSp → prior.register StoreSp + 104 ≤ 2 ^ 64
@@ -787,9 +783,22 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       × liveReader (λ later. [ {reads} ]) cs s.bytes (s.register StoreCx) span.end
           (s.register StoreSp) (s.register Store8) (s.register Store9) 0
       × encodeToConvert cs s limit (p.base + {entry})
-argReader{index} room source p d a enough calls prior caller path readable frame origin atCaller atCall atConvert atAdvance {input_params} atSetup {setup_params} stable {params} span limit rcx cap
+argReader{index} room source p d a enough calls prior caller path readable frame origin atCaller env readyFrame returnSlot tableFits ptrSlot {input_params} {setup_params} {params} span limit rcx cap
     space stack user pos lo high apart input slot code scratch =
   let loaded = argFetch{index} room source p d a enough calls in
+  let saved = λ (i : ℕ) (low : 411 ≤ i) (high : i < 1414).
+    inputKeeps path caller (p.base + {entry}) (p.base + ({entry} + i)) readable
+      omega omega readyFrame tableFits omega in
+  let atCall = λ (i : ℕ) (low : 411 ≤ i) (high : i < 1414).
+    (saved i low high).0 ∙ atCaller i low high in
+  let atConvert = λ (i : ℕ) (valid : i < 3).
+    (saved (570 + i) omega omega).1 ∙ atCaller (570 + i) omega omega in
+  let after : (i : ℕ) → 411 ≤ i → i < 1414 → prior.bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)) =
+    λ i low high. rw origin ((saved i low high).2 ∙ atCaller i low high) in
+  let atAdvance = λ (i : ℕ) (valid : i < 4). after (573 + i) omega omega in
+  let atSetup = λ (i : ℕ) (valid : i < 13). after (577 + i) omega omega in
+  let stable = λ (i : ℕ) (valid : i < 67). after (1347 + i) omega omega in
   let prepared = encoderSetup prior (p.base + {entry}) in
   let s = encoderEnter prepared (p.base + {entry}) in
   let regs = encoderInputs prior (p.base + {entry}) stack in
@@ -800,9 +809,9 @@ argReader{index} room source p d a enough calls prior caller path readable frame
   let push = encodePush prepared (p.base + {entry}) omega user in
   let sp : s.register StoreSp ≡ prior.register StoreSp - 8 = refl in
   let dst : s.register Store13 ≡ prior.register Store13 = refl in
-  let before : (i : ℕ) → i < 67 → s.bytes (p.base + ({pc} + i))
-      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)) =
-    λ i valid. push.3 (p.base + ({pc} + i)) omega ∙ stable i valid in
+  let before : (i : ℕ) → i < 67 → s.bytes (p.base + ({entry} + (1347 + i)))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + (1347 + i))) =
+    λ i valid. push.3 (p.base + ({entry} + (1347 + i))) omega ∙ stable i valid in
   let cs = argDecode span.units in
   let trace = readerRun cs prior.bytes span.start span.end span.fits span.byteBound
     (argDecodeReads span.units prior.bytes span.start span.end span.source) in

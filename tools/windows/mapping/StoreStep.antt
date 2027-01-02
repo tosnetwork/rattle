@@ -288,3 +288,35 @@ inputRun inputPath s entry room stack user =
   let target : displace (entry + 520) 50 ≡ entry + 570 = omega in
   let addr : wrap (s.register R14 + 0) ≡ s.register R14 = omega only room.0 in
   ((rw target user, stack), target, rw addr refl, omega, refl)
+
+-- Only the environment path writes to the frame before calling convert.
+inputSaveKeeps : (path : InputPath) (s : Core) (entry q : ℕ)
+  → inputRoom path s → (q < s.register Rsp + 96) ⊎ (s.register Rsp + 104 ≤ q)
+  → (inputReady path s entry).bytes q ≡ s.bytes q
+inputSaveKeeps inputArg s entry q room apart = refl
+inputSaveKeeps inputPath s entry q room apart = refl
+inputSaveKeeps inputEnv s entry q room apart =
+  let addr : wrap (s.register Rsp + 96) ≡ s.register Rsp + 96 = omega in
+  rw addr ((stored_writes 8 (s.register Rsp + 96) (s.register Rcx) s.bytes).keeps q omega)
+
+pub inputKeeps : (path : InputPath) (s : Core) (entry q : ℕ)
+  → inputRoom path s
+  → (q < s.register Rsp + 96) ⊎ (s.register Rsp + 104 ≤ q)
+  → let ready = inputReady path s entry in
+    let called = inputCall path s entry in
+    let addr = called.register Rdi in
+    (q < ready.register Rsp - 8) ⊎ (ready.register Rsp ≤ q)
+    → 8 ≤ ready.register Rsp → addr + 8 ≤ 2 ^ 64
+    → (q < addr) ⊎ (addr + 8 ≤ q)
+    → (ready.bytes q ≡ s.bytes q)
+      × (called.bytes q ≡ s.bytes q)
+      × ((inputPrior path s entry).bytes q ≡ s.bytes q)
+inputKeeps path s entry q room env outside frame fits apart =
+  let ready = inputReady path s entry in
+  let called = inputCall path s entry in
+  let save = inputSaveKeeps path s entry q room env in
+  let push : called.bytes q ≡ ready.bytes q =
+    (stored_writes 8 (ready.register Rsp - 8) (entry + inputNext path) ready.bytes).keeps q omega in
+  let write = tableEffect (tableReg R13 0) (entry + 573) called omega in
+  let kept = (stored_writes 8 (called.register Rdi + 0) (called.register R13) called.bytes).keeps q omega in
+  (save, push ∙ save, write.2 q ∙ kept ∙ push ∙ save)

@@ -620,15 +620,12 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
-    def test_reader_call_overlap(self):
+    def reject_reader_overlap(self, old, new):
         from argument_layout import reader_claim
 
         def changed(data, index, entry):
             original = reader_claim(data, index, entry)
-            altered = original.replace(
-                "prior.register StoreSp ≤ span.start",
-                "prior.register StoreSp - 1 ≤ span.start",
-            )
+            altered = original.replace(old, new)
             self.assertNotEqual(original, altered)
             return altered
 
@@ -637,6 +634,30 @@ class WinCallTests(unittest.TestCase):
             b"Lib.antt:",
             b"`argReader0`",
             b"TacticRefused",
+        )
+
+    def test_reader_call_overlap(self):
+        self.reject_reader_overlap(
+            "prior.register StoreSp ≤ span.start",
+            "prior.register StoreSp - 1 ≤ span.start",
+        )
+
+    def test_input_env_overlap(self):
+        self.reject_reader_overlap(
+            "caller.register StoreSp + 104 ≤ p.base",
+            "caller.register StoreSp + 103 ≤ p.base",
+        )
+
+    def test_input_call_overlap(self):
+        self.reject_reader_overlap(
+            ")).register StoreSp ≤ p.base",
+            ")).register StoreSp - 1 ≤ p.base",
+        )
+
+    def test_input_table_overlap(self):
+        self.reject_reader_overlap(
+            ")).register StoreDi + 8 ≤ p.base",
+            ")).register StoreDi + 7 ≤ p.base",
         )
 
     def test_input_arg(self):
