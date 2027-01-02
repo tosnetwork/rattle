@@ -366,6 +366,7 @@ def check(
                     model += (PROJECT / "MeasureFrame.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "MeasureBlock.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "MeasureArgv.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "MeasureSize.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,

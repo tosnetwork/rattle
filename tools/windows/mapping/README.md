@@ -1183,3 +1183,21 @@ This projection assumes a valid table from the command-line API.
 It checks visit order and memory effects using fixed instruction
 templates. Per-visit linked fetches and the growing allocation path
 remain separate.
+
+### Allocation decision after measurement
+
+[MeasureSize.antt](MeasureSize.antt) projects the 74 linked bytes from
+entry + 1042 through the JBE ending at entry + 1116. The argSize claim
+takes the same decoded inputs, cursor table and post-count memory as
+the traversal. It requires the code in that memory to match the image
+and lie outside the measurement frame and return slots. It proves
+that these bytes remain available after the entire measurement pass.
+
+The decision reads the 64-bit total at RSP + 104, the environment
+count at RSP + 80 and the 32-bit argc at RSP + 64. The signed argument
+count must be nonnegative, the environment count below 2^47 and the
+byte budget below 2^50. The model uses the linked bias and sign-extended
+masks, the minimum string space, pointer scale and alignment, and the
+two branch displacements. It proves that both capacities must fit
+for reuse at entry + 353. Otherwise execution selects entry + 1116.
+The following VirtualFree and VirtualAlloc calls are outside this claim.

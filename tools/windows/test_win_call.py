@@ -717,6 +717,39 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.measure_claim", changed), b"Lib.antt:", claim
         )
 
+    def reject_size_byte(self, offset, value):
+        from argument_layout import size_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return size_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.size_claim", changed),
+            b"Lib.antt:",
+            b"`argSize0Code`",
+        )
+
+    def test_size_bias(self):
+        self.reject_size_byte(1049, 254)
+
+    def test_size_pointer_rounding(self):
+        self.reject_size_byte(1087, 54)
+
+    def test_size_reuse_target(self):
+        self.reject_size_byte(1112, 6)
+
+    def test_size_wrong_guard(self):
+        self.reject_fragment(
+            "MeasureSize.antt",
+            "leb strings (readWord 4 64 byte)",
+            "leb ptrs (readWord 4 64 byte)",
+            b"`sizeTargetRun`",
+            b"TypeMismatch",
+        )
+
     def test_argv_stride(self):
         self.reject_fragment(
             "MeasureArgv.antt",
