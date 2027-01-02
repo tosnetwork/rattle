@@ -684,6 +684,15 @@ and I/O using `O_PATH` return `EBADF`. The exact path `/dev/null` and
 its descriptor report a character device with major 1 and minor 3.
 The runtime supplies these values for Rattle's Linux-compatible interface.
 
+### Flushing regular files on x64
+
+Both `fsync` and `fdatasync` use `FlushFileBuffers`. A failed flush reports
+the mapped system error, including disk full. If a read-only handle gets
+access denied, the runtime tries `ReOpenFile` with write access on the same
+file and closes that temporary handle after the retry. If the lookup or
+reopen fails, the caller receives an error. A file opened with `O_PATH`
+rejects both requests. Directory durability remains outside this check.
+
 ### Updating file times on x64
 
 `File::set_times` supplies an empty path and `AT_EMPTY_PATH`. The

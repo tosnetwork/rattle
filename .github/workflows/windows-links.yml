@@ -38,6 +38,8 @@ jobs:
           ./access.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_times.c -o times.exe
           ./times.exe
+          clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_flush.c -o flush.exe
+          ./flush.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_dir_entry.c -o entry.exe
           ./entry.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_links.c -o links.exe

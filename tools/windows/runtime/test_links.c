@@ -37,11 +37,15 @@ int main(void) {
   IMPORT(GetProcAddress);
   IMPORT(AcquireSRWLockExclusive);
   IMPORT(ReleaseSRWLockExclusive);
+  IMPORT(AcquireSRWLockShared);
+  IMPORT(ReleaseSRWLockShared);
   IMPORT(GetLastError);
   IMPORT(MultiByteToWideChar);
   IMPORT(WideCharToMultiByte);
   IMPORT(CreateFileW);
   IMPORT(CloseHandle);
+  IMPORT(FlushFileBuffers);
+  IMPORT(WriteFile);
   IMPORT(GetFileAttributesW);
   IMPORT(GetFileType);
   IMPORT(GetFileInformationByHandle);
@@ -57,6 +61,21 @@ int main(void) {
   /* Leave standard descriptors occupied so the runtime closes the test file. */
   for (int i = 0; i < 3; ++i)
     state.fds[i].kind = K_NULL;
+  /* Both sync forms must still work through the original handle after
+   * renaming the file, including the read-only reopen path. */
+  EXPECT(3, REQUEST(2, (i64) "sync", O_CREAT | O_WRONLY));
+  EXPECT(1, REQUEST(1, 3, (i64) "x", 1));
+  EXPECT(0, REQUEST(74, 3));
+  EXPECT(0, REQUEST(75, 3));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(3, REQUEST(2, (i64) "sync", 0));
+  EXPECT(0, REQUEST(82, (i64) "sync", (i64) "renamed"));
+  EXPECT(0, REQUEST(75, 3));
+  EXPECT(0, REQUEST(74, 3));
+  EXPECT(0, REQUEST(5, 3, (i64)buf));
+  EXPECT(1, rd64((u8 *)buf + 48));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "renamed"));
   EXPECT(3, REQUEST(2, (i64) "clock", O_CREAT | O_WRONLY));
   i64 times[4] = {-6, 999999750, 2000000000, 999999999};
   EXPECT(0, REQUEST(280, 3, (i64) "", (i64)times, AT_EMPTY_PATH));
