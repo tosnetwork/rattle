@@ -93,7 +93,17 @@ int main(void) {
   state.fds[5].flags = O_PATH;
   if (CALL_FD(72, 5, 4, O_APPEND) != -EBADF)
     return 13;
-  if (writes != 4 || invalid)
+  struct iovec pieces[] = {{(u8 *)"d", 1}, {(u8 *)"e", 1}};
+  if (CALL_FD(72, 4, 4, O_APPEND))
+    return 14;
+  appending = 1;
+  for (int nr = 296; nr <= 328; nr += 32) {
+    position = 17;
+    if (CALL_FD(nr, 4, (i64)pieces, 2, 0x7fffffffffffffffLL) != 2 ||
+        position != 17)
+      return 15;
+  }
+  if (writes != 8 || invalid)
     return 11;
   return 0;
 }

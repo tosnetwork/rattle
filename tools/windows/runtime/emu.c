@@ -784,8 +784,11 @@ static i64 do_vector(void **iat, struct fd *f, struct iovec *v, i64 count,
     if (r < 0)
       return total ? total : r;
     total += r;
-    if (offset >= 0)
+    if (offset >= 0 && !(writing && (f->flags & O_APPEND))) {
+      if (r > 0x7fffffffffffffffLL - offset)
+        return total;
       offset += r;
+    }
     if ((u64)r < v[i].len)
       break;
   }
