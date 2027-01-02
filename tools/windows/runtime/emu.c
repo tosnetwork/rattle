@@ -133,6 +133,7 @@ static i64 errno_of(u32 e) {
   case 183:
     return -EEXIST;
   case 87:
+  case 131: /* ERROR_NEGATIVE_SEEK */
     return -EINVAL;
   case 109:
   case 232:
@@ -647,7 +648,7 @@ static i64 do_close(void **iat, struct state *st, i64 fd) {
 
 /* Check access even when an empty request does not reach Windows. */
 static int file_denied(struct fd *f, int writing) {
-  if (f->kind != K_FILE && f->kind != K_NULL)
+  if (f->kind != K_FILE && f->kind != K_NULL && f->kind != K_PIPE)
     return 0;
   u32 mode = f->flags & O_ACCMODE;
   return (f->flags & O_PATH) || mode == O_ACCMODE ||
@@ -1386,6 +1387,8 @@ static i64 do_getdents(void **iat, struct fd *f, u8 *out, u64 size) {
 }
 
 static i64 pipe_vector(void **iat, struct fd *f, struct iovec *v, i64 count) {
+  if (file_denied(f, 1))
+    return -EBADF;
   u8 whole[4096];
   u64 total = 0, at = 0;
   for (i64 i = 0; i < count; i++)
@@ -2763,8 +2766,10 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
         return opened;
       h = st->fds[opened].handle;
     } else {
-      if (!(f = fd_of(st, A0)))
+      if (!(f = fd_of(st, A0)) || (f->flags & O_PATH))
         return -EBADF;
+      if (f->kind != K_FILE || file_denied(f, 1))
+        return -EINVAL;
       h = f->handle;
     }
     i64 saved = 0;

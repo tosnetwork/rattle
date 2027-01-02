@@ -14,6 +14,21 @@ static i32 API read_file(HANDLE h, void *buf, u32 n, u32 *done, void *over) {
   return 1;
 }
 
+static i32 API seek(HANDLE h, i64 delta, i64 *to, u32 origin) {
+  ++calls;
+  if (delta < 0)
+    return 0;
+  if (to)
+    *to = delta;
+  return 1;
+}
+
+static u32 API last_error(void) { return 131; } /* ERROR_NEGATIVE_SEEK */
+static i32 API truncate_file(HANDLE h) {
+  ++calls;
+  return 1;
+}
+
 int main(void) {
   void *iat[256] = {0};
   iat[SLOT_ReadFile] = read_file;
@@ -69,5 +84,36 @@ int main(void) {
     return 14;
   if (m.mode != 0020666)
     return 15;
+  /* Adapt the errno cases in vromanov/rattle-windows ac1b43c499. */
+  calls = 0;
+  iat[SLOT_SetFilePointerEx] = seek;
+  iat[SLOT_SetEndOfFile] = truncate_file;
+  iat[SLOT_GetLastError] = last_error;
+  struct fd *fd = &state.fds[4];
+  fd->kind = K_FILE;
+  struct args args = {{4, -100, 1}};
+  if (call_locked(iat, &state, 8, &args) != -EINVAL || calls != 1)
+    return 16;
+  calls = 0;
+  args.a[1] = 7;
+  if (call_locked(iat, &state, 77, &args) != -EINVAL || calls)
+    return 17;
+  fd->flags = O_PATH;
+  if (call_locked(iat, &state, 77, &args) != -EBADF || calls)
+    return 18;
+  fd->flags = O_WRONLY;
+  if (call_locked(iat, &state, 77, &args) || calls != 4)
+    return 19;
+  calls = 0;
+  fd->kind = K_PIPE;
+  if (do_read(iat, fd, buf, 1, -1) != -EBADF ||
+      do_vector(iat, fd, 0, 0, -1, 0) != -EBADF || calls)
+    return 20;
+  fd->flags = 0;
+  if (do_write(iat, fd, buf, 0, -1) != -EBADF ||
+      pipe_vector(iat, fd, 0, 0) != -EBADF || calls)
+    return 21;
+  if (do_read(iat, fd, buf, 1, -1) || calls != 1)
+    return 22;
   return 0;
 }
