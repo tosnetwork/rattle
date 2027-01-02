@@ -90,6 +90,39 @@ done:
   return ok;
 }
 
+// Adapt vromanov/rattle-windows ac1b43c499 test/rest.h. Bind both
+// sockets before releasing the target so the sender cannot take its port.
+static int udp_refusal(int connected) {
+  u8 peer[16] = {2, 0, 0, 0, 127, 0, 0, 1};
+  u8 byte = 0;
+  i32 room = 16;
+  u64 timeout[2] = {1, 0};
+  i64 target = REQUEST(41, 2, 2, 0);
+  i64 tx = REQUEST(41, 2, 2, 0);
+  i64 result = -1;
+  int ok = 0;
+  if (target < 0 || tx < 0 || REQUEST(49, target, (i64)peer, 16) ||
+      REQUEST(49, tx, (i64)peer, 16) ||
+      REQUEST(51, target, (i64)peer, (i64)&room) ||
+      REQUEST(54, tx, 1, 20, (i64)timeout, 16) || REQUEST(3, target))
+    goto done;
+  target = -1;
+  if (connected && REQUEST(42, tx, (i64)peer, 16))
+    goto done;
+  if (REQUEST(44, tx, (i64)&byte, 1, 0, connected ? 0 : (i64)peer,
+              connected ? 0 : 16) != 1)
+    goto done;
+  result = REQUEST(45, tx, (i64)&byte, 1, 0, 0, 0);
+  ok = result == (connected ? -111 : -EAGAIN);
+done:
+  if (tx >= 0)
+    REQUEST(3, tx);
+  if (target >= 0)
+    REQUEST(3, target);
+  printf("udp connected=%d receive=%lld ok=%d\n", connected, result, ok);
+  return ok;
+}
+
 int main(void) {
   cell[0] = (u64)&state;
   HANDLE kernel = LoadLibraryA("kernel32.dll");
@@ -110,5 +143,5 @@ int main(void) {
   IMPORT(ReleaseSRWLockExclusive);
   int bound = probe(0);
   int explicit_route = probe(1);
-  return !bound || !explicit_route;
+  return !bound || !explicit_route || !udp_refusal(1) || !udp_refusal(0);
 }

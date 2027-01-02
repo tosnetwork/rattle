@@ -521,6 +521,13 @@ calls. The workflow uses its pinned Windows compiler for this test.
 
 ### Loopback multicast
 
+The x64 runtime requests UDP port-unreachable reports after a successful
+connect and disables them at creation and after a successful AF_UNSPEC
+disconnect. This is best effort if the provider rejects SIO_UDP_CONNRESET.
+A UDP receive that reports WSAECONNRESET returns ECONNREFUSED. TCP retains
+ECONNRESET. The [community loopback cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L49-L72)
+exercise both connected and unconnected sends to a closed local port.
+
 For IPv4 UDP sockets bound to 127.0.0.1 the runtime requests loopback
 multicast routing if Winsock reports no selected interface. It serializes
 that decision with explicit interface updates. A failed query or update

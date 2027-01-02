@@ -1622,6 +1622,14 @@ static i64 socket_mode(struct state *st, struct fd *f, u32 on) {
   return result;
 }
 
+/* SIO_UDP_CONNRESET. As in vromanov/rattle-windows ac1b43c499,
+ * request port-unreachable reports only with a default peer. This is
+ * best effort since the socket may already have connected. */
+static void udp_reports(struct state *st, HANDLE s, u32 on) {
+  u32 got;
+  NET(fn_WSAIoctl, WSAIoctl)(s, 0x9800000c, &on, 4, 0, 0, &got, 0, 0);
+}
+
 static i64 do_socket(void **iat, struct state *st, i64 family, i64 kind,
                      i64 protocol) {
   family = (i32)family;
@@ -1636,13 +1644,12 @@ static i64 do_socket(void **iat, struct state *st, i64 family, i64 kind,
       family == 10 ? 23 : 2, (i32)(kind & 0xf), (i32)protocol, 0, 0, 0x81);
   if (s == (HANDLE)(i64)-1)
     return net_failed(st);
-  u32 off = 0, got;
-  /* As on Linux: an IPv6 socket takes IPv4 too, and a datagram that found no
-   * one is no error for the next receive. */
+  u32 off = 0;
+  /* As on Linux, an IPv6 socket takes IPv4 too. */
   if (family == 10)
     NET(fn_setsockopt, setsockopt)(s, 41, 27, &off, 4);
   if ((kind & 0xf) == 2)
-    NET(fn_WSAIoctl, WSAIoctl)(s, 0x9800000c, &off, 4, 0, 0, &got, 0, 0);
+    udp_reports(st, s, 0);
   if ((kind & SOCK_NONBLOCK) && (r = set_nonblocking(st, s, 1)) < 0) {
     close_socket(st, s);
     return r;
@@ -2009,8 +2016,11 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
   case 42: /* connect */
     if ((r = address_in((const u8 *)a[1], a[2], address)) < 0)
       return r;
-    if (!NET(fn_with_address, connect)(s, address, (i32)a[2]))
+    if (!NET(fn_with_address, connect)(s, address, (i32)a[2])) {
+      if (f->datagrams)
+        udp_reports(st, s, address[0] != 0); /* AF_UNSPEC disconnects */
       return 0;
+    }
     r = net_failed(st);
     return r == -EAGAIN ? -115 : r;
   case 43:
@@ -2081,6 +2091,8 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
       u32 e = NET(fn_GetLastError, WSAGetLastError)();
       if (e == WSAEMSGSIZE)
         n = length; /* the rest of a long datagram is lost, as on Linux */
+      else if (e == 10054 && f->datagrams)
+        return -111; /* WSAECONNRESET for UDP means ECONNREFUSED */
       else if (e == 10058)
         return 0; /* reading was shut down */
       else if (e == 10060)
