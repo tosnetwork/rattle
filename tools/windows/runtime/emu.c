@@ -2285,8 +2285,17 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
         return n;
       r = net_failed(st);
     }
-    /* A datagram without an address, on a socket without a peer. */
-    return r == -107 && f->datagrams ? -89 : r == -110 ? -EAGAIN : r;
+    /* Adapt vromanov/rattle-windows ac1b43c499. Only change send
+     * errors here. Receive and SO_ERROR have their own contracts. */
+    if (f->datagrams) {
+      if (r == -107)
+        return -89; /* EDESTADDRREQ */
+      if (r == -104)
+        return -111; /* an earlier datagram reached a closed port */
+    } else if (r == -103) {
+      return -EPIPE;
+    }
+    return r == -110 ? -EAGAIN : r;
   }
   case 0:
   case 45: { /* read, recvfrom */

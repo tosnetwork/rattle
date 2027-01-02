@@ -222,7 +222,7 @@ static int retry_tests(void) {
     i64 result = socket_call(imports, &state, 44, args, &tx);
     int retry = mode == 0 || mode == 3;
     int expected = mode == 0 || mode == 2   ? 1
-                   : mode == 1 || mode == 3 ? -104
+                   : mode == 1 || mode == 3 ? -111
                                             : -101;
     if (result != expected || errors || sends != 1 + retry ||
         opened != (retry || (mode >= 8 && mode <= 11)) ||

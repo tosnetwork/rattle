@@ -23,7 +23,11 @@ static i32 API receive(HANDLE h, void *buf, i32 size, i32 flags, void *addr,
                        i32 *room) {
   return -1;
 }
-static u32 API reset(void) { return 10054; }
+static u32 code = 10054;
+static u32 API reset(void) { return code; }
+static i32 API send_failed(HANDLE h, void *buf, i32 size, i32 flags) {
+  return -1;
+}
 int main(void) {
   state.net[N_connect] = join_peer;
   state.net[N_WSAIoctl] = control;
@@ -49,5 +53,22 @@ int main(void) {
   if (socket_call(0, &state, 42, args, &sock) || calls != 2 ||
       socket_call(0, &state, 45, args, &sock) != -104)
     return 5;
+  state.net[N_send] = send_failed;
+  if (socket_call(0, &state, 44, args, &sock) != -104)
+    return 6;
+  code = 10053;
+  if (socket_call(0, &state, 44, args, &sock) != -EPIPE ||
+      socket_call(0, &state, 1, args, &sock) != -EPIPE ||
+      socket_call(0, &state, 45, args, &sock) != -103)
+    return 7;
+  sock.datagrams = 1;
+  if (socket_call(0, &state, 44, args, &sock) != -103)
+    return 8;
+  code = 10054;
+  if (socket_call(0, &state, 44, args, &sock) != -111)
+    return 9;
+  code = 10060;
+  if (socket_call(0, &state, 44, args, &sock) != -EAGAIN)
+    return 10;
   return errors != 0;
 }
