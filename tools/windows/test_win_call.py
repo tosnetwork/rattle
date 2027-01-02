@@ -620,7 +620,9 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
-    def reject_reader_overlap(self, old, new, kind=b"TacticRefused"):
+    def reject_reader_overlap(
+        self, old, new, kind=b"TacticRefused", claim=b"`argReader0`"
+    ):
         from argument_layout import reader_claim
 
         def changed(data, index, entry):
@@ -632,7 +634,7 @@ class WinCallTests(unittest.TestCase):
         self.reject_model(
             patch("argument_layout.reader_claim", changed),
             b"Lib.antt:",
-            b"`argReader0`",
+            claim,
             kind,
         )
 
@@ -671,6 +673,55 @@ class WinCallTests(unittest.TestCase):
             "readWord 8 (caller.register StoreSp + 88) caller.bytes",
             "readWord 8 (caller.register StoreSp + 96) caller.bytes",
             b"TypeMismatch",
+        )
+
+    def test_count_null_branch(self):
+        self.reject_reader(317, 0x6E, b"`argCount0Code`")
+
+    def test_count_scan_branch(self):
+        self.reject_reader(340, 0xF6, b"`argCount0Code`")
+
+    def test_count_slot(self):
+        self.reject_reader(347, 72, b"`argCount0Code`")
+
+    def test_count_jump(self):
+        self.reject_reader(349, 0x50, b"`argCount0Jump`")
+
+    def test_count_double_increment(self):
+        self.reject_fragment(
+            "EnvCount.antt",
+            "encodeWrap (n + 1)",
+            "encodeWrap (n + 2)",
+            b"`envCountRun`",
+        )
+
+    def test_count_handoff_short(self):
+        self.reject_fragment(
+            "EnvCount.antt",
+            "later.bytes (sp + 72) (sp + 88)",
+            "later.bytes (sp + 72) (sp + 87)",
+            b"`envTransfer`",
+            b"TypeMismatch",
+        )
+
+    def test_begin_pointer(self):
+        self.reject_reader(440, 80, b"`argBegin0Code`")
+
+    def test_begin_count(self):
+        self.reject_reader(445, 72, b"`argBegin0Code`")
+
+    def test_begin_slot_overlap(self):
+        self.reject_reader_overlap(
+            "(di + 8 ≤ sp + 72)",
+            "(di + 7 ≤ sp + 72)",
+            claim=b"`argBegin0`",
+        )
+
+    def test_begin_code_overlap(self):
+        self.reject_reader_overlap(
+            "(di + 8 ≤ p.base +",
+            "(di + 7 ≤ p.base +",
+            claim=b"`argBegin0`",
         )
 
     def test_env_count_branch(self):
