@@ -1,0 +1,120 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- prepare_strings counts the path twice when argc is nonzero. With no
+-- arguments the extra empty path needs one byte outside the measurement.
+abbrev argPage : ℕ
+argPage = 1048576
+
+abbrev argSlack : ℕ
+argSlack = 17408
+
+abbrev argBias : ℕ
+argBias = 131071
+
+abbrev argRounded : ℕ → ℕ
+argRounded bytes = 65536 * ((bytes + argBias) / 65536)
+
+abbrev argSpace : ℕ → ℕ
+argSpace bytes = cond (ltb (argRounded bytes) argPage) argPage (argRounded bytes)
+
+abbrev argWords : ℕ → ℕ
+argWords n = 8 * (n + 5)
+
+abbrev argPointers : ℕ → ℕ
+argPointers n = 16 * ((8 * n + 55) / 16)
+
+abbrev argTable : ℕ → ℕ → ℕ
+argTable first n = 16 * ((first - argWords n) / 16)
+
+abbrev argSmall : ℕ → ℕ → Bool
+argSmall n bytes = leb (argPointers n) argPage && leb (argSpace bytes) argPage
+
+abbrev argFirst : ℕ → ℕ → ℕ → ℕ
+argFirst base n bytes =
+  cond (argSmall n bytes) (base + string_start) (base + argPointers n + string_start)
+
+abbrev argTotal : ℕ → ℕ → ℕ
+argTotal n bytes =
+  cond (argSmall n bytes) stack_size (argSpace bytes + argPointers n + string_start)
+
+argSpaceBounds : (bytes : ℕ) →
+    (bytes + 65536 ≤ argSpace bytes) × (argSpace bytes ≤ bytes + argPage + argBias)
+argSpaceBounds bytes = split (ltb (argRounded bytes) argPage) refl
+  where
+    split : (below : Bool) → ltb (argRounded bytes) argPage ≡ below
+      → (bytes + 65536 ≤ cond below argPage (argRounded bytes))
+        × (cond below argPage (argRounded bytes) ≤ bytes + argPage + argBias)
+    split true h =
+      let small = (ltb-eq-true_iff (argRounded bytes) argPage).0 h in
+      (omega only small, omega)
+    split false _ = (omega, omega)
+
+-- Bounds on the measured input cover the 32-bit signed argc load and
+-- keep the largest intermediates below the x64 wrap boundary.
+argArithmetic : (argc envc bytes : ℕ)
+  → argc < 2147483648 → envc < 2 ^ 47 → bytes < 2 ^ 50
+  → let n = envc + argc in
+    (8 * n + 55 < 2 ^ 64)
+    × (bytes + argBias < 2 ^ 64)
+    × (argSpace bytes + argPointers n + string_start < 2 ^ 64)
+    × (argWords n ≤ argPointers n)
+    × (argPointers n < argWords n + 16)
+argArithmetic argc envc bytes ac ec measured =
+  let hi = (argSpaceBounds bytes).1 in
+  (omega, omega, omega, omega, omega)
+
+abbrev argBounds : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+argBounds base n bytes first total =
+  let table = argTable first n in
+  (base + 65011712 ≤ table)
+    × (table % 16 ≡ 0)
+    × (table + argWords n ≤ first)
+    × (first < table + argWords n + 16)
+    × (first + bytes + 1 + argSlack ≤ base + total)
+    × (base + total ≤ 2 ^ 64)
+    × ((k : ℕ) → k < n + 5 → table + 8 * k + 8 ≤ first)
+    × ((used : ℕ) → used ≤ bytes + 1 → first + used ≤ base + total - argSlack)
+
+argPlacement : (base n bytes : ℕ)
+  → base % 16 ≡ 0 → base + argTotal n bytes ≤ 2 ^ 64
+  → argBounds base n bytes (argFirst base n bytes) (argTotal n bytes)
+argPlacement base n bytes aligned fits = split (argSmall n bytes) refl fits
+  where
+    split : (reuse : Bool) → argSmall n bytes ≡ reuse
+      → base + cond reuse stack_size (argSpace bytes + argPointers n + string_start) ≤ 2 ^ 64
+      → argBounds base n bytes
+          (cond reuse (base + string_start) (base + argPointers n + string_start))
+          (cond reuse stack_size (argSpace bytes + argPointers n + string_start))
+    split true h bound =
+      let cases = (and-eq-true_iff (leb (argPointers n) argPage) (leb (argSpace bytes) argPage)).0 h in
+      let ptrs = (leb-eq-true_iff (argPointers n) argPage).0 cases.0 in
+      let space = (leb-eq-true_iff (argSpace bytes) argPage).0 cases.1 in
+      let measured = (argSpaceBounds bytes).0 in
+      (omega, omega, omega, omega, omega, bound, λ k valid. omega, λ used valid. omega)
+    split false _ bound =
+      let measured = (argSpaceBounds bytes).0 in
+      (omega, omega, omega, omega, omega, bound, λ k valid. omega, λ used valid. omega)
+
+argEmpty : argSmall 0 0 ≡ true
+argEmpty = refl
+
+argLastFit : argSmall 131067 983040 ≡ true
+argLastFit = refl
+
+argMorePointers : argSmall 131068 0 ≡ false
+argMorePointers = refl
+
+argMoreBytes : argSmall 0 983041 ≡ false
+argMoreBytes = refl
+
+-- A table store cannot change an image or TLS byte outside the allocation.
+argStoreKeeps : (base n bytes k value q : ℕ) (mem : ℕ → ℕ)
+  → base % 16 ≡ 0 → base + argTotal n bytes ≤ 2 ^ 64
+  → k < n + 5 → (q < base) ⊎ (base + argTotal n bytes ≤ q)
+  → put8 mem (argTable (argFirst base n bytes) n + 8 * k) (little value) q ≡ mem q
+argStoreKeeps base n bytes k value q mem aligned fits valid outside =
+  let bounds = argPlacement base n bytes aligned fits in
+  let end = bounds.6 k valid in
+  put8_outside mem (argTable (argFirst base n bytes) n + 8 * k) (little value) q
+    (omega only (outside, bounds.0, end, bounds.4))
