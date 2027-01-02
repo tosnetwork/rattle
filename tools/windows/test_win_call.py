@@ -310,3 +310,23 @@ class WinCallTests(unittest.TestCase):
             "q < base + 65011712 → writable",
             b"`argTailRoom`",
         )
+
+    def test_count_advance_destination(self):
+        # ADD RSI,8 leaves the pointer cursor unchanged.
+        self.reject_store(397, 0xC6, b"`argAdvance0_392Decode`")
+
+    def test_separator_advance_width(self):
+        # Dropping REX.W changes the operation to a 32-bit add.
+        self.reject_store(432, 0x40, b"`argAdvance0_425Decode`")
+
+    def test_convert_advance_stride(self):
+        self.reject_store(576, 7, b"`argAdvance0_570Decode`")
+
+    def test_advance_wrap(self):
+        # The store fits at 2^64 - 8, but the one-past pointer wraps.
+        self.reject_fragment(
+            "StoreBridge.antt",
+            "ptr + 8 * argEntries items < 2 ^ 64",
+            "ptr + 8 * argEntries items ≤ 2 ^ 64",
+            b"`walkEnd`",
+        )

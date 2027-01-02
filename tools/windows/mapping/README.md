@@ -745,3 +745,18 @@ the prefix model. No initial values are required for the tail, padding
 or path buffer. The final table theorem uses the memory produced by
 the MOVs followed by the modeled path write. It does not execute the
 conversion loops or establish the Windows allocation contract.
+
+At entry offsets 392 (argc), 425 (separator) and 570 (convert) the
+paired claims decode the store and fetch the following ADD RDI,8 from
+the updated memory. Each claim requires that the store miss the four
+ADD bytes and that the next pointer fit strictly below 2^64. A final
+eight-byte store ending at 2^64 could fit even though advancing the
+register would wrap. Only 48 83 C7 08 is accepted. The register model
+uses the wrapped sum from add_with with no carry and omits flags.
+
+The placed trace uses this same wrapped update once per list entry and
+once each for argc and the separator. The allocation bound proves that
+the resulting cursor agrees with the natural-number table layout.
+Reaching the sites in this order and preserving RDI between pairs remain
+loop assumptions. The model checks the pair in convert before the call
+to encode. It does not model the return from that call.

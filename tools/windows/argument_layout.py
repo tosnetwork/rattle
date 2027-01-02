@@ -244,6 +244,10 @@ def table_claims(data, index, entry):
   (rw ({proofs}) {name}Decode,
     storeMatchesModel {op} (p.base + {pc + length}) s fits)
 """)
+        if offset in (392, 425, 570):
+            rows.append(
+                advance_claim(data, index, entry, offset, length, op, value, fetch)
+            )
     return (
         "".join(rows)
         + tail_claim(data, index, entry)
@@ -339,7 +343,7 @@ argPlaced{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
     base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
     → ((q : ℕ) → base ≤ q → q < base + argTotal n size → writable q ≡ true)
     → (p.base + sample{index}.size ≤ base) ⊎ (base + argTotal n size ≤ p.base)
-    → s.register StoreDi ≡ argCursor env (argCursor args (table + 8) + 8)
+    → s.register StoreDi ≡ walkDi env (nextDi (walkDi args (nextDi table)))
     → ((q : ℕ) → argPrior args env table first q
         → s.bytes q ≡ argBeforeTail args env table first mem q)
     → ((i : ℕ) → i < 24 → writable (s.register StoreDi + i) ≡ true)
@@ -353,12 +357,61 @@ argPlaced{index} room source p d a enough calls s stable {params}
   let size = argBudget args env in
   let first = argFirst base n size in
   let table = argTable first n in
-  let bounds = argTailRoom args env base writable s aligned fits access cursor in
-  let space = (argPlacement base n size aligned fits).2 in
+  let place = argPlacement base n size aligned fits in
+  let space = place.2 in
+  let end = cursor ∙ walkCursor args env table (omega only (space, place.4, fits)) in
+  let bounds = argTailRoom args env base writable s aligned fits access end in
   let code : {pc + 13} ≤ sample{index}.size = omega in
   let run = argClear{index} room source p d a enough calls s stable {params}
     (omega only (fits, bounds.2, bounds.3))
     (omega only (apart, code, bounds.1, bounds.2, bounds.3)) in
   (bounds.4, run.2, argExecuted args env table first mem s (p.base + {pc + 2})
     space (omega only (bounds.3, fits)) bounds.0 prior run.2)
+"""
+
+
+def advance_claim(data, index, entry, offset, length, op, value, fetch):
+    """Fetch ADD from the memory produced by its immediately preceding MOV."""
+    pc = entry + offset
+    add = pc + length
+    raw = data[pc : add + 4]
+    if len(raw) != length + 4:
+        raise ValueError("truncated argument cursor advance")
+    name = f"argAdvance{index}_{offset}"
+    source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(len(raw)))
+    mov = " ".join(f"b{i}" for i in range(length))
+    literal = " ".join(map(str, raw[length:]))
+    reads = " ".join(f"(mid.bytes (p.base + {add + i}))" for i in range(4))
+    proofs = ",\n      ".join(
+        f"kept (p.base + {pc + i}) omega omega ∙ stable {i} omega"
+        f" ∙ loaded {offset + i} (inl (omega, omega)) ∙ b{i}"
+        for i in range(length, length + 4)
+    )
+    return f"""
+{name}Decode : decodeAdvance {literal} ≡ some 4
+{name}Decode = refl
+
+{name} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → i < {length + 4} → s.bytes (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → s.register StoreDi + 8 < 2 ^ 64
+  → (p.base + {add + 4} ≤ s.register StoreDi) ⊎ (s.register StoreDi + 8 ≤ p.base + {add})
+  → let mid = tableStep {op} (p.base + {add}) s in
+    (decodeTable {fetch} ≡ some ({length}, {op}))
+    × (tableNext {op} (p.base + {add}) s ≡ p.base + {add})
+    × (decodeAdvance {reads} ≡ some 4)
+    × (p.base + {add} + 4 ≡ p.base + {add + 4})
+    × advanced s (advanceDi mid) {value}
+{name} room source p d a enough calls s stable {params} fits apart =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let store = argStore{index}_{offset} room source p d a enough calls s
+    (λ i valid. stable i omega) {mov} omega in
+  let mid = tableStep {op} (p.base + {add}) s in
+  let kept : (q : ℕ) → p.base + {add} ≤ q → q < p.base + {add + 4} → mid.bytes q ≡ s.bytes q =
+    λ q lo hi. store.1.2 q ∙ put8_outside s.bytes (s.register StoreDi + 0) (little {value}) q omega in
+  (store.0, store.1.0, rw ({proofs}) {name}Decode, omega,
+    advanceResult {op} (p.base + {add}) {value} s store.1 fits)
 """

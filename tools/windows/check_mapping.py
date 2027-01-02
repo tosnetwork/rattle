@@ -338,7 +338,7 @@ def check(
                     step = "Frame" if baseline_return else "Leaf"
                     model = mount_call(win_call, root) + model
                     model = (
-                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult\n"
+                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult, decodeAdvance, nextDi, advanceDi, nextDiFits\n"
                         "from Prim.Native.Nat use zero, suc\n"
                         "from native.Nat use div-div-eq-div-mul, pow-succ'\n"
                         "from std.Option use some\n" + model
