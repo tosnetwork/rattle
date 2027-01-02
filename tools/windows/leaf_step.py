@@ -21,7 +21,7 @@ def selected(file, rows, digest):
     return text
 
 
-def leaf_source(*, frames=False):
+def leaf_source(*, frames=False, stores=False):
     loaded = selected(
         "Loaded.antt",
         [26, 27, *range(93, 100)],
@@ -62,6 +62,8 @@ def leaf_source(*, frames=False):
         if frames
         else "from Prim.Native.Nat use ◌/◌\nfrom std.Logic use ◌⊎◌\nfrom WindowsMapping.Stack use Writes, stored_writes, read_back"
     )
+    if stores:
+        imports += "\nfrom std.Option use Option, some, none"
     return (
         """-- Copyright 2026 Anthropic PBC
 -- Copyright 2026 TOS Network
@@ -84,12 +86,16 @@ pub data Register : Type 0 where
   Rax : Register
   Rsp : Register
   Rbp : Register
-
+"""
+        + ("  Rdi : Register\n  R13 : Register\n" if stores else "")
+        + """
 abbrev register_number : Register → ℕ
 register_number Rax = 0
 register_number Rsp = 4
 register_number Rbp = 5
-
+"""
+        + ("register_number Rdi = 7\nregister_number R13 = 13\n" if stores else "")
+        + """
 pub data ℤ : Type 0 where
   pos : ℕ → ℤ
   negsuc : ℕ → ℤ
@@ -129,4 +135,9 @@ pub data Instruction : Type 0 where
             encoding="utf-8"
         )
         + ((HERE / "mapping/Decode.antt").read_text(encoding="utf-8") if frames else "")
+        + (
+            (HERE / "mapping/StoreStep.antt").read_text(encoding="utf-8")
+            if stores
+            else ""
+        )
     )

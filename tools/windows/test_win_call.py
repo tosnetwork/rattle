@@ -245,3 +245,26 @@ class WinCallTests(unittest.TestCase):
             b"`argFillCorrect`",
             b"TypeMismatch",
         )
+
+    def reject_store(self, offset, value, claim):
+        from argument_layout import table_claims
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return table_claims(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.table_claims", changed), b"Lib.antt:", claim
+        )
+
+    def test_store_source(self):
+        # A MOV from RBP must not be accepted as a store from RAX.
+        self.reject_store(394, 0x2F, b"`argStore0_392Decode`")
+
+    def test_store_separator(self):
+        self.reject_store(428, 1, b"`argStore0_425Decode`")
+
+    def test_store_displacement(self):
+        self.reject_store(494, 8, b"`argStore0_491Decode`")

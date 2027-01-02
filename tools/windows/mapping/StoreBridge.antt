@@ -1,0 +1,48 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+storedByte : (n a word : ℕ) (mem : ℕ → ℕ) (k : ℕ)
+  → k < n → stored n a word mem (a + k) ≡ little word k
+unfolding stored
+storedByte zero a word mem k valid = absurd omega
+storedByte (suc n) a word mem zero valid = grind_qf
+storedByte (suc n) a word mem (suc k) valid =
+  let high : little (word / 256) k ≡ little word (suc k) =
+    rw (div-div-eq-div-mul word 256 (256 ^ k), ← pow-succ' 256 k) refl in
+  grind_qf only (high, storedByte n (a + 1) (word / 256) mem k omega)
+
+storedTable : (a word : ℕ) (mem : ℕ → ℕ) (q : ℕ)
+  → stored 8 a word mem q ≡ put8 mem a (little word) q
+storedTable a word mem q = cases (ltb q a) (ltb q (a + 8)) refl refl
+  where
+    cases : (lo hi : Bool) → ltb q a ≡ lo → ltb q (a + 8) ≡ hi
+      → stored 8 a word mem q ≡ put8 mem a (little word) q
+    cases true _ h _ =
+      let low = (ltb-eq-true_iff q a).0 h in
+      (stored_writes 8 a word mem).keeps q (inl low)
+        ∙ sym (put8_outside mem a (little word) q (inl low))
+    cases false false _ h =
+      let high = (ltb-eq-false_iff q (a + 8)).0 h in
+      (stored_writes 8 a word mem).keeps q (inr high)
+        ∙ sym (put8_outside mem a (little word) q (inr high))
+    cases false true h j =
+      let low = (ltb-eq-false_iff q a).0 h in
+      let high = (ltb-eq-true_iff q (a + 8)).0 j in
+      let index : a + (q - a) ≡ q = omega in
+      let value = storedByte 8 a word mem (q - a) omega in
+      let placed = put8_inside mem a (little word) (q - a) omega in
+      rw index at (value ∙ sym placed)
+
+abbrev storeMatches : TableOp → ℕ → StoreCore → ℕ → ℕ → Type 0
+storeMatches op next s addr word =
+  (tableNext op next s ≡ next)
+    × ((r : StoreReg) → (tableStep op next s).register r ≡ s.register r)
+    × ((q : ℕ) → (tableStep op next s).bytes q ≡ put8 s.bytes addr (little word) q)
+
+storeMatchesModel : (op : TableOp) (next : ℕ) (s : StoreCore)
+  → s.register StoreDi + tableOffset op + 8 ≤ 2 ^ 64
+  → storeMatches op next s (s.register StoreDi + tableOffset op) (tableValue op s)
+storeMatchesModel op next s fits =
+  let step = tableEffect op next s fits in
+  (step.0, step.1, λ q. step.2 q ∙ storedTable (s.register StoreDi + tableOffset op)
+    (tableValue op s) s.bytes q)

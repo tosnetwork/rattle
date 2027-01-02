@@ -1,0 +1,58 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Decode only the register-to-table MOVs and the immediate-zero
+-- separator used by this startup sequence. Reject all other encodings.
+pub data TableOp : Type 0 where
+  tableReg : Register → ℕ → TableOp
+  tableZero : TableOp
+
+abbrev pub decodeTable : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Option (ℕ × TableOp)
+decodeTable a b c d e f g =
+  if eqb a 0x4c then
+    (if eqb b 0x89 then (if eqb c 0x2f then some (3, tableReg R13 0) else none) else none)
+  else if eqb a 0x48 then
+    (if eqb b 0x89 then
+       (if eqb c 7 then some (3, tableReg Rax 0)
+        else if eqb c 0x47 then
+          (if eqb d 8 then some (4, tableReg Rax 8)
+           else if eqb d 16 then some (4, tableReg Rax 16) else none)
+        else none)
+     else if eqb b 0xc7 then
+       (if eqb c 7 then (if eqb (d + e + f + g) 0 then some (7, tableZero) else none) else none)
+     else none)
+  else none
+
+abbrev tableMov : Register → ℕ → Instruction
+tableMov reg off = Store Bits64 (record { base = Rdi; offset = pos off }) reg
+
+-- The assembler has no store-immediate constructor. Use its set_bytes
+-- operation directly for the one supported C7 form with imm32 = 0.
+abbrev pub tableStep : TableOp → ℕ → Core → Core
+tableStep (tableReg reg off) next s = execute (tableMov reg off) next 0 s
+tableStep tableZero next s = set_bytes 8 (wrap (s.register Rdi)) 0 s
+
+abbrev pub tableNext : TableOp → ℕ → Core → ℕ
+tableNext (tableReg reg off) next s = destination (tableMov reg off) next s
+tableNext tableZero next s = next
+
+abbrev pub tableOffset : TableOp → ℕ
+tableOffset (tableReg reg off) = off
+tableOffset tableZero = 0
+
+abbrev pub tableValue : TableOp → Core → ℕ
+tableValue (tableReg reg off) s = s.register reg
+tableValue tableZero s = 0
+
+pub tableEffect : (op : TableOp) (next : ℕ) (s : Core)
+  → let addr = s.register Rdi + tableOffset op in
+    addr + 8 ≤ 2 ^ 64
+    → (tableNext op next s ≡ next)
+      × ((r : Register) → (tableStep op next s).register r ≡ s.register r)
+      × ((q : ℕ) → (tableStep op next s).bytes q ≡ stored 8 addr (tableValue op s) s.bytes q)
+tableEffect (tableReg reg off) next s fits =
+  let exact : wrap (s.register Rdi + off) ≡ s.register Rdi + off = omega in
+  (refl, λ _. refl, λ q. rw exact refl)
+tableEffect tableZero next s fits =
+  let exact : wrap (s.register Rdi) ≡ s.register Rdi + 0 = omega in
+  (refl, λ _. refl, λ q. rw exact refl)

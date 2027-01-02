@@ -689,3 +689,26 @@ These are postconditions of the memory model. The input spans, allocation
 and CPU assumptions still apply. The proof does not establish that the
 actual machine executes these stores or that later runtime code preserves
 the table through entry to main.
+
+### Startup MOV instructions
+
+The optional WinCall suite projects six table stores at entry offsets
+392, 425, 484, 487, 491 and 570. [StoreStep.antt](StoreStep.antt) decodes
+the register stores from RAX and R13 through RDI with displacements
+0, 8 or 16 as used by these sites. They use the pinned assembler Store,
+execute and destination definitions. The assembler lacks an immediate
+store constructor. For the exact C7 form with a zero immediate the
+decoder uses set_bytes directly and falls through by seven bytes.
+
+For each site the checker requires the linked bytes to decode to the
+expected length and operation. It also derives that decoding from the
+projected instruction memory under the WinLoad assumptions, matching
+source bytes and preservation of the instruction until its fetch.
+[StoreBridge.antt](StoreBridge.antt) equates the resulting bytes at
+every address with the table model's put8. The registers are unchanged
+and the next address is the instruction end.
+
+The proof assumes room for the eight-byte write without address wrap.
+It does not derive write permissions, the incoming register values or
+the execution path to each store. The model omits faults and concurrency.
+Mutations affect the source register, zero immediate and displacement.
