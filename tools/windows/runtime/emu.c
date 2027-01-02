@@ -3125,9 +3125,9 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
      hold the lock: the one that it waits for may be another thread of this
      program. A file's reads and writes hold it, as one at an offset moves the
      file's position and puts it back. */
-  /* Match the cursor reads accepted by call_locked, including preadv2(-1). */
-  int reads = nr == 0 || nr == 19 || ((nr == 295 || nr == 327) && A3 < 0);
-  int writes = nr == 1 || nr == 20 || ((nr == 296 || nr == 328) && A3 < 0);
+  /* Only the v2 calls accept -1 for cursor I/O outside the table lock. */
+  int reads = nr == 0 || nr == 19 || (nr == 327 && A3 == -1);
+  int writes = nr == 1 || nr == 20 || (nr == 328 && A3 == -1);
   int sockets =
       (nr >= 42 && nr <= 55 && nr != 46 && nr != 47 && nr != 53) || nr == 288;
   if (nr == 42 || nr == 44 || nr == 49 || nr == 54) {
@@ -3256,6 +3256,11 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   struct fd *f;
   struct meta m;
   i64 r, error;
+  /* Reject invalid offsets before descriptor lookup. Passing them to
+   * do_write would perform cursor I/O while holding the descriptor lock. */
+  if (((nr == 17 || nr == 18 || nr == 295 || nr == 296) && A3 < 0) ||
+      ((nr == 327 || nr == 328) && A3 < -1))
+    return -EINVAL;
   switch (nr) {
   case 0: /* read */
     if (!(f = fd_of(st, A0)))
@@ -3264,18 +3269,16 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   case 17: /* pread64 */
     if (!(f = fd_of(st, A0)))
       return -EBADF;
-    if (A3 < 0)
-      return -EINVAL;
     return do_read(iat, f, (u8 *)A1, (u64)A2, A3);
   case 19: /* readv */
     if (!(f = fd_of(st, A0)))
       return -EBADF;
     return do_vector(iat, f, (struct iovec *)A1, A2, -1, 0);
   case 295:
-  case 327: /* preadv, preadv2: at -1, where the file is */
+  case 327: /* preadv, preadv2 */
     if (!(f = fd_of(st, A0)))
       return -EBADF;
-    return do_vector(iat, f, (struct iovec *)A1, A2, A3 < 0 ? -1 : A3, 0);
+    return do_vector(iat, f, (struct iovec *)A1, A2, A3, 0);
   case 41: /* socket */
     return do_socket(iat, st, A0, A1, A2);
   case 1: /* write */

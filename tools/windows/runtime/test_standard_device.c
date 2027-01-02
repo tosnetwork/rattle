@@ -97,6 +97,15 @@ int main(void) {
   if (emulate(327, &args, iat, cell) || held || wrong || transfers != 2 ||
       closed != 2 || registrations != 2 || st.transfers)
     return 11;
+  /* Invalid offsets must never take the unlocked cursor path. */
+  if (emulate(295, &args, iat, cell) != -EINVAL ||
+      emulate(296, &args, iat, cell) != -EINVAL)
+    return 12;
+  args.a[3] = -2;
+  if (emulate(327, &args, iat, cell) != -EINVAL ||
+      emulate(328, &args, iat, cell) != -EINVAL || held || wrong ||
+      transfers != 2 || closed != 2 || registrations != 2 || st.transfers)
+    return 13;
   second = 1;
   cell[0] = 0;
   if (init(iat, cell) != &st || probes != 3 || st.fds[0].kind != K_NULL ||

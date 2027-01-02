@@ -907,6 +907,14 @@ checks the original for WSAEWOULDBLOCK on an empty receive, then restores
 blocking mode through the original and checks the duplicate's flags.
 This exercises a local UDP socket. Other providers need separate evidence.
 
+### Positioned I/O on x64
+
+The Windows adapter rejects negative offsets with EINVAL before looking
+up the descriptor or transferring data. The [Linux vector v2 calls](https://man7.org/linux/man-pages/man2/readv.2.html)
+`preadv2` and `pwritev2` accept one exception. Offset -1 uses the current
+file position and advances it by the number of bytes transferred. Pipe
+and device transfers in this mode release the descriptor lock before I/O.
+
 ### Appending to regular files on x64
 
 For each synchronous [WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile)
