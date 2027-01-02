@@ -675,6 +675,8 @@ def grow_claim(data, index, entry):
         (1139, 4, "growCheckCode", "released", "check"),
         (1143, 21, "growAllocCode", "released", "setup"),
         (1164, 5, "growResultCode", "allocated", "result"),
+        (1169, 24, "growReadyCode", "allocated", "ready"),
+        (1193, 5, "growJumpCode", "written", "ready"),
     )
     closed, source, params, checks, terms = [], [], [], [], []
     for start, length, template, phase, keep in blocks:
@@ -692,6 +694,8 @@ def grow_claim(data, index, entry):
             source.append(f"  → source.byte {entry + i} ≡ {value}\n")
             reads.append(f"{phase} (p.base + {entry + i})")
             preserved = f"{keep} {i} omega omega ∙ " if keep else ""
+            if phase == "written":
+                preserved = f"place.5 (p.base + {entry + i}) omega ∙ " + preserved
             proofs.append(
                 preserved
                 + f"stable {i} omega omega ∙ loaded {i} (inr (inl (omega, omega))) ∙ g{i}"
@@ -705,7 +709,7 @@ argGrow{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p)
 {"".join(source)}  → (mem : ℕ → ℕ) (sp argc envc total reply : ℕ)
-  → ((i : ℕ) → 1116 ≤ i → i < 1169 → mem (p.base + ({entry} + i))
+  → ((i : ℕ) → 1116 ≤ i → i < 1198 → mem (p.base + ({entry} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
   → argc < 2 ^ 31 → envc < 2 ^ 47 → total < 2 ^ 50
   → sizeResult mem sp argc envc total → argSmall (envc + argc) total ≡ false
@@ -722,15 +726,30 @@ argGrow{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
             → {checks[2]}
               × ((allocated : ℕ → ℕ)
                 → ((i : ℕ) → 1164 ≤ i → i < 1169 → allocated (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
-                → {checks[3]})))
+                → {checks[3]}
+                  × ((base : ℕ) → 0 < base → base % 16 ≡ 0
+                    → base + argTotal (envc + argc) total ≤ 2 ^ 64
+                    → sp + 96 ≤ 2 ^ 64
+                    → (p.base + {entry + 1198} ≤ sp + 88) ⊎ (sp + 96 ≤ p.base + {entry + 1193})
+                    → ((i : ℕ) → 1169 ≤ i → i < 1198 → allocated (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
+                    → let bytes = growLength ptrs strings in
+                      let written = growWrite allocated sp base bytes in
+                      (growNext reply base ≡ 1169)
+                        × {checks[4]}
+                        × growPlacement allocated sp base (envc + argc) total ptrs bytes
+                        × {checks[5]}))))
 argGrow{index} room source p d a enough calls {" ".join(params)} mem sp argc envc total reply stable ac ec limit sizes large =
   let loaded = argFetch{index} room source p d a enough calls in
   let ptrs = sizeTable sizeCode (readWord 4 (sp + 64) mem) (readWord 8 (sp + 80) mem) in
   let strings = sizeStrings sizeCode (readWord 8 (sp + 104) mem) in
-  (sizes.5 ∙ rw large refl, {terms[0]},
-    growRun argc envc total ptrs strings calls.ptr reply ac ec limit sizes.4 sizes.3 large,
+  let effect = growRun argc envc total ptrs strings calls.ptr reply ac ec limit sizes.4 sizes.3 large in
+  (sizes.5 ∙ rw large refl, {terms[0]}, effect,
     λ released check. ({terms[1]},
-      λ ok setup. ({terms[2]}, λ allocated result. {terms[3]})))
+      λ ok setup. ({terms[2]}, λ allocated result. ({terms[3]},
+        λ base pos aligned fits high apart ready.
+          let place = growPlace allocated sp base (envc + argc) total ptrs (growLength ptrs strings)
+            high aligned fits large sizes.4 effect.0 in
+          ((effect.5 ok).2 base pos, {terms[4]}, place, {terms[5]})))))
 """
     )
 
