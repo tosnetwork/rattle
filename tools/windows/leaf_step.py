@@ -63,7 +63,7 @@ def leaf_source(*, frames=False, stores=False):
         else "from Prim.Native.Nat use ◌/◌\nfrom std.Logic use ◌⊎◌\nfrom WindowsMapping.Stack use Writes, stored_writes, read_back"
     )
     if stores:
-        imports += "\nfrom std.Option use Option, some, none"
+        imports += "\nfrom std.Option use Option, some, none\nfrom Prim.Native.Nat use bit_xor\nfrom native.Bits use bit_xor_self"
     return (
         """-- Copyright 2026 Anthropic PBC
 -- Copyright 2026 TOS Network

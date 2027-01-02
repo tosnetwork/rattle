@@ -285,3 +285,11 @@ class WinCallTests(unittest.TestCase):
             "s.register StoreDi + 23 ≤ 2 ^ 64",
             b"`tailRun`",
         )
+
+    def test_tail_xor_source(self):
+        # XOR EAX, ECX does not establish zero for all initial registers.
+        self.reject_store(483, 0xC8, b"`argClear0Decode`")
+
+    def test_tail_xor_opcode(self):
+        # OR EAX, EAX preserves the low 32 bits instead of clearing it.
+        self.reject_store(482, 0x09, b"`argClear0Decode`")
