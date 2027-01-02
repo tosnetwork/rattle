@@ -1,8 +1,0 @@
-{
-  "name": "WindowsMapping",
-  "mounts": {
-    "std": "../../../antt/lib",
-    "native": "../../../antt/lib/native"
-  },
-  "native-extensions": ["nat"]
-}

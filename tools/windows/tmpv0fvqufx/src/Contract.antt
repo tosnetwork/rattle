@@ -1,7 +1,0 @@
--- Copyright 2026 TOS Network
--- SPDX-License-Identifier: Apache-2.0
-
-from Prim.Native.Nat use ℕ
-
-abbrev pub expected : ℕ
-expected = 3
