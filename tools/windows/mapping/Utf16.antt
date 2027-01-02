@@ -1,0 +1,222 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapt the paired and lone-unit cases of core/specs/Text/Utf16.antt
+-- (3237c1496). Windows passes the value of an unpaired surrogate to
+-- the encoder instead of exposing a Result error.
+record ArgUnit : Type 0 where
+  unit : ℕ
+  positive : 0 < unit
+  small : unit < 65536
+
+abbrev argHigh : ℕ
+argHigh = 55296
+
+abbrev argLow : ℕ
+argLow = 56320
+
+abbrev argPairTest : ℕ → ℕ → Bool
+argPairTest a b =
+  (leb argHigh a && ltb a argLow) && (leb argLow b && ltb b 57344)
+
+abbrev argSingle : ArgUnit → ArgPoint
+argSingle a = record { value = a.unit; nonzero = a.positive; bounded = omega only a.small }
+
+abbrev argJoined : (a b : ArgUnit) → argPairTest a.unit b.unit ≡ true → ArgPoint
+argJoined a b test =
+  let halves = (and-eq-true_iff (leb argHigh a.unit && ltb a.unit argLow)
+    (leb argLow b.unit && ltb b.unit 57344)).0 test in
+  let hi = (and-eq-true_iff (leb argHigh a.unit) (ltb a.unit argLow)).0 halves.0 in
+  let lo = (and-eq-true_iff (leb argLow b.unit) (ltb b.unit 57344)).0 halves.1 in
+  let pair = argPaired a.unit b.unit
+    ((leb-eq-true_iff argHigh a.unit).0 hi.0) ((ltb-eq-true_iff a.unit argLow).0 hi.1)
+    ((leb-eq-true_iff argLow b.unit).0 lo.0) ((ltb-eq-true_iff b.unit 57344).0 lo.1) in
+  record { value = argPair a.unit b.unit; nonzero = omega only pair.0; bounded = pair.1 }
+
+abbrev argSelect : (a b : ArgUnit) → List ArgPoint → List ArgPoint
+  → (paired : Bool) → argPairTest a.unit b.unit ≡ paired → List ArgPoint
+argSelect a b one two true test = argJoined a b test ∷ two
+argSelect a b one two false test = argSingle a ∷ one
+
+abbrev argDecode : List ArgUnit → List ArgPoint
+argDecode [] = []
+argDecode (a ∷ []) = [ argSingle a ]
+argDecode (a ∷ b ∷ rest) =
+  argSelect a b (argDecode (b ∷ rest)) (argDecode rest) (argPairTest a.unit b.unit) refl
+
+abbrev argWord : (ℕ → ℕ) → ℕ → ℕ
+argWord mem pos = mem pos + 256 * mem (pos + 1)
+
+-- A stable little-endian source including its two-byte terminator.
+abbrev argSource : List ArgUnit → (ℕ → ℕ) → ℕ → ℕ → Type 0
+argSource [] mem pos end = (pos + 2 ≡ end) × (argWord mem pos ≡ 0)
+argSource (a ∷ rest) mem pos end =
+  (argWord mem pos ≡ a.unit) × argSource rest mem (pos + 2) end
+
+argReadable : (units : List ArgUnit) (mem : ℕ → ℕ) (pos end : ℕ)
+  → argSource units mem pos end → pos + 2 ≤ end
+argReadable [] mem pos end source = omega only source.0
+argReadable (a ∷ rest) mem pos end source =
+  let next = argReadable rest mem (pos + 2) end source.1 in omega only next
+
+-- Reading one unit either retains the following word or consumes a
+-- matching low half. Even the last lookahead stays within the span.
+abbrev argReads : List ArgPoint → (ℕ → ℕ) → ℕ → ℕ → Type 0
+argReads [] mem pos end = (pos + 2 ≡ end) × (argWord mem pos ≡ 0)
+argReads (p ∷ ps) mem pos end =
+  let a = argWord mem pos in
+  let b = argWord mem (pos + 2) in
+  (pos + 4 ≤ end)
+    × (((argPairTest a b ≡ false) × (p.value ≡ a) × argReads ps mem (pos + 2) end)
+       ⊎ ((argPairTest a b ≡ true) × (p.value ≡ argPair a b)
+          × argReads ps mem (pos + 2 + 2) end))
+
+argSelectReads : (a b : ArgUnit) (one two : List ArgPoint) (mem : ℕ → ℕ) (pos end : ℕ)
+  → pos + 4 ≤ end → argWord mem pos ≡ a.unit → argWord mem (pos + 2) ≡ b.unit
+  → argReads one mem (pos + 2) end → argReads two mem (pos + 2 + 2) end
+  → (paired : Bool) → (test : argPairTest a.unit b.unit ≡ paired)
+  → argReads (argSelect a b one two paired test) mem pos end
+argSelectReads a b one two mem pos end room x y left right true test =
+  (room, inr (rw (x, y) test, rw (x, y) refl, right))
+argSelectReads a b one two mem pos end room x y left right false test =
+  (room, inl (rw (x, y) test, sym x, left))
+
+argFinalTest : (u : ℕ) → argPairTest u 0 ≡ false
+argFinalTest u = split (leb argHigh u && ltb u argLow)
+  where
+    split : (hi : Bool) → (hi && (leb argLow 0 && ltb 0 57344)) ≡ false
+    split true = refl
+    split false = refl
+
+argDecodeReads : (units : List ArgUnit) (mem : ℕ → ℕ) (pos end : ℕ)
+  → argSource units mem pos end → argReads (argDecode units) mem pos end
+argDecodeReads [] mem pos end src = src
+argDecodeReads (a ∷ []) mem pos end src =
+  let last = src.1 in
+  (omega only last.0, inl (rw last.1 (argFinalTest (argWord mem pos)), sym src.0, last))
+argDecodeReads (a ∷ b ∷ rest) mem pos end src =
+  let room = argReadable (b ∷ rest) mem (pos + 2) end src.1 in
+  argSelectReads a b (argDecode (b ∷ rest)) (argDecode rest) mem pos end
+    (omega only room) src.0 src.1.0
+    (argDecodeReads (b ∷ rest) mem (pos + 2) end src.1)
+    (argDecodeReads rest mem (pos + 2 + 2) end src.1.1)
+    (argPairTest a.unit b.unit) refl
+
+-- Raw spans include the NUL. Keep their exclusive end representable
+-- because the encoder advances RCX even on its final read.
+record ArgSpan (mem : ℕ → ℕ) : Type 0 where
+  units : List ArgUnit
+  start : ℕ
+  end : ℕ
+  fits : end < 2 ^ 64
+  byteBound : (q : ℕ) → start ≤ q → q < end → mem q < 256
+  source : argSource units mem start end
+
+abbrev argDecodeAll : (mem : ℕ → ℕ) → List (ArgSpan mem) → ArgStrings
+argDecodeAll mem [] = []
+argDecodeAll mem (s ∷ rest) = argDecode s.units ∷ argDecodeAll mem rest
+
+abbrev argSpanReads : (mem : ℕ → ℕ) → List (ArgSpan mem) → Type 0
+argSpanReads mem [] = ◌≡◌ {A = ℕ} 0 0
+argSpanReads mem (s ∷ rest) =
+  argReads (argDecode s.units) mem s.start s.end × argSpanReads mem rest
+
+argReadAll : (mem : ℕ → ℕ) (spans : List (ArgSpan mem)) → argSpanReads mem spans
+argReadAll mem [] = refl
+argReadAll mem (s ∷ rest) =
+  (argDecodeReads s.units mem s.start s.end s.source, argReadAll mem rest)
+
+argFromMemory : (mem : ℕ → ℕ) (argv envp : List (ArgSpan mem))
+  (base : ℕ) (s : Layout) (image gs raw : ℕ) (bytes : ℕ → ℕ → ℕ)
+  → let args = argDecodeAll mem argv in
+    let env = argDecodeAll mem envp in
+    let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → ((q : ℕ) → tracked s image gs raw q → (q < base) ⊎ (base + argTotal n size ≤ q))
+    → argSpanReads mem argv × argSpanReads mem envp
+      × laterAPI s image gs raw mem (argFill args env table first mem bytes)
+argFromMemory mem argv envp base s image gs raw bytes aligned fits apart =
+  (argReadAll mem argv, argReadAll mem envp,
+    argVectorKeeps (argDecodeAll mem argv) (argDecodeAll mem envp)
+      base s image gs raw aligned fits apart mem bytes)
+
+-- On a zero-extended word, clearing ten low bits selects the high
+-- surrogate block. The low-half test uses 32-bit unsigned subtraction.
+abbrev argLowDelta : ℕ → ℕ
+argLowDelta b = (b + 4294967296 - argLow) % 4294967296
+
+argHighBlock : (a : ℕ) → a < 65536
+  → (1024 * (a / 1024) ≡ argHigh) ↔ ((argHigh ≤ a) × (a < argLow))
+argHighBlock a small = (λ eq. (omega, omega), λ range. omega only (range.0, range.1))
+
+argLowBlock : (b : ℕ) → b < 65536
+  → (argLowDelta b ≤ 1023) ↔ ((argLow ≤ b) × (b < 57344))
+argLowBlock b small = (λ ok. (omega, omega), λ range. omega only (range.0, range.1))
+
+abbrev argValues : List ArgPoint → List ℕ
+argValues [] = []
+argValues (c ∷ cs) = c.value ∷ argValues cs
+
+abbrev argFirstHigh : ArgUnit
+argFirstHigh = record { unit = 55296; positive = omega; small = omega }
+
+abbrev argLastHigh : ArgUnit
+argLastHigh = record { unit = 56319; positive = omega; small = omega }
+
+abbrev argLastLow : ArgUnit
+argLastLow = record { unit = 57343; positive = omega; small = omega }
+
+-- A failed lookahead must not consume the start of the next pair.
+argDecodeEdges : argValues (argDecode
+    [ argFirstHigh, argLastHigh, argLastLow, argLastLow, argFirstHigh ])
+  ≡ [ 55296, 1114111, 57343, 55296 ]
+argDecodeEdges = refl
+
+abbrev argSameSpan : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → Type 0
+argSameSpan before after pos end =
+  (q : ℕ) → pos ≤ q → q < end → after q ≡ before q
+
+argWordSame : (before after : ℕ → ℕ) (pos end : ℕ)
+  → pos + 2 ≤ end → argSameSpan before after pos end
+  → argWord after pos ≡ argWord before pos
+argWordSame before after pos end room same =
+  rw (same pos omega omega, same (pos + 1) omega omega) refl
+
+argSourceSame : (units : List ArgUnit) (before after : ℕ → ℕ) (pos end : ℕ)
+  → argSource units before pos end → argSameSpan before after pos end
+  → argSource units after pos end
+argSourceSame [] before after pos end src same =
+  (src.0, argWordSame before after pos end (omega only src.0) same ∙ src.1)
+argSourceSame (a ∷ rest) before after pos end src same =
+  (argWordSame before after pos end (argReadable (a ∷ rest) before pos end src) same ∙ src.0,
+    argSourceSame rest before after (pos + 2) end src.1
+      (λ q low high. same q omega high))
+
+-- The final allocation writes preserve the decoding of any disjoint
+-- string, including its terminator. This is a postcondition, not an
+-- assumption that external calls preserve their buffers.
+argReadAfterFill : (mem : ℕ → ℕ) (span : ArgSpan mem) (args env : ArgStrings)
+  (base : ℕ) (bytes : ℕ → ℕ → ℕ)
+  → let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → (span.end ≤ base) ⊎ (base + argTotal n size ≤ span.start)
+    → argReads (argDecode span.units) (argFill args env table first mem bytes) span.start span.end
+argReadAfterFill mem span args env base bytes aligned fits apart =
+  let n = argEntries args + argEntries env in
+  let size = argBudget args env in
+  let first = argFirst base n size in
+  let table = argTable first n in
+  let after = argFill args env table first mem bytes in
+  let low = (argPlacement base n size aligned fits).0 in
+  let same : argSameSpan mem after span.start span.end =
+    λ q l h. (argVector args env base aligned fits).5 mem bytes q
+      (omega only (low, apart, l, h)) in
+  argDecodeReads span.units after span.start span.end
+    (argSourceSame span.units mem after span.start span.end span.source same)

@@ -117,7 +117,7 @@ class WinCallTests(unittest.TestCase):
             patch("win_load.application", changed), b"Lib.antt:", b"`loadedRequest0`"
         )
 
-    def reject_fragment(self, name, old, new, claim):
+    def reject_fragment(self, name, old, new, claim, kind=b"TacticRefused"):
         with TemporaryDirectory() as temp:
             project = Path(temp) / "mapping"
             shutil.copytree(check_mapping.PROJECT, project)
@@ -129,7 +129,7 @@ class WinCallTests(unittest.TestCase):
                 patch("check_mapping.PROJECT", project),
                 b"Lib.antt:",
                 claim,
-                b"TacticRefused",
+                kind,
             )
 
     def test_short_entry_stack(self):
@@ -179,4 +179,21 @@ class WinCallTests(unittest.TestCase):
             "argCountPath (s ∷ _) = argMeasure s",
             "argCountPath (s ∷ _) = 0",
             b"`argBudgetBound`",
+        )
+
+    def test_utf16_lookahead(self):
+        self.reject_fragment(
+            "Utf16.antt",
+            "(pos + 4 ≤ end)",
+            "(pos + 6 ≤ end)",
+            b"`argDecodeReads`",
+        )
+
+    def test_utf16_skip_unit(self):
+        self.reject_fragment(
+            "Utf16.antt",
+            "argSingle a ∷ one",
+            "argSingle a ∷ two",
+            b"`argDecodeEdges`",
+            b"TypeMismatch",
         )
