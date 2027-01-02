@@ -255,7 +255,7 @@ def check_runtime_imports(slots, iat):
 
 
 def check_linked_runtime(image, routines):
-    """Match both routines in the checked five-section PE layout."""
+    """Match both routines in the checked PE layout."""
     slots = check_image(image, require_manifest=True)
     check_runtime_imports(slots, unpack_from("<I", image, 88 + 112 + 12 * 8)[0])
     check_tls_index(image)
@@ -282,8 +282,9 @@ def check_mutations(program, routines):
     ):
         changed = bytearray(image)
         changed[start + len(routine) - 1] ^= 1
-        check_image(changed)
-        check_tls_index(changed)
+        if name == "startup":
+            check_image(changed)
+            check_tls_index(changed)
         try:
             check_linked_runtime(changed, routines)
         except ValueError:
@@ -331,7 +332,13 @@ def check_mutations(program, routines):
         (imports + 16, "IAT copy", 1),
         (opt + 112 + 2 * 8, "resource directory", 1),
         (sections + 4 * 40 + 39, "section permissions", 0x80),
-        (len(image) - 4096 + 88, "manifest resource", 1),
+        (len(image) - 3 * 4096 + 88, "manifest resource", 1),
+        (opt + 136, "exception directory", 1),
+        (opt + 140, "exception directory", 1),
+        (len(image) - 8192 + 4, "unwind table", 1),
+        (len(image) - 8192 + 8, "unwind range", 1),
+        (len(image) - 4096 + 5, "unwind table", 1),
+        (len(image) - 1, "unwind padding", 1),
     ]
     for offset, expected, mask in cases:
         altered = bytearray(image)

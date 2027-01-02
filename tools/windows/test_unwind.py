@@ -10,7 +10,7 @@ from struct import pack, unpack_from
 from tempfile import TemporaryDirectory
 
 from build_runtime import link_runtime, offsets
-from unwind import frames, linked, place, prologue
+from unwind import check_table, frames, linked, place, prologue, source_table
 
 HERE = Path(__file__).resolve().parent
 
@@ -104,6 +104,25 @@ class UnwindTests(unittest.TestCase):
             self.assertEqual(sum(len(row.steps) for row in records), 297)
             data, size = place(records, len(code), 8192, 65536)
             self.assertEqual((len(data), size), (1280, 564))
+            self.assertIn("pub fn frame_rows()", source_table(code, records))
+            image = bytes(8192) + code
+            check_table(image, 8192, len(image), data[:size], data[size:], 65536 + size)
+            for pos in (0, 4, 8, size - 1, size, len(data) - 1):
+                broken = bytearray(data)
+                broken[pos] ^= 1
+                with self.subTest(position=pos), self.assertRaises(ValueError):
+                    check_table(
+                        image,
+                        8192,
+                        len(image),
+                        broken[:size],
+                        broken[size:],
+                        65536 + size,
+                    )
+            with self.assertRaises(ValueError):
+                check_table(
+                    image, 8192, len(image) - 1, data[:size], data[size:], 65536 + size
+                )
             opt = unpack_from("<I", pe, 60)[0] + 24
             raw = unpack_from("<I", pe, opt + 260)[0]
             table = unpack_from("<I", pe, opt + 300)[0]

@@ -1,5 +1,5 @@
 # Copyright 2026 TOS Network
-"""Check partial unmap and deferred thread stack release on native x64 Windows."""
+"""Check runtime frame lookup, partial unmap and deferred stack release on native x64 Windows."""
 
 import os
 import subprocess
@@ -23,6 +23,11 @@ def run(checker):
     ]
     images = {}
     for crate, functions, expected in (
+        (
+            "frame_lookup",
+            "GetModuleHandleW,RtlLookupFunctionEntry",
+            b"runtime frame lookup passed\n",
+        ),
         (
             "decommit",
             "VirtualProtect,VirtualQuery,VirtualFree",

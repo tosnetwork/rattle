@@ -156,6 +156,19 @@ boundResource{index} file blank replacement i small =
     rw offset (bound_resource sample{index} file blank replacement {end} ({resource} + i) omega omega omega)
 """
 
+    if unpack_from("<H", data, pe + 6)[0] == 7:
+        for tag, section in (("Pdata", 5), ("Xdata", 6)):
+            page, rva, _, raw = unpack_from("<4I", data, sections + 40 * section + 8)
+            model += f"""
+unwind{tag}{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → i < {page}
+  → ({raw} + i < {len(data)}) × ({rva} + i < {size})
+     × (bind_imports sample{index} (load sample{index} file blank) replacement {end} ({rva} + i)
+      ≡ file ({raw} + i))
+unwind{tag}{index} file blank replacement i small =
+    let offset : {raw} + i ≡ {zeros} + ({rva} + i - {imports}) = omega in
+    (omega, omega, rw offset (bound_resource sample{index} file blank replacement {end} ({rva} + i) omega omega omega))
+"""
     if tls_result or cpu_start:
         from tls_result import result_claims
 
@@ -296,6 +309,8 @@ def check(
         digests = []
         for index, image in enumerate(images):
             data = image.read_bytes()
+            if heap is not None:
+                check_image(data, require_unwind=True)
             model += instance(
                 data, index, ffi, tls_result=tls_result, cpu_start=cpu_start
             )

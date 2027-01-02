@@ -59,7 +59,9 @@ make.sh. The exporter builds the two runtime routines from the assembly
 and C sources in `tools/windows/runtime` using LLVM MinGW 20261215.
 It derives import slots from `object/src/windows.rt`, checks the object
 relocations, the linked dispatch section and both byte digests, then
-writes `blobs.rt` inside the export. On stages 2 and 3 and all nine
+writes `blobs.rt` and `unwind.rt` inside the export. Code and relative
+frame records come from the same link. The pinned table includes the
+ranges of 45 C functions and two assembly helpers. On stages 2 and 3 and all nine
 bank images, the bootstrap also checks the full startup bytes at
 entry + 7 and looks for exactly one copy of the dispatch routine in
 the executable section. This does not prove which code paths reach it. Changes to either digest require
@@ -119,8 +121,11 @@ used by WinUser. The check includes the gaps between DLLs and the final
 null slot. Extra application DLLs may follow. Swapping ExitProcess and
 VirtualAlloc in both the lookup and address tables must fail even though
 the two copies still agree. The runtime initializes its own pointers. This layout has no base relocation directory.
-The seed may emit four sections. Later stages and bank images must include
-a fifth, read-only resource section with the exact application manifest.
+The seed may emit four or five sections. Later stages and bank images
+must include the read-only manifest, .pdata and .xdata sections. The
+[unwind checks](mapping/README.md#experimental-x64-unwind-table) include
+a Windows lookup test in three compilation modes. Complete stack walks
+across the Rattle and Windows stack switch remain outside this check.
 The manifest opts into long paths on hosts with LongPathsEnabled set.
 The compiler never changes host policy. See [Microsoft’s path length requirements](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation).
 The test rejects changes to the layout and manifest. It cannot detect an

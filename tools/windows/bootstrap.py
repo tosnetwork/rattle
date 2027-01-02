@@ -280,11 +280,13 @@ def bootstrap(args):
         )
         # The external seed links stage 1. Our backend links later stages.
         if stage > 1:
+            check_image(dest.read_bytes(), require_unwind=True)
             check_linked_runtime(dest.read_bytes(), routines)
         compiler = dest.resolve()
         for level in LEVELS:
             example = work / f"bank-{stage}-{level}.exe"
             compile_program(compiler, example, bank, "bank", level, args.jobs)
+            check_image(example.read_bytes(), require_unwind=True)
             check_linked_runtime(example.read_bytes(), routines)
             result = subprocess.check_output([example.resolve()], timeout=60)
             if result != (BANK / "expected.txt").read_bytes():
