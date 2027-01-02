@@ -3386,8 +3386,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   case 269:
   case 439: { /* access, faccessat, faccessat2 */
     const char *name = (const char *)(nr == 21 ? A0 : A1);
-    u64 mode = (u64)(nr == 21 ? A1 : A2);
-    if (mode & ~7ULL)
+    u32 mode = (u32)(nr == 21 ? A1 : A2);
+    if (mode & ~7u)
       return -EINVAL;
     if (name && same_text(name, "/dev/null"))
       return mode & 1 ? -EACCES : 0;

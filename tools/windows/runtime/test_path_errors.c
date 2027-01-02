@@ -68,5 +68,9 @@ int main(void) {
     return 9;
   if (RUN(21, (i64) "/dev/null-other", 0) != -EACCES || calls != 1)
     return 10;
+  if (RUN(21, (i64) "/dev/null", 0x100000006ULL) ||
+      RUN(269, AT_FDCWD, (i64) "/dev/null", 0x100000004ULL) ||
+      RUN(439, AT_FDCWD, (i64) "/dev/null", 0x100000008ULL, 0) != -EINVAL)
+    return 11;
   return 0;
 }
