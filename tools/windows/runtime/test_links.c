@@ -83,6 +83,7 @@ int main(int argc, char **argv) {
   EXPECT(0, REQUEST(86, (i64) "readonly", (i64) "other-name"));
   EXPECT(0, REQUEST(90, (i64) "readonly", 0444));
   EXPECT(-EACCES, REQUEST(2, (i64) "readonly", O_WRONLY | O_TRUNC));
+  EXPECT(-EACCES, REQUEST(2, (i64) "readonly", O_TRUNC));
   EXPECT(0, REQUEST(263, AT_FDCWD, (i64) "readonly", 0));
   EXPECT(-ENOENT, REQUEST(2, (i64) "readonly", 0));
   EXPECT(-EACCES, REQUEST(2, (i64) "other-name", O_WRONLY));
@@ -160,6 +161,41 @@ int main(int argc, char **argv) {
   EXPECT(0, REQUEST(84, (i64) "two"));
   EXPECT(0, REQUEST(84, (i64) "one"));
   printf("rename over open file, read-only file and empty directory passed\n");
+  /* Adapt vromanov ac1b43c499 test/faults.h. Keep the same file and
+   * attributes through O_TRUNC, even for a read-only descriptor. */
+  const wchar cut_name[] = {'c', 'u', 't', 0};
+  EXPECT(3, REQUEST(2, (i64) "cut", O_CREAT | O_TRUNC | O_EXCL | O_WRONLY));
+  EXPECT(1, REQUEST(1, 3, (i64) "q", 1));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(86, (i64) "cut", (i64) "alias-cut"));
+  EXPECT(0, REQUEST(88, (i64) "cut", (i64) "link-cut"));
+  EXPECT(-ELOOP, REQUEST(2, (i64) "link-cut", O_NOFOLLOW | O_TRUNC));
+  EXPECT(-EEXIST, REQUEST(2, (i64) "cut", O_CREAT | O_EXCL | O_TRUNC));
+  EXPECT(3, REQUEST(2, (i64) "cut", O_PATH | O_TRUNC));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(-EISDIR, REQUEST(2, (i64) ".", O_TRUNC));
+  if (!mark(cut_name, 6))
+    return 38;
+  EXPECT(3, REQUEST(2, (i64) "alias-cut", 0));
+  EXPECT(1, REQUEST(0, 3, (i64)buf, 1));
+  EXPECT('q', buf[0]);
+  EXPECT(4, REQUEST(2, (i64) "cut", O_CREAT | O_TRUNC | O_RDWR));
+  EXPECT(0, REQUEST(8, 3, 0, 2));
+  EXPECT(1, REQUEST(1, 4, (i64) "z", 1));
+  EXPECT(0, REQUEST(3, 4));
+  EXPECT(4, REQUEST(2, (i64) "cut", O_TRUNC));
+  EXPECT(-EBADF, REQUEST(1, 4, (i64) "x", 1));
+  EXPECT(0, REQUEST(0, 4, (i64)buf, 1));
+  EXPECT(0, REQUEST(8, 3, 0, 2));
+  EXPECT(0, REQUEST(3, 4));
+  EXPECT(0, REQUEST(3, 3));
+  attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(cut_name);
+  if (attrs == 0xffffffffu || (attrs & 6) != 6 || !mark(cut_name, 0x80))
+    return 39;
+  EXPECT(0, REQUEST(87, (i64) "link-cut"));
+  EXPECT(0, REQUEST(87, (i64) "alias-cut"));
+  EXPECT(0, REQUEST(87, (i64) "cut"));
+  printf("hidden and system truncation preserved attributes and identity\n");
   EXPECT(3, REQUEST(2, (i64) "append", O_CREAT | O_RDWR | O_APPEND));
   EXPECT(2, REQUEST(1, 3, (i64) "ab", 2));
   EXPECT(0, REQUEST(8, 3, 0, 0));

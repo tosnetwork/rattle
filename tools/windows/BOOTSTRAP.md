@@ -665,6 +665,17 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Truncation at open on x64
+
+Following the [community open implementation](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L791-L823),
+the runtime opens existing hidden and system files before applying
+`O_TRUNC`. It checks the handle and reserves a descriptor before changing
+the length. For `O_RDONLY | O_TRUNC` it temporarily requests write access
+through `ReOpenFile` on the same file. The returned descriptor stays
+read-only. A path-only open ignores creation and truncation flags.
+The Windows test checks the length through another hard link and reads
+back the hidden and system attributes.
+
 ### Replacing names on x64
 
 The runtime checks directory attributes and reparse tags before replacement.

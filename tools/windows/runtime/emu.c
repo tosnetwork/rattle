@@ -512,6 +512,8 @@ static int is_link_at(void **iat, const wchar *path) {
   return is;
 }
 
+static i64 truncate_open(void **iat, struct state *st, HANDLE h, u32 flags);
+
 static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
                    u64 flags) {
   i64 error;
@@ -530,7 +532,7 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
     return -ENOTDIR;
   if ((flags & O_DIRECTORY) && !exists)
     return -ENOENT;
-  if (is_dir && (flags & O_ACCMODE) != 0 && !(flags & O_PATH))
+  if (is_dir && (flags & (O_ACCMODE | O_TRUNC)) && !(flags & O_PATH))
     return -EISDIR;
 
   u32 access = 0;
@@ -545,31 +547,38 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
   if (is_dir)
     access = GENERIC_READ;
 
+  /* Adapted from vromanov/rattle-windows ac1b43c499. CREATE_ALWAYS
+   * refuses existing hidden and system files. Delay truncation until
+   * after validating the handle and reserving a descriptor. */
+  int truncate = (flags & O_TRUNC) && !(flags & O_PATH);
   u32 disposition = 3; /* OPEN_EXISTING */
-  if ((flags & O_CREAT) && (flags & O_EXCL))
-    disposition = 1; /* CREATE_NEW */
-  else if ((flags & O_CREAT) && (flags & O_TRUNC))
-    disposition = 2; /* CREATE_ALWAYS */
-  else if (flags & O_CREAT)
-    disposition = 4; /* OPEN_ALWAYS */
-  else if (flags & O_TRUNC)
-    disposition = 5; /* TRUNCATE_EXISTING */
+  if ((flags & O_CREAT) && !(flags & O_PATH))
+    disposition = flags & O_EXCL ? 1 : 4; /* CREATE_NEW or OPEN_ALWAYS */
 
-  /* With O_NOFOLLOW the link itself is opened, and then refused, so that
-   * nothing can put a link there in between. */
   u32 how = flags & O_NOFOLLOW ? FILE_FLAG_OPEN_REPARSE_POINT : 0;
-  if (how && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) && exists &&
-      !is_link_at(iat, w))
+  if (!truncate && how && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+      exists && !is_link_at(iat, w))
     how = 0;
-  if (how && exists && (disposition == 2 || disposition == 5) &&
-      is_link_at(iat, w))
-    return -ELOOP;
   HANDLE h = CALL(fn_CreateFileW,
                   CreateFileW)(w, access, FILE_SHARE_ALL, 0, disposition,
                                FILE_FLAG_BACKUP_SEMANTICS | 0x80 | how, 0);
   if (h == INVALID_HANDLE)
     return errno_of(CALL(fn_GetLastError, GetLastError)());
-  if (how && is_link(iat, h)) {
+  int existing =
+      disposition == 3 ||
+      (disposition == 4 && CALL(fn_GetLastError, GetLastError)() == 183);
+  if (how && truncate && existing) {
+    u32 info[2];
+    if (!CALL(fn_GetFileInformationByHandleEx,
+              GetFileInformationByHandleEx)(h, 9, info, 8))
+      error = errno_of(CALL(fn_GetLastError, GetLastError)());
+    else if (leads_on(info[0], info[1]))
+      error = -ELOOP;
+    if (error) {
+      CALL(fn_CloseHandle, CloseHandle)(h);
+      return error;
+    }
+  } else if (how && is_link(iat, h)) {
     CALL(fn_CloseHandle, CloseHandle)(h);
     return -ELOOP;
   }
@@ -583,6 +592,14 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
   if (fd < 0) {
     CALL(fn_CloseHandle, CloseHandle)(h);
     return fd;
+  }
+  if (truncate && existing) {
+    error = truncate_open(iat, st, h, (u32)flags);
+    if (error) {
+      CALL(fn_CloseHandle, CloseHandle)(h);
+      st->fds[fd].kind = K_FREE;
+      return error;
+    }
   }
   if (is_dir) {
     /* The listing buffer, then the directory's path for openat and friends. */
@@ -1002,6 +1019,26 @@ static i64 flush_file(void **iat, struct state *st, struct fd *f) {
                    ? 0
                    : errno_of(CALL(fn_GetLastError, GetLastError)());
   CALL(fn_CloseHandle, CloseHandle)(writes);
+  return result;
+}
+
+/* A fresh handle starts at zero. Keep O_RDONLY on the returned handle
+ * and request temporary write access by identity, never by path. */
+static i64 truncate_open(void **iat, struct state *st, HANDLE h, u32 flags) {
+  HANDLE writes = h;
+  if (!(flags & O_ACCMODE)) {
+    fn_ReOpenFile reopen = (fn_ReOpenFile)file_api(iat, st, "ReOpenFile");
+    if (!reopen)
+      return -EACCES;
+    writes = reopen(h, GENERIC_WRITE, FILE_SHARE_ALL, 0);
+    if (writes == INVALID_HANDLE)
+      return errno_of(CALL(fn_GetLastError, GetLastError)());
+  }
+  i64 result = CALL(fn_SetEndOfFile, SetEndOfFile)(writes)
+                   ? 0
+                   : errno_of(CALL(fn_GetLastError, GetLastError)());
+  if (writes != h)
+    CALL(fn_CloseHandle, CloseHandle)(writes);
   return result;
 }
 
