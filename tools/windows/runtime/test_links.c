@@ -132,6 +132,19 @@ int main(int argc, char **argv) {
   EXPECT(0, REQUEST(3, 3));
   EXPECT(0, REQUEST(88, (i64) "today", (i64) "logs/link"));
   EXPECT(3, REQUEST(2, (i64) "logs", O_DIRECTORY));
+  EXPECT(100, REQUEST(72, 3, 1030, 100));
+  EXPECT(1, REQUEST(72, 100, 1));
+  EXPECT(4, REQUEST(32, 3));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(3, REQUEST(33, 100, 3));
+  EXPECT(0, REQUEST(72, 3, 1));
+  EXPECT(0, REQUEST(3, 100));
+  EXPECT(5, REQUEST(257, 4, (i64) "today", 0));
+  EXPECT(0, REQUEST(3, 5));
+  if (REQUEST(217, 4, (i64)buf, sizeof buf) <= 0)
+    return 15;
+  EXPECT(0, REQUEST(3, 4));
+  EXPECT(0, REQUEST(217, 3, (i64)buf, sizeof buf));
   EXPECT(0, REQUEST(82, (i64) "logs", (i64) "old"));
   EXPECT(0, REQUEST(83, (i64) "logs"));
   EXPECT(0, REQUEST(83, (i64) "logs/today"));

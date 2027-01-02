@@ -7,7 +7,7 @@
 
 void window_procedure_entry(void) {}
 static struct state state;
-static wchar listing[DIR_BUFFER / 2 + 4];
+static u64 storage[(sizeof(struct buffered) + DIR_BUFFER + 8) / 8];
 static unsigned lookups;
 static i32 API convert(u32 cp, u32 flags, const char *src, i32 n, wchar *out,
                        i32 room) {
@@ -29,9 +29,10 @@ int main(void) {
   iat[SLOT_LoadLibraryA] = load;
   iat[SLOT_GetProcAddress] = missing;
   iat[SLOT_MultiByteToWideChar] = convert;
-  listing[DIR_BUFFER / 2] = 'd';
+  struct buffered *listing = (struct buffered *)storage;
+  listing->data[DIR_BUFFER] = 'd';
   state.fds[4].kind = K_DIR;
-  state.fds[4].dir = (u8 *)listing;
+  state.fds[4].buffer = listing;
   state.fds[4].handle = &state;
   struct meta m;
   if (meta_at(iat, &state, 4, "x", 0, &m) != -ENOSYS || lookups != 1)

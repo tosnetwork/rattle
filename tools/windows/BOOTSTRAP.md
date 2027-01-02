@@ -649,6 +649,19 @@ and I/O using `O_PATH` return `EBADF`. The exact path `/dev/null` and
 its descriptor report a character device with major 1 and minor 3.
 The runtime supplies these values for Rattle's Linux-compatible interface.
 
+### Duplicating descriptors on x64
+
+`dup`, `dup2`, `dup3` and both `F_DUPFD` variants preserve the source
+kind. The latter two honor the minimum slot. Duplication prepares the
+new handle before replacing an occupied slot. Directory aliases share
+the path and listing cursor. Copies of the in-memory hosts and resolver
+files consume one stream, including after the original descriptor closes.
+The last close releases the shared buffer.
+
+`F_GETFD` and `F_SETFD` track the close-on-exec bit per descriptor.
+This describes the emulated table only. It does not add an exec syscall
+or change the inheritance policy for Win32 child processes.
+
 ### Appending to regular files on x64
 
 For each synchronous [WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile)
