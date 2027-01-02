@@ -156,9 +156,15 @@ def expected(parts):
 def argument_claims(data, index, slots):
     entry = unpack_from("<I", data, 104)[0]
     iat = unpack_from("<I", data, 296)[0]
-    for offset, function in ((8, "VirtualAlloc"), (16, "VirtualFree")):
+    for offset, function in (
+        (0, "ExitProcess"),
+        (8, "VirtualAlloc"),
+        (16, "VirtualFree"),
+        (80, "GetStdHandle"),
+        (88, "WriteFile"),
+    ):
         if slots.get(iat + offset) != ("kernel32.dll", function):
-            raise ValueError("unexpected argument allocation import")
+            raise ValueError("unexpected startup import")
     rows = []
     for start, parts in BLOCKS:
         want = expected(parts)
@@ -177,7 +183,7 @@ def argument_claims(data, index, slots):
 argFetch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p)
-  → (i : ℕ) → ((305 ≤ i) × (i < 608)) ⊎ (((946 ≤ i) × (i < 1198)) ⊎ ((1331 ≤ i) × (i < 1537)))
+  → (i : ℕ) → ((305 ≤ i) × (i < 608)) ⊎ (((936 ≤ i) × (i < 1331)) ⊎ ((1331 ≤ i) × (i < 1537)))
   → beforeArgs sample{index} p calls (p.base + ({entry} + i)) ≡ source.byte ({entry} + i)
 argFetch{index} room source p d a enough calls i site =
   let kept = startKeeps room loadedImage{index} p sample{index} calls a enough refl in
@@ -192,6 +198,7 @@ argFetch{index} room source p d a enough calls i site =
         + measure_claim(data, index, entry)
         + size_claim(data, index, entry)
         + grow_claim(data, index, entry)
+        + failure_claim(data, index, entry)
         + width_claim(data, index, entry)
         + end_claim(data, index, entry)
         + scratch_claim(data, index, entry)
@@ -668,6 +675,38 @@ argScratch{index} room source p d a enough calls mem stable {params}
 """
 
 
+def linked_blocks(data, index, entry, blocks, prefix, frame):
+    closed, source, params, checks, terms = [], [], [], [], []
+    emitted = set()
+    for start, length, template, phase, keep in blocks:
+        raw = data[entry + start : entry + start + length]
+        if len(raw) != length:
+            raise ValueError("truncated startup block")
+        name = f"{prefix}{index}_{start}"
+        if start not in emitted:
+            emitted.add(start)
+            closed.append(f"""
+{name} : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] {template}
+{name} = refl
+""")
+        reads, proofs = [], []
+        for i, value in enumerate(raw, start):
+            if f"g{i}" not in params:
+                params.append(f"g{i}")
+                source.append(f"  → source.byte {entry + i} ≡ {value}\n")
+            reads.append(f"{phase} (p.base + {entry + i})")
+            preserved = f"{keep} {i} omega omega ∙ " if keep else ""
+            if phase == "written":
+                preserved = f"{frame} (p.base + {entry + i}) omega ∙ " + preserved
+            proofs.append(
+                preserved
+                + f"stable {i} omega omega ∙ loaded {i} (inr (inl (omega, omega))) ∙ g{i}"
+            )
+        checks.append(f"(◌≡◌ {{A = List ℕ}} [ {', '.join(reads)} ] {template})")
+        terms.append("rw (" + ",\n      ".join(proofs) + f") {name}")
+    return closed, source, params, checks, terms
+
+
 def grow_claim(data, index, entry):
     """Bind the release request and both post-call branches to the linked image."""
     blocks = (
@@ -678,30 +717,9 @@ def grow_claim(data, index, entry):
         (1169, 24, "growReadyCode", "allocated", "ready"),
         (1193, 5, "growJumpCode", "written", "ready"),
     )
-    closed, source, params, checks, terms = [], [], [], [], []
-    for start, length, template, phase, keep in blocks:
-        raw = data[entry + start : entry + start + length]
-        if len(raw) != length:
-            raise ValueError("truncated growth call")
-        name = f"argGrow{index}_{start}"
-        closed.append(f"""
-{name} : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] {template}
-{name} = refl
-""")
-        reads, proofs = [], []
-        for i, value in enumerate(raw, start):
-            params.append(f"g{i}")
-            source.append(f"  → source.byte {entry + i} ≡ {value}\n")
-            reads.append(f"{phase} (p.base + {entry + i})")
-            preserved = f"{keep} {i} omega omega ∙ " if keep else ""
-            if phase == "written":
-                preserved = f"place.5 (p.base + {entry + i}) omega ∙ " + preserved
-            proofs.append(
-                preserved
-                + f"stable {i} omega omega ∙ loaded {i} (inr (inl (omega, omega))) ∙ g{i}"
-            )
-        checks.append(f"(◌≡◌ {{A = List ℕ}} [ {', '.join(reads)} ] {template})")
-        terms.append("rw (" + ",\n      ".join(proofs) + f") {name}")
+    closed, source, params, checks, terms = linked_blocks(
+        data, index, entry, blocks, "argGrow", "place.5"
+    )
     return (
         "".join(closed)
         + f"""
@@ -1406,5 +1424,53 @@ argReader{index} room source p d a enough calls prior caller path readable frame
         initial in
       (resumed.0, resumed.1 ∙ priorSp, rw ({env_proofs}) argEnv{index}Code, resumed.2, resumed.3,
         rw ({gate_again}) argGate{index}Code, envCycleRun caller restored span.end preserved count bounded))
+"""
+    )
+
+
+def failure_claim(data, index, entry):
+    """Check stderr dispatch and the common exit after either growth failure."""
+    blocks = (
+        (1198, 9, "failRequest", "mem", ""),
+        (1207, 19, "failTests", "returned", "after"),
+        (1226, 30, "failSetup", "returned", "after"),
+        (1256, 4, "failCall", "written", "after"),
+        (1265, 66, "failText", "written", "after"),
+        (1260, 5, "failJump", "done", "finish"),
+        (936, 10, "failExit", "done", "finish"),
+        (936, 10, "failExit", "returned", "after"),
+    )
+    closed, source, params, checks, terms = linked_blocks(
+        data, index, entry, blocks, "argFailure", "effect.9"
+    )
+    return (
+        "".join(closed)
+        + f"""
+argFailure{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p)
+{"".join(source)}  → (mem : ℕ → ℕ) (sp reply new : ℕ)
+  → (reply % 2 ^ 32 ≡ 0) ⊎ ((0 < reply % 2 ^ 32) × (new ≡ 0)) → sp + 68 ≤ 2 ^ 64
+  → ((i : ℕ) → 936 ≤ i → i < 1331 → mem (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+  → (growNext reply new ≡ 1198) × {checks[0]}
+    × ((returned : ℕ → ℕ) (h : ℕ) → h < 2 ^ 64
+      → ((i : ℕ) → 936 ≤ i → i < 1331 → returned (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
+      → let written = failStore returned sp in
+        {checks[1]}
+          × failEffect returned sp h
+          × (failTarget h ≡ 936 → {checks[7]})
+          × (failTarget h ≡ 1226
+            → (p.base + {entry + 1331} ≤ sp + 32) ⊎ (sp + 40 ≤ p.base + {entry + 1256})
+            → {checks[2]} × {checks[3]} × {checks[4]}
+              × ((done : ℕ → ℕ)
+                → ((i : ℕ) → 936 ≤ i → i < 1265 → done (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
+                → {checks[5]} × {checks[6]})))
+argFailure{index} room source p d a enough calls {" ".join(params)} mem sp reply new failed high stable =
+  let loaded = argFetch{index} room source p d a enough calls in
+  (growFailed reply new failed, {terms[0]}, λ returned h handle after.
+    let effect = failRun returned sp h high in
+    ({terms[1]}, effect, λ skip. {terms[7]},
+      λ write apart. ({terms[2]}, {terms[3]}, {terms[4]}, λ done finish. ({terms[5]}, {terms[6]}))))
 """
     )
