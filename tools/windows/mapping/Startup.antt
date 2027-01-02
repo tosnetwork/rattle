@@ -1,0 +1,120 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Successful execution of the stores through entry + 255. Each imported
+-- call consumes memory after CALL pushed its continuation. Its other
+-- effects, including writes to its stack, are left to the caller.
+abbrev startTop : LoadedProcess → ℕ
+startTop p = 16 * (p.rsp / 16)
+
+abbrev startZero : (ℕ → ℕ) → ℕ → ℕ → ℕ
+startZero mem top =
+  let a = put8 mem (top - 64) (little 0) in
+  let b = put8 a (top - 64 + 8) (little 0) in
+  let c = put8 b (top - 64 + 16) (little 0) in
+  put8 c (top - 64 + 24) (little 0)
+
+abbrev startPush : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+startPush mem top back = put8 mem (top - 192 - 8) (little back)
+
+abbrev startAPI : Layout → ℕ → (ℕ → ℕ) → (ℕ → ℕ) → Type 0
+startAPI s base before after =
+  (i : ℕ) → i < s.size → after (base + i) ≡ before (base + i)
+
+abbrev tracked : Layout → ℕ → ℕ → ℕ → ℕ → Type 0
+tracked s base gs raw i =
+  ((base ≤ i) × (i < base + s.size))
+    ⊎ ((tls_slot gs raw ≤ i) × (i < tls_slot gs raw + 8))
+
+abbrev laterAPI : Layout → ℕ → ℕ → ℕ → (ℕ → ℕ) → (ℕ → ℕ) → Type 0
+laterAPI s base gs raw before after =
+  (i : ℕ) → tracked s base gs raw i → after i ≡ before i
+
+record StartCalls (s : Layout) (p : LoadedProcess) : Type 0 where
+  afterTls : ℕ → ℕ
+  afterMode : ℕ → ℕ
+  afterAlloc : ℕ → ℕ
+  gs : ℕ
+  raw : ℕ
+  ptr : ℕ
+  success : 0 < ptr
+  fits : ptr + stack_size ≤ 18446744073709551616
+  small : normalized raw < 64
+  teb : separate_teb s p.base gs
+  address : gs + 5760 ≤ 18446744073709551616
+  slotApart : (tls_slot gs raw + 8 ≤ p.stackLow) ⊎ (p.stackTop ≤ tls_slot gs raw)
+  tls : startAPI s p.base
+    (startPush (startZero p.memory.byte (startTop p)) (startTop p) (p.rip + 57)) afterTls
+  mode : laterAPI s p.base gs raw
+    (startPush (tls_mem little afterTls (p.base + s.imports + 16) gs raw (startTop p - 64))
+      (startTop p) (p.rip + 200)) afterMode
+  alloc : laterAPI s p.base gs raw
+    (startPush afterMode (startTop p) (p.rip + 223)) afterAlloc
+
+abbrev beforeArgs : (s : Layout) (p : LoadedProcess) → StartCalls s p → ℕ → ℕ
+beforeArgs s p calls = stack_mem calls.afterAlloc (startTop p - 192) calls.ptr
+
+-- Bounds for all eight stack writes follow from committed room and
+-- WinLoad's separation of the initial Windows stack and the image.
+startFrame : (room : ℕ) (image : LoadImage) (p : LoadedProcess)
+    → Assumed room image p → 215 ≤ room
+    → (p.stackLow ≤ startTop p - 200) × (startTop p ≤ p.stackTop)
+      × (200 ≤ startTop p)
+      × ((i : ℕ) → i < image.size → (addr : ℕ) → startTop p - 200 ≤ addr → addr + 8 ≤ startTop p
+         → outside8 (p.base + i) addr)
+startFrame room image p a enough =
+  let low : p.stackLow + 200 ≤ startTop p = omega only (enough, a.rsp_in_stack.0) in
+  let high : startTop p ≤ p.stackTop = omega only a.rsp_in_stack.1 in
+  (omega only low, high, omega only low,
+   λ i inside addr lo hi. omega only (low, high, a.stack_apart, inside, lo, hi))
+
+afterTlsKeeps : (room : ℕ) (image : LoadImage) (p : LoadedProcess) (s : Layout)
+  → (calls : StartCalls s p) → Assumed room image p → 215 ≤ room
+  → image.size ≡ s.size
+  → (q : ℕ) → tracked s p.base calls.gs calls.raw q
+  → beforeArgs s p calls q ≡ tls_mem little calls.afterTls (p.base + s.imports + 16)
+      calls.gs calls.raw (startTop p - 64) q
+afterTlsKeeps room image p s calls a enough size q live =
+  let top = startTop p in
+  let f = startFrame room image p a enough in
+  let out : (q < p.stackLow) ⊎ (p.stackTop ≤ q) =
+    omega only (a.stack_apart, size, calls.slotApart, live) in
+  let pushed : outside8 q (top - 192 - 8) = omega only (out, f.0, f.1, f.2) in
+  let limit : outside8 q (top - 192 + 88) = omega only (out, f.0, f.1, f.2) in
+  let tls = tls_mem little calls.afterTls (p.base + s.imports + 16) calls.gs calls.raw (top - 64) in
+  stack_frame calls.afterAlloc (top - 192) calls.ptr q calls.success
+      limit
+    ∙ calls.alloc q live
+    ∙ put8_outside calls.afterMode (top - 192 - 8) (little (p.rip + 223)) q pushed
+    ∙ calls.mode q live
+    ∙ put8_outside tls (top - 192 - 8) (little (p.rip + 200)) q pushed
+
+startKeeps : (room : ℕ) (image : LoadImage) (p : LoadedProcess) (s : Layout)
+  → (calls : StartCalls s p) → Assumed room image p → 215 ≤ room
+  → image.size ≡ s.size
+  → (i : ℕ) → i < s.size → (i < s.imports + 8) ⊎ (s.imports + 16 ≤ i)
+  → beforeArgs s p calls (p.base + i) ≡ p.memory.byte (p.base + i)
+startKeeps room image p s calls a enough size i inside apart =
+  let top = startTop p in
+  let q = p.base + i in
+  let f = startFrame room image p a enough in
+  let withinStack = f.3 i (omega only (size, inside)) in
+  let stack = f.2 in
+  let pushed = withinStack (top - 192 - 8) (omega only stack) (omega only stack) in
+  let zeroed = startZero p.memory.byte top in
+  let wa = put8 p.memory.byte (top - 64) (little 0) in
+  let wb = put8 wa (top - 64 + 8) (little 0) in
+  let wc = put8 wb (top - 64 + 16) (little 0) in
+  afterTlsKeeps room image p s calls a enough size q (inl (omega, omega))
+    ∙ tls_image_frame s calls.afterTls p.base calls.gs calls.raw (top - 64) i
+        calls.teb calls.small inside apart
+    ∙ calls.tls i inside
+    ∙ put8_outside zeroed (top - 192 - 8) (little (p.rip + 57)) q pushed
+    ∙ put8_outside wc (top - 64 + 24) (little 0) q
+        (withinStack (top - 64 + 24) (omega only stack) (omega only stack))
+    ∙ put8_outside wb (top - 64 + 16) (little 0) q
+        (withinStack (top - 64 + 16) (omega only stack) (omega only stack))
+    ∙ put8_outside wa (top - 64 + 8) (little 0) q
+        (withinStack (top - 64 + 8) (omega only stack) (omega only stack))
+    ∙ put8_outside p.memory.byte (top - 64) (little 0) q
+        (withinStack (top - 64) (omega only stack) (omega only stack))

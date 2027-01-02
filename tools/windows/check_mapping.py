@@ -334,6 +334,7 @@ def check(
                     from win_call import mount as mount_call
 
                     model = mount_call(win_call, root) + model
+                    model += (PROJECT / "Startup.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,
