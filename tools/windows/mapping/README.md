@@ -551,3 +551,27 @@ Preservation from here through argument conversion and runtime startup
 to main remains a premise, as do the later TLS and WinCall conditions.
 The optional suite rejects reducing the entry guarantee to 214 bytes or
 moving the fourth zero store to the aligned top.
+
+### Argument and environment layout
+
+With the same optional fixtures, [Arguments.antt](Arguments.antt) checks
+the sizing calculations in prepare_strings and strings_ready. The
+initial 64 MiB allocation suffices for up to 131067 arguments and
+environment entries combined and 983040 measured bytes. Either limit
+can independently force replacement. Both paths reserve five extra
+pointer slots, align the table to 16 bytes and leave at least 62 MiB
+below it. The string region fits the measurement plus the extra empty
+path byte when argc is zero, excluding the final 17408 bytes.
+
+The arithmetic assumes nonnegative argc below 2^31, envc below 2^47
+and measured bytes below 2^50. Placement requires a 16-byte aligned
+allocation within the x64 address space. An eight-byte table store
+preserves any byte outside the allocation.
+
+[argument_layout.py](../argument_layout.py) compares entry offsets
+353–386 and 1042–1197 with the linked bytes, checks the allocation
+imports and uses WinLoad to show the same file offsets are readable
+unchanged before GetCommandLineW. The checks assume a matching input
+file and successful allocation. They do not prove instruction execution,
+the measured lengths, API effects or actual string writes. Mutation
+tests change the rounding constants for strings and pointers separately.

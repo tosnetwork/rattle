@@ -84,9 +84,11 @@ leafExecution{index} s b room fits =
         model += fetch_claim(data, index, call, main, back, immediate)
     inputs = (data, index, call, dispatch, iat, main, back, baseline)
     if win_call:
+        from argument_layout import argument_claims
         from win_load import projection
 
         model += projection(data, index, slots)
+        model += argument_claims(data, index, slots)
         model += route(*inputs, win_call=True, observed=observed)
     else:
         model += (
