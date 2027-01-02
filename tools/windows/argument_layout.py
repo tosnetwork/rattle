@@ -701,6 +701,7 @@ def measure_claim(data, index, entry):
             )
         claims.append(f"      × (◌≡◌ {{A = List ℕ}} [ {', '.join(reads)} ] {template})")
         terms.append("    rw (" + ",\n      ".join(proofs) + f") {name}")
+    ret = entry + 1344
     checks = "\n".join(claims)
     evidence = ",\n".join(terms)
     return (
@@ -711,7 +712,8 @@ argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
   → ((i : ℕ) → 1331 ≤ i → i < 1533 → s.bytes (p.base + ({entry} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
-{"".join(premises)}  → (span : ArgSpan s.bytes)
+{"".join(premises)}  → source.byte {ret} ≡ {data[ret]}
+  → (span : ArgSpan s.bytes)
   → 8 ≤ s.register StoreSp → p.base + {entry} + 1532 < 2 ^ 47
   → s.register StoreCx ≡ span.start
   → (span.end ≤ s.register StoreSp - 8) ⊎ (s.register StoreSp ≤ span.start)
@@ -722,11 +724,20 @@ argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
     let after = encoderPop done (p.base + {entry} + 1529) in
     measureResult s (p.base + {entry}) span
 {checks}
-argMeasureRun{index} room source p d a enough calls s stable {" ".join(params)} span frame user cursor input code fits =
+      × ((back : ℕ) → s.register StoreSp + 120 ≤ 2 ^ 64
+        → readWord 8 (s.register StoreSp) s.bytes ≡ back → back < 2 ^ 47
+        → (p.base + {ret} < s.register StoreSp + 112) ⊎ (s.register StoreSp + 120 ≤ p.base + {ret})
+        → measureExit s (p.base + {entry}) span back
+          × ((measureAdd after).bytes (p.base + {ret}) ≡ 0xc3))
+argMeasureRun{index} room source p d a enough calls s stable {" ".join(params)} retByte span frame user cursor input code fits =
   let loaded = argFetch{index} room source p d a enough calls in
   let trace = measureRead s (p.base + {entry}) span frame user cursor input fits in
   (trace,
-{evidence})
+{evidence},
+    λ back roomAbove word valid separate.
+      let leave = measureLeave s (p.base + {entry}) span back trace roomAbove word valid in
+      (leave, leave.4 (p.base + {ret}) separate ∙ trace.9 (p.base + {ret}) omega
+        ∙ stable 1344 omega omega ∙ loaded 1344 (inr (inr (omega, omega))) ∙ retByte))
 """
     )
 

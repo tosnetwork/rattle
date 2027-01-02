@@ -246,3 +246,52 @@ measureRead s entry span room user cursor apart fits =
   (call, zeroed, call.2, rw cursor trace, count.1, value,
     encoderReturn done (entry + 1529) (entry + 1339) saved omega, call.4, value,
     λ q out. pushed.keeps q omega)
+
+-- ADD [RSP+112],RAX after the inner RET. Core omits flags, which
+-- are not read by the following RET. The sum wraps to 64 bits.
+abbrev measureResume : StoreCore → ℕ → List ArgPoint → StoreCore
+measureResume s entry cs = encoderPop (measureDone s entry cs) (entry + 1529)
+
+abbrev measureAdd : StoreCore → StoreCore
+measureAdd s =
+  let addr = encodeWrap (s.register StoreSp + 112) in
+  let sum = encodeWrap (readWord 8 addr s.bytes + s.register StoreAx) in
+  record s { bytes = stored 8 addr sum s.bytes }
+
+abbrev measureExit : (s : StoreCore) → ℕ → ArgSpan s.bytes → ℕ → Type 0
+measureExit s entry span back =
+  let sp = s.register StoreSp in
+  let cs = argDecode span.units in
+  let after = measureAdd (measureResume s entry cs) in
+  let returned = encoderPop after (entry + 1344) in
+  encoderReturns after (entry + 1344) back
+    × (returned.register StoreSp ≡ sp + 8)
+    × (readWord 8 (sp + 112) returned.bytes ≡ encodeWrap (readWord 8 (sp + 112) s.bytes + argMeasure cs))
+    × argSameSpan s.bytes returned.bytes (sp + 80) (sp + 96)
+    × ((q : ℕ) → (q < sp + 112) ⊎ (sp + 120 ≤ q) → after.bytes q ≡ (measureResume s entry cs).bytes q)
+
+measureLeave : (s : StoreCore) (entry : ℕ) (span : ArgSpan s.bytes) (back : ℕ)
+  → measureResult s entry span
+  → s.register StoreSp + 120 ≤ 2 ^ 64
+  → readWord 8 (s.register StoreSp) s.bytes ≡ back → back < 2 ^ 47
+  → measureExit s entry span back
+measureLeave s entry span back trace room word user =
+  let sp = s.register StoreSp in
+  let cs = argDecode span.units in
+  let resumed = measureResume s entry cs in
+  let after = measureAdd resumed in
+  let addr : encodeWrap (resumed.register StoreSp + 112) ≡ sp + 112 = omega only (room, trace.7) in
+  let old = load_cong 8 (sp + 112) (sp + 112) s.bytes resumed.bytes
+    (λ i ok. ap (◌% 256) (trace.9 (sp + 112 + i) omega)) in
+  let total = encodeWrap (readWord 8 (sp + 112) s.bytes + argMeasure cs) in
+  let effect : after.bytes ≡ stored 8 (sp + 112) total resumed.bytes =
+    rw (addr, old, trace.8) refl in
+  let keep : (q : ℕ) → (q < sp + 112) ⊎ (sp + 120 ≤ q) → after.bytes q ≡ resumed.bytes q =
+    λ q out. rw effect ((stored_writes 8 (sp + 112) total resumed.bytes).keeps q omega) in
+  let top : after.register StoreSp ≡ sp = trace.7 in
+  let saved : readWord 8 (after.register StoreSp) after.bytes ≡ back =
+    ap (λ (addr : ℕ). readWord 8 addr after.bytes) top ∙ (load_cong 8 sp sp s.bytes after.bytes
+      (λ i ok. ap (◌% 256) (keep (sp + i) omega ∙ trace.9 (sp + i) omega)) ∙ word) in
+  let ret = encoderReturn after (entry + 1344) back saved user in
+  (ret, omega only (ret.2, top), rw effect (read_back (sp + 112) total resumed.bytes omega),
+    λ q low high. keep q omega ∙ trace.9 q omega, keep)
