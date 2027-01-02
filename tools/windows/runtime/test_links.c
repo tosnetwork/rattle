@@ -97,6 +97,16 @@ int main(int argc, char **argv) {
   EXPECT(0, REQUEST(3, 3));
   printf(
       "current_exe reopened the running Windows PE from another directory\n");
+  /* Check real UTF-16 conversion without contacting a network share. */
+  const wchar network[] = {92, 92, 's', 92, 'd', 92, 0x732b, 0};
+  const wchar other_base[] = {'Z', ':', 92, 'a', 0};
+  EXPECT(13, linux_path(iat, network, buf, sizeof buf));
+  if (!same_text(buf, "/unc:/s/d/猫"))
+    return 46;
+  EXPECT(7, win_path(iat, &state, buf, other_base, state.path_a));
+  for (u32 i = 0; i < 8; i++)
+    EXPECT(network[i], state.path_a[i]);
+  printf("UNC root and UTF-8 path round trip passed\n");
   /* Adapt vromanov ac1b43c499 test/faults.h:453-464. Only this process
    * sees the temporary directory under the workflow's scratch folder. */
   typedef i32(API * set_env)(const wchar *, const wchar *);

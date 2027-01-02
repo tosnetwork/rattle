@@ -363,12 +363,34 @@ static i64 convert_path(void **iat, struct state *st, const char *path,
     return -ENAMETOOLONG;
   u64 at = 0;
   const char *p = path;
+  /* /unc:/ is absolute to std and cannot collide with a legal local
+   * directory. Keep //name local as before. Require server and share. */
+  int share = n >= 6 && p[0] == '/' && p[1] == 'u' && p[2] == 'n' &&
+              p[3] == 'c' && p[4] == ':' && p[5] == '/';
+  if (share) {
+    u64 begin = 6;
+    for (u32 k = 0; k < 2; k++) {
+      u64 end = begin;
+      while (end < n && p[end] != '/') {
+        if (p[end] == '\\' || p[end] == '?')
+          return -EINVAL;
+        ++end;
+      }
+      if (end == begin ||
+          (p[begin] == '.' &&
+           (end == begin + 1 || (end == begin + 2 && p[begin + 1] == '.'))))
+        return -EINVAL;
+      if (!k && end == n)
+        return -EINVAL;
+      begin = end + 1;
+    }
+  }
   /* std takes a path apart at '/' alone. So a program that refuses ".." in a
      name that it was given wouldn't see one next to a '\\', which Windows takes
      for a separator too. Nor would it see a colon, which on Windows names a
      hidden stream of a file. Neither gets through here. */
   for (u64 i = 0; i < n; i++) {
-    if (p[i] == ':' &&
+    if (p[i] == ':' && !(share && i == 4) &&
         !(i == 1 && ((p[0] | 0x20) >= 'a' && (p[0] | 0x20) <= 'z')))
       return -EINVAL;
     if (p[i] == '.' && p[i + 1] == '.') {
@@ -378,7 +400,11 @@ static i64 convert_path(void **iat, struct state *st, const char *path,
         return -EINVAL;
     }
   }
-  if (p[0] == '/') {
+  if (share) {
+    out[at++] = '\\';
+    out[at++] = '\\';
+    p += 6;
+  } else if (p[0] == '/') {
     /* On Linux "//x" is "/x", and on Windows another computer's share. */
     while (p[1] == '/' || p[1] == '\\')
       p++;
@@ -478,10 +504,11 @@ static i64 linux_path(void **iat, const wchar *w, char *buf, u64 size) {
     }
   }
   if (share) {
-    if (size < 4)
+    if (size < 7)
       return -ERANGE;
-    buf[at++] = '\\';
-    buf[at++] = '\\';
+    const char *prefix = "/unc:/";
+    while (*prefix)
+      buf[at++] = *prefix++;
   } else if (w[0] && w[1] == ':') {
     if (size < 4)
       return -ERANGE;
@@ -498,10 +525,7 @@ static i64 linux_path(void **iat, const wchar *w, char *buf, u64 size) {
   for (u64 i = from; i < at; i++) {
     if (buf[i] != '\\')
       continue;
-    if (share)
-      share = 0; /* Keep the separator between server and share. */
-    else
-      buf[i] = '/';
+    buf[i] = '/';
   }
   if (at > 2 && buf[at - 1] == '/')
     buf[--at] = 0;

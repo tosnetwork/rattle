@@ -34,6 +34,16 @@ static i32 API narrow(u32 cp, u32 flags, const wchar *w, i32 units, char *out,
   } while (w[i++]);
   return i;
 }
+static i32 API widen(u32 cp, u32 flags, const char *s, i32 units, wchar *out,
+                     i32 room) {
+  i32 i = 0;
+  do {
+    if (i >= room)
+      return 0;
+    out[i] = (u8)s[i];
+  } while (s[i++]);
+  return i;
+}
 static char text[LINK_PATH_BYTES + 1];
 static i64 read_self(u64 cap) {
   return read_link(iat, &st, -77, "/proc/self/exe", text, cap);
@@ -45,19 +55,34 @@ static int round_trip(const char *input, const char *expected) {
   if (read_self(sizeof text) != n || text[n] != '!')
     return 0;
   text[n] = 0;
-  return same_text(text, expected);
+  if (text[0] != '/' || !same_text(text, expected))
+    return 0;
+  const wchar base[] = {'Z', ':', 92, 'b', 0};
+  const char *name = input;
+  if (input[0] == '/' && input[2] == '?') {
+    name += 4;
+    if (name[0] == 'U')
+      name = "//srv/share/x";
+  }
+  if (win_path(iat, &st, text, base, st.path_a) != (i64)cstrlen(name))
+    return 0;
+  for (u32 i = 0; name[i]; i++)
+    if (st.path_a[i] != (name[i] == '/' ? 92 : (u8)name[i]))
+      return 0;
+  return 1;
 }
 int main(void) {
   st.file_kernel = &st;
+  iat[SLOT_MultiByteToWideChar] = widen;
   iat[SLOT_GetProcAddress] = lookup;
   iat[SLOT_WideCharToMultiByte] = narrow;
   if (!round_trip("C:/A B/run.exe", "/c/A B/run.exe"))
     return 1;
   if (!round_trip("//?/D:/bin/x", "/d/bin/x"))
     return 2;
-  if (!round_trip("//srv/share/bin/x", "\\\\srv\\share/bin/x"))
+  if (!round_trip("//srv/share/bin/x", "/unc:/srv/share/bin/x"))
     return 3;
-  if (!round_trip("//?/UNC/srv/share/x", "\\\\srv\\share/x"))
+  if (!round_trip("//?/UNC/srv/share/x", "/unc:/srv/share/x"))
     return 4;
   text[2] = '!';
   if (read_self(2) != 2 || text[2] != '!' || read_self(0) != -EINVAL)
@@ -77,5 +102,11 @@ int main(void) {
     return 8;
   if (read_link(iat, &st, -77, "/proc/self/executable", text, 3) != -EBADF)
     return 9;
+  const char *bad[] = {"/unc:/",       "/unc:/srv",
+                       "/unc:/srv/",   "/unc:/./disk",
+                       "/unc:/?/disk", "/unc:/srv/share/file:stream"};
+  for (int i = 0; i < 6; i++)
+    if (win_path(iat, &st, bad[i], 0, st.path_a) != -EINVAL)
+      return 10;
   return 0;
 }
