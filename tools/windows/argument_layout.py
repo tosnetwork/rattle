@@ -544,7 +544,7 @@ def end_claim(data, index, entry):
     params = " ".join(f"b{i}" for i in range(12))
     reads = ", ".join(f"after (p.base + {pc + i})" for i in range(12))
     proofs = ",\n      ".join(
-        f"kept (p.base + {pc + i}) lo high omega ∙ stable {i} omega"
+        f"kept (p.base + {pc + i}) omega omega ∙ stable {i} omega"
         f" ∙ loaded {1521 + i} (inr (inr (omega, omega))) ∙ b{i}"
         for i in range(12)
     )
@@ -560,17 +560,17 @@ argEnd{index}Paths : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → 215 ≤ room → (calls : StartCalls sample{index} p) → (prior : StoreCore)
   → ((i : ℕ) → i < 5 → prior.bytes (p.base + ({call} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({call} + i)))
-{call_source}  → 8 ≤ prior.register StoreSp → prior.register StoreSp + 8 < 2 ^ 64
-  → (p.base + {pc + 12} ≤ prior.register StoreSp - 8) ⊎ (prior.register StoreSp ≤ p.base + {pc})
+{call_source}  → 16 ≤ prior.register StoreSp → prior.register StoreSp + 8 < 2 ^ 64
+  → (p.base + {pc + 12} ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp ≤ p.base + {pc})
   → ((i : ℕ) → i < 12 → prior.bytes (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
 {source}  → (cs : List ArgPoint) (limit : ℕ)
   → 0 < prior.register Store13 → prior.register Store13 ≤ limit → limit + 4 < 2 ^ 64
   → (p.base + {pc + 12} ≤ prior.register Store13) ⊎ (limit ≤ p.base + {pc})
   → p.base + {entry} + 1532 < 2 ^ 47
-  → (prior.register StoreSp + 8 ≤ prior.register Store13) ⊎ (limit ≤ prior.register StoreSp - 8)
+  → (prior.register StoreSp + 8 ≤ prior.register Store13) ⊎ (limit ≤ prior.register StoreSp - 16)
   → let s = encoderEnter prior (p.base + {entry}) in
-    let after = (encodeState cs s limit).bytes in
+    let after = (scratchState cs s limit).bytes in
     (◌≡◌ {{A = List ℕ}} [ {call_reads} ] [ 232, 243, 2, 0, 0 ])
     × encoderCalls prior (p.base + {entry})
     × (readWord 8 (prior.register StoreSp) s.bytes ≡ readWord 8 (prior.register StoreSp) prior.bytes)
@@ -579,29 +579,28 @@ argEnd{index}Paths : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
     × encodeToConvert cs s limit (p.base + {entry})
 argEnd{index}Paths room source p d a enough calls prior atCall c0 c1 c2 c3 c4 space stack disjoint before {params} cs limit pos lo high apart user slots =
   let s = encoderEnter prior (p.base + {entry}) in
-  let push = encodePush prior (p.base + {entry}) space user in
+  let push = encodePush prior (p.base + {entry}) omega user in
   let sp : s.register StoreSp ≡ prior.register StoreSp - 8 = refl in
   let reg : s.register Store13 ≡ prior.register Store13 = refl in
   let stable : (i : ℕ) → i < 12 → s.bytes (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)) =
     λ i valid. push.3 (p.base + ({pc} + i)) omega ∙ before i valid in
   let dst = s.register Store13 in
-  let mem = s.bytes in
   let loaded = argFetch{index} room source p d a enough calls in
-  let kept = encodeOutside cs dst limit 0 mem in
-  let after = (encodeLoop cs dst limit 0 mem).1 in
+  let kept = scratchOutside cs s limit omega lo high omega in
+  let after = (scratchState cs s limit).bytes in
   let addr1529 : p.base + {entry} + 1529 ≡ p.base + {pc + 8} = omega in
   let addr1532 : p.base + {entry} + 1532 ≡ p.base + {pc + 11} = omega in
-  let ok = kept (p.base + {pc + 8}) lo high omega ∙ stable 8 omega
+  let ok = kept (p.base + {pc + 8}) omega omega ∙ stable 8 omega
     ∙ loaded 1529 (inr (inr (omega, omega))) ∙ b8 in
-  let bad = kept (p.base + {pc + 11}) lo high omega ∙ stable 11 omega
+  let bad = kept (p.base + {pc + 11}) omega omega ∙ stable 11 omega
     ∙ loaded 1532 (inr (inr (omega, omega))) ∙ b11 in
   (rw ({call_proofs}) argCall{index}Code, push.0, push.2,
     encodeEnd [ {reads} ] (rw ({proofs}) argEnd{index}Code),
     encodeRetByte after (p.base + {entry}) cs dst limit
       (ap after addr1529 ∙ ok)
       (ap after addr1532 ∙ bad),
-    encodeToCaller cs s limit (p.base + {entry}) lo high omega user omega push.1)
+    encodeToCaller cs s limit (p.base + {entry}) omega lo high omega user omega push.1)
 """
 
 

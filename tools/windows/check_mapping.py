@@ -357,6 +357,7 @@ def check(
                     model += (PROJECT / "EncoderScratch.antt").read_text(
                         encoding="utf-8"
                     )
+                    model += (PROJECT / "ScratchLoop.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,
