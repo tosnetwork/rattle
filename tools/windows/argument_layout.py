@@ -674,7 +674,9 @@ def measure_claim(data, index, entry):
         988: (3, "[ 0x49, 0x8b, 0x0e ]"),
         1011: (5, "[ 0x48, 0x89, 0x4c, 0x24, 96 ]"),
     }
+    resume = {1006: (5, "envGateCode"), 1021: (21, "envCode")}
     blocks = (
+        *((start, *block) for start, block in resume.items()),
         *((start, *block) for start, block in preparation.items()),
         *(
             (
@@ -709,11 +711,25 @@ def measure_claim(data, index, entry):
 {name}Next : measureBack {sites[start]} ≡ {start + size}
 {name}Next = refl
 """)
+        if start == 1006:
+            gate = ", ".join(f"prior.bytes (p.base + {entry + i})" for i in offsets)
+            before = ",\n      ".join(
+                f"stable {i} (inl (omega, omega)) ∙ loaded {i} (inr (inl (omega, omega))) ∙ m{i}"
+                for i in offsets
+            )
+            claims.append(f"      × (◌≡◌ {{A = List ℕ}} [ {gate} ] envGateCode)")
+            terms.append(f"    rw ({before}) {name}")
         reads, proofs = [], []
         for i in offsets:
             q = f"(p.base + {entry + i})"
             params.append(f"m{i}")
             premises.append(f"  → source.byte {entry + i} ≡ {data[entry + i]}\n")
+            if start in resume:
+                reads.append(f"returned.bytes {q}")
+                proofs.append(
+                    f"outside {q} omega ∙ stable {i} (inl (omega, omega)) ∙ loaded {i} (inr (inl (omega, omega))) ∙ m{i}"
+                )
+                continue
             if start in preparation or start in sites:
                 phase = "prior" if start in preparation else "caller"
                 reads.append(f"{phase}.bytes {q}")
@@ -741,7 +757,7 @@ def measure_claim(data, index, entry):
 argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p) → (site : MeasureSite) (prior : StoreCore)
-  → ((i : ℕ) → ((967 ≤ i) × (i < 1021)) ⊎ ((1331 ≤ i) × (i < 1533)) → prior.bytes (p.base + ({entry} + i))
+  → ((i : ℕ) → ((967 ≤ i) × (i < 1042)) ⊎ ((1331 ≤ i) × (i < 1533)) → prior.bytes (p.base + ({entry} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
 {"".join(premises)}  → source.byte {ret} ≡ {data[ret]}
   → (src : ArgSpan prior.bytes)
@@ -762,6 +778,7 @@ argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
     let inner = measureEnter s (p.base + {entry}) in
     let done = measureDone s (p.base + {entry}) (argDecode span.units) in
     let after = encoderPop done (p.base + {entry} + 1529) in
+    let returned = encoderPop (measureAdd after) (p.base + {ret}) in
     measureResult s (p.base + {entry}) span
 {checks}
       × measureInvoked caller back (measureDisp site) (p.base + {entry} + 1331)
@@ -772,6 +789,10 @@ argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       × ((encoderPop (measureAdd after) (p.base + {ret})).register StoreSp ≡ prior.register StoreSp)
       × ((encoderPop (measureAdd after) (p.base + {ret})).bytes
           ≡ measureOne site (p.base + {entry}) (prior.register StoreSp) (prior.register StoreCx) (argDecode src.units) prior.bytes)
+      × (returned.register StoreSi ≡ prior.register StoreSi)
+      × (site ≡ measureEnv → 0 < prior.register StoreSi → prior.register StoreSi < 2 ^ 64
+          → (src.end ≤ prior.register StoreSp + 96) ⊎ (prior.register StoreSp + 112 ≤ src.start)
+          → measureCycle prior returned (p.base + {entry}) src)
 argMeasureRun{index} room source p d a enough calls site prior stable {" ".join(params)} retByte src frame above user address ptr input apart code fits =
   let loaded = argFetch{index} room source p d a enough calls in
   let entry = p.base + {entry} in
@@ -798,12 +819,25 @@ argMeasureRun{index} room source p d a enough calls site prior stable {" ".join(
   let leave = measureLeave s entry span back trace omega word (omega only (target.2, user)) in
   let memory = measureMemory site caller entry span omega trace fits prior.bytes (prior.register StoreCx)
     (rw top prepared.1) in
+  let returned = encoderPop (measureAdd (measureResume s entry (argDecode src.units))) (entry + 1344) in
+  let result : returned.bytes ≡ measureOne site entry (prior.register StoreSp) (prior.register StoreCx)
+      (argDecode src.units) prior.bytes =
+    memory ∙ ap (λ (base : ℕ). measureOne site entry base (prior.register StoreCx) (argDecode src.units) prior.bytes) top in
+  let outside : (q : ℕ) → (q < prior.register StoreSp - 16) ⊎ (prior.register StoreSp + 112 ≤ q)
+      → returned.bytes q ≡ prior.bytes q =
+    λ q out. ap (λ (m : ℕ → ℕ). m q) result
+      ∙ measureUntouched site entry (prior.register StoreSp) (prior.register StoreCx)
+          (argDecode src.units) prior.bytes frame above q omega omega ∙ measureSaveKeeps site (prior.register StoreSp) (prior.register StoreCx) prior.bytes q omega in
+  let count : returned.register StoreSi ≡ prior.register StoreSi = measureSi site prior entry in
   (trace,
 {evidence},
     invoke, leave, leave.4 (p.base + {ret}) omega ∙ trace.9 (p.base + {ret}) omega
       ∙ same 1344 omega omega ∙ loaded 1344 (inr (inr (omega, omega))) ∙ retByte,
-    cursor, prepared.1, leave.1 ∙ sp ∙ top,
-    memory ∙ ap (λ (base : ℕ). measureOne site entry base (prior.register StoreCx) (argDecode src.units) prior.bytes) top)
+    cursor, prepared.1, leave.1 ∙ sp ∙ top, result, count,
+    λ env pos small out. measureCycleRun prior returned entry src frame above (leave.1 ∙ sp ∙ top) count
+      (result ∙ ap (λ (kind : MeasureSite). measureOne kind entry (prior.register StoreSp)
+        (prior.register StoreCx) (argDecode src.units) prior.bytes) env)
+      (sym (ap (λ (kind : MeasureSite). inputPointer (measureInput kind) prior) env) ∙ ptr) pos small input out)
 """
     )
 
