@@ -9,6 +9,7 @@ from struct import unpack_from
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from acceptance import check_runtime_imports
 from winuser import GAPS, HERE, claims, extract, inventory, observe_stack, project
 
 
@@ -17,6 +18,18 @@ class CoverageTests(unittest.TestCase):
     def test_native_guard(self):
         with self.assertRaisesRegex(ValueError, "requires 64-bit Windows"):
             observe_stack((67108864, 0x3000, 4))
+
+    def test_runtime_prefix(self):
+        iat = 4096
+        slots = {iat + n: pair for n, pair in inventory().items()}
+        slots[iat + 512] = ("kernel32.dll", "VirtualAlloc")
+        check_runtime_imports(slots, iat)
+        for offset in (55 * 8, 59 * 8, 61 * 8, 63 * 8):
+            with (
+                self.subTest(offset=offset),
+                self.assertRaisesRegex(ValueError, "unexpected runtime import order"),
+            ):
+                check_runtime_imports({**slots, iat + offset: slots[iat]}, iat)
 
     def test_partition(self):
         slots = inventory()

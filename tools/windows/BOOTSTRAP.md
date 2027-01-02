@@ -82,8 +82,13 @@ copy includes an explicit Windows target declaration. Each program must
 exit successfully with the exact expected output.
 
 The PE layout test checks the console layout, entry
-point, permissions, import descriptors and address tables. The runtime
-initializes its own pointers. This layout has no base relocation directory.
+point, permissions, import descriptors and address tables. For images with
+the pinned runtime, the [OpenRattle ordered-import check](https://github.com/openrattleorg/rattle/blob/5d5a6c028b/rattle/tests/windows/check_mapped.py#L129-L141)
+is adapted to compare the 60 runtime slots against the source inventory
+used by WinUser. The check includes the gaps between DLLs and the final
+null slot. Extra application DLLs may follow. Swapping ExitProcess and
+VirtualAlloc in both the lookup and address tables must fail even though
+the two copies still agree. The runtime initializes its own pointers. This layout has no base relocation directory.
 The seed may emit four sections. Later stages and bank images must include
 a fifth, read-only resource section with the exact application manifest.
 The manifest opts into long paths on hosts with LongPathsEnabled set.
