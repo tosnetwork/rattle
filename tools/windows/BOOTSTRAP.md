@@ -222,6 +222,10 @@ same Windows stage-three compiler builds an ELF file locally. No ELF
 execution, Linux host or WSL is required. The workflow pins the
 [Qubitpage comparator](https://github.com/qubitpage/rattle-windows/blob/31a6c67d5a/rattle/tests/windows/proof/same_code.py)
 and installs its hash-checked wheels in a separate Windows x64 environment.
+It downloads only the script from the pinned commit because Git for
+Windows rejects reserved names elsewhere in that repository even during
+sparse checkout. The driver checks the normalized source digest before
+passing the same bytes to the isolated interpreter.
 
 Dev, Baseline and O3 must match 129, 132 and 130 functions respectively.
 The only exceptions are the eight named platform routines listed in
