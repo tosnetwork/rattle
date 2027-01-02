@@ -97,6 +97,10 @@ int main(void) {
   attr = FILE_ATTRIBUTE_DIRECTORY;
   if (attempt(0) != -EISDIR || cuts)
     return 8;
+  attr = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
+  tag = 0xa000000c;
+  if (attempt(O_NOFOLLOW) != -ELOOP || cuts || closes != 1)
+    return 13;
   attr = 0;
   tag = 0xa000000c;
   if (attempt(O_NOFOLLOW | O_WRONLY) != -ELOOP || cuts || closes != 1)

@@ -512,6 +512,7 @@ static int is_link_at(void **iat, const wchar *path) {
   return is;
 }
 
+static i64 real_directory(void **iat, const wchar *path, u32 attrs);
 static i64 truncate_open(void **iat, struct state *st, HANDLE h, u32 flags);
 
 static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
@@ -532,8 +533,14 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
     return -ENOTDIR;
   if ((flags & O_DIRECTORY) && !exists)
     return -ENOENT;
-  if (is_dir && (flags & (O_ACCMODE | O_TRUNC)) && !(flags & O_PATH))
+  if (is_dir && (flags & (O_ACCMODE | O_TRUNC)) && !(flags & O_PATH)) {
+    if (flags & O_NOFOLLOW) {
+      i64 directory = real_directory(iat, w, attributes);
+      if (directory <= 0)
+        return directory < 0 ? directory : -ELOOP;
+    }
     return -EISDIR;
+  }
 
   u32 access = 0;
   if (flags & O_PATH)
@@ -1362,9 +1369,9 @@ static i64 remove_denied(void **iat, struct state *st, int dir) {
   return result;
 }
 
-/* A directory symlink or junction is a link for rename. If the tag
- * cannot be read, refuse the replacement rather than guessing its kind. */
-static i64 rename_directory(void **iat, const wchar *path, u32 attrs) {
+/* A directory symlink or junction is a link for rename and O_NOFOLLOW.
+ * Propagate tag lookup errors to the caller. */
+static i64 real_directory(void **iat, const wchar *path, u32 attrs) {
   if (!(attrs & FILE_ATTRIBUTE_DIRECTORY))
     return 0;
   if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
@@ -1395,10 +1402,10 @@ static i64 rename_name(void **iat, struct state *st, int replace, u32 units) {
   u32 to = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
   int both = from != 0xffffffffu && to != 0xffffffffu;
   if (replace && both) {
-    i64 source = rename_directory(iat, st->path_a, from);
+    i64 source = real_directory(iat, st->path_a, from);
     if (source < 0)
       return source;
-    i64 target = rename_directory(iat, st->path_b, to);
+    i64 target = real_directory(iat, st->path_b, to);
     if (target < 0)
       return target;
     if (source != target)

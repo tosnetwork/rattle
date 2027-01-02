@@ -105,6 +105,7 @@ int main(int argc, char **argv) {
   if (attrs == 0xffffffffu || !(attrs & FILE_ATTRIBUTE_READONLY))
     return 31;
   EXPECT(0, REQUEST(88, (i64) "full", (i64) "folder-link"));
+  EXPECT(-ELOOP, REQUEST(2, (i64) "folder-link", O_NOFOLLOW | O_TRUNC));
   EXPECT(0, REQUEST(87, (i64) "folder-link"));
   EXPECT(-EISDIR, REQUEST(87, (i64) "full"));
   EXPECT(-ENOTEMPTY, REQUEST(84, (i64) "full"));
