@@ -87,14 +87,22 @@ pub data Register : Type 0 where
   Rsp : Register
   Rbp : Register
 """
-        + ("  Rdi : Register\n  R13 : Register\n" if stores else "")
+        + (
+            "  Rcx : Register\n  Rdi : Register\n  R8 : Register\n  R9 : Register\n  R13 : Register\n"
+            if stores
+            else ""
+        )
         + """
 abbrev register_number : Register → ℕ
 register_number Rax = 0
 register_number Rsp = 4
 register_number Rbp = 5
 """
-        + ("register_number Rdi = 7\nregister_number R13 = 13\n" if stores else "")
+        + (
+            "register_number Rcx = 1\nregister_number Rdi = 7\nregister_number R8 = 8\nregister_number R9 = 9\nregister_number R13 = 13\n"
+            if stores
+            else ""
+        )
         + """
 pub data ℤ : Type 0 where
   pos : ℕ → ℤ

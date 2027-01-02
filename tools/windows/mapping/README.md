@@ -928,3 +928,47 @@ after writing. The loop uses the fixed template and proves agreement
 with argPayload. Its terminating NUL still uses the explicit zero case.
 This projection does not model a general instruction decoder or derive
 the decoded input from execution of the UTF-16 reader.
+
+### UTF-16 reader and surrogate lookahead
+
+[EncoderRead.antt](EncoderRead.antt) checks the 67 bytes starting at
+entry + 1347. The fixed MOVZX, AND and CMP projection uses the loaded
+immediates to recognize a high surrogate. Only that path needs a second
+word. The unsigned 32-bit difference from 0xdc00 selects a low half
+when it is at most 1023. The SHL and LEA projection then combines the
+two halves. Both short branches and the pair path meet at entry + 1414.
+
+The generated argReader claim takes a stable terminated ArgSpan.
+For its decoded list the projected EDX values agree with argDecode.
+RCX advances four bytes for a pair and two for a lone unit. A failed
+lookahead leaves the next word available. At the terminator the proof
+allows any unused lookahead value and requires only the final two bytes.
+
+[LiveReader.antt](LiveReader.antt) uses this snapshot proof as a
+reference. At each reachable character it fetches the reader instructions
+and the input words from memory after previous writes, including the
+temporary width slot. A successful guard passes that new memory to the
+next step. The failed guard returns zero with the current memory, including
+any completed prefix. It imposes no further read on that path.
+
+The generated claim starts before the projected CALL. Both the input
+span and the reader block must miss the output range, the pushed return
+address and the temporary width slot. Under these conditions the CALL
+preserves the input and code. The live trace and the return proof use
+the same decoded points and post-CALL state. The input span is supplied
+by the caller. Establishing the RCX binding and OS access rights remains
+separate.
+
+### Encoder input registers
+
+The linked reader claim now begins at entry + 577. It checks the two
+MOV instructions and the relative CALL. The projected machine copies
+R13 into R8 and loads R9 from eight bytes at RSP + 96. This displacement
+includes the return address of convert and the frame's 88-byte offset
+for the limit. The eight-byte read must fit without address wrap.
+
+The projection preserves RCX across both moves and the CALL. The live
+reader uses RCX, R8 and R9 from the resulting state. The caller must
+supply a terminated span starting at the incoming RCX and a matching
+limit word. This does not establish stack read permissions or the
+origin of the pointer before convert.

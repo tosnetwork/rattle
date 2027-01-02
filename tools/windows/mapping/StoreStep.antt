@@ -197,3 +197,20 @@ encoderCall s entry room user =
   let ok : IsUserAddress (displace (entry + 590) 755) = rw dest user in
   let top : s.register Rsp - 8 + 8 ≡ s.register Rsp = omega in
   ((ok, room), dest, top, refl, refl)
+
+-- convert has already stored the output pointer and advanced RDI.
+-- Its return address places the allocation limit at [RSP + 96].
+abbrev pub encoderSetup : Core → ℕ → Core
+encoderSetup prior entry =
+  let dst = execute (Mov R8 (Reg R13)) (entry + 580) 0 prior in
+  execute (Mov R9 (Mem (record { base = Rsp; offset = pos 96 }))) (entry + 585) 0 dst
+
+pub encoderInputs : (prior : Core) (entry : ℕ)
+  → prior.register Rsp + 104 ≤ 2 ^ 64
+  → let s = encoderEnter (encoderSetup prior entry) entry in
+    (s.register Rcx ≡ prior.register Rcx)
+      × (s.register R8 ≡ prior.register R13)
+      × (s.register R9 ≡ load 8 (prior.register Rsp + 96) prior.bytes)
+encoderInputs prior entry room =
+  let addr : wrap (prior.register Rsp + 96) ≡ prior.register Rsp + 96 = omega in
+  (refl, refl, rw addr refl)

@@ -567,3 +567,101 @@ class WinCallTests(unittest.TestCase):
             b"`bitsMatch`",
             b"TypeMismatch",
         )
+
+    def reject_reader(self, offset, value, claim=b"`argReader0Code`"):
+        from argument_layout import reader_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return reader_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.reader_claim", changed),
+            b"Lib.antt:",
+            claim,
+        )
+
+    def test_reader_mask(self):
+        self.reject_reader(1361, 0xF8)
+
+    def test_reader_low_range(self):
+        self.reject_reader(1387, 0xFE)
+
+    def test_reader_pair_advance(self):
+        self.reject_reader(1413, 4)
+
+    def test_reader_skip(self):
+        self.reject_reader(1392, 20)
+
+    def test_reader_input_overlap(self):
+        self.reject_fragment(
+            "LiveReader.antt",
+            "(end ≤ dst) ⊎ (limit ≤ pos)",
+            "(end ≤ dst + 1) ⊎ (limit ≤ pos)",
+            b"`liveRun`",
+        )
+
+    def test_reader_stack_overlap(self):
+        self.reject_fragment(
+            "LiveReader.antt",
+            "(end ≤ sp - 8) ⊎ (sp ≤ pos)",
+            "(end ≤ sp - 7) ⊎ (sp ≤ pos)",
+            b"`liveRun`",
+        )
+
+    def test_reader_failure_prefix(self):
+        self.reject_fragment(
+            "LiveReader.antt",
+            "≡ (0, mem)",
+            "≡ (0, λ _. 0)",
+            b"`liveRun`",
+            b"TypeMismatch",
+        )
+
+    def test_reader_call_overlap(self):
+        from argument_layout import reader_claim
+
+        def changed(data, index, entry):
+            original = reader_claim(data, index, entry)
+            altered = original.replace(
+                "prior.register StoreSp ≤ span.start",
+                "prior.register StoreSp - 1 ≤ span.start",
+            )
+            self.assertNotEqual(original, altered)
+            return altered
+
+        self.reject_model(
+            patch("argument_layout.reader_claim", changed),
+            b"Lib.antt:",
+            b"`argReader0`",
+            b"TacticRefused",
+        )
+
+    def test_setup_destination(self):
+        self.reject_reader(579, 0xE0, b"`argSetup0Code`")
+
+    def test_setup_limit_slot(self):
+        self.reject_reader(584, 88, b"`argSetup0Code`")
+
+    def test_setup_register(self):
+        self.reject_reader(582, 0x44, b"`argSetup0Code`")
+
+    def test_setup_missing_limit(self):
+        from argument_layout import reader_claim
+
+        def changed(data, index, entry):
+            original = reader_claim(data, index, entry)
+            altered = original.replace(
+                "readWord 8 (prior.register StoreSp + 96)",
+                "readWord 8 (prior.register StoreSp + 88)",
+            )
+            self.assertNotEqual(original, altered)
+            return altered
+
+        self.reject_model(
+            patch("argument_layout.reader_claim", changed),
+            b"Lib.antt:",
+            b"`argReader0`",
+        )

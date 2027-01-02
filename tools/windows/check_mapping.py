@@ -339,7 +339,7 @@ def check(
                     model = mount_call(win_call, root) + model
                     model = (
                         "from WindowsMapping.Stack use read_back, wrap as encodeWrap\n"
-                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult, decodeAdvance, nextDi, advanceDi, nextDiFits, Rsp as StoreSp, convertOK, convertBad, convertSuccess, convertFailure, encoderEnter, encoderCall, encoderCalls, encoderPop, encoderReturns, encoderReturn, set_register as encodeSet\n"
+                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rcx as StoreCx, R8 as Store8, R9 as Store9, encoderSetup, encoderInputs, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult, decodeAdvance, nextDi, advanceDi, nextDiFits, Rsp as StoreSp, convertOK, convertBad, convertSuccess, convertFailure, encoderEnter, encoderCall, encoderCalls, encoderPop, encoderReturns, encoderReturn, set_register as encodeSet\n"
                         "from Prim.Native.Nat use zero, suc\n"
                         "from native.Nat use div-div-eq-div-mul, pow-succ'\n"
                         "from std.Option use some\n" + model
@@ -350,6 +350,7 @@ def check(
                     model += (PROJECT / "Vector.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Utf16.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Payload.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "EncoderRead.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Table.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "StoreBridge.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "EncodeLoop.antt").read_text(encoding="utf-8")
@@ -359,6 +360,7 @@ def check(
                     )
                     model += (PROJECT / "EncoderBits.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "ScratchLoop.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "LiveReader.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,
