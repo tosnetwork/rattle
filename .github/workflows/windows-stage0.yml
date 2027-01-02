@@ -86,6 +86,10 @@ jobs:
         if: env.LINK_DRIVER == 'true'
         shell: pwsh
         run: ./tools/windows/arm_control_image.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
+      - name: Check the linked ARM64 branches against Rattle byte comparisons
+        if: env.LINK_DRIVER == 'true'
+        shell: pwsh
+        run: ./tools/windows/arm_branches.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
       - name: Generate Windows ARM64 compiler driver MIR
         if: env.DRIVER == 'true'
         shell: pwsh

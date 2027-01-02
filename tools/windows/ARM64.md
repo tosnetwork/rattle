@@ -222,6 +222,22 @@ the three synchronous API models remain trusted. This check is specific
 to the count fixture and its frame layout. It does not establish a
 general correspondence between the control-flow and machine models.
 
+### Check both linked count branches against byte comparisons
+
+```powershell
+./tools/windows/arm_branches.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+```
+
+After the count build, apply the pinned [comparison theorems](https://github.com/drussilla/rattle/blob/8d3ca7598c/arm64-model/arm64-mir/src/Compare.antt)
+to instruction pairs at byte offsets 36 and 196 from the entry.
+The two source predicates are `result == 21` and `i <= n`. Under the
+assumption that X1 and X0 hold the respective byte operands, B.NE
+and B.HI take the opposite decisions and target offsets 80 and 264
+when the comparison starts at the indicated address. The proof
+checks the linked instruction words and rejects a claimed loop
+exit one instruction early. The choice of sites and predicates is
+manual. The proof does not derive the register inputs from the source.
+
 ### Compile the Windows standard library to MIR
 
 The linked driver also checks the seven standard library crates and a
