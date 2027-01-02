@@ -669,7 +669,13 @@ argScratch{index} room source p d a enough calls mem stable {params}
 def measure_claim(data, index, entry):
     """Check each measure call, both pushes and the fetches through both returns."""
     sites = {971: "measureArg", 991: "measurePath", 1016: "measureEnv"}
+    preparation = {
+        967: (4, "[ 0x49, 0x8b, 0x0c, 0xf6 ]"),
+        988: (3, "[ 0x49, 0x8b, 0x0e ]"),
+        1011: (5, "[ 0x48, 0x89, 0x4c, 0x24, 96 ]"),
+    }
     blocks = (
+        *((start, *block) for start, block in preparation.items()),
         *(
             (
                 start,
@@ -708,10 +714,13 @@ def measure_claim(data, index, entry):
             q = f"(p.base + {entry + i})"
             params.append(f"m{i}")
             premises.append(f"  → source.byte {entry + i} ≡ {data[entry + i]}\n")
-            if start in sites:
-                reads.append(f"caller.bytes {q}")
+            if start in preparation or start in sites:
+                phase = "prior" if start in preparation else "caller"
+                reads.append(f"{phase}.bytes {q}")
+                keep = "" if start in preparation else f"kept {q} omega ∙ "
                 proofs.append(
-                    f"stable {i} (inl (omega, omega)) ∙ loaded {i} (inr (inl (omega, omega))) ∙ m{i}"
+                    keep
+                    + f"stable {i} (inl (omega, omega)) ∙ loaded {i} (inr (inl (omega, omega))) ∙ m{i}"
                 )
                 continue
             phase = "s" if start == 1331 else "after" if start == 1339 else "inner"
@@ -731,20 +740,24 @@ def measure_claim(data, index, entry):
         + f"""
 argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
-  → 215 ≤ room → (calls : StartCalls sample{index} p) → (site : MeasureSite) (caller : StoreCore)
-  → ((i : ℕ) → ((971 ≤ i) × (i < 1021)) ⊎ ((1331 ≤ i) × (i < 1533)) → caller.bytes (p.base + ({entry} + i))
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (site : MeasureSite) (prior : StoreCore)
+  → ((i : ℕ) → ((967 ≤ i) × (i < 1021)) ⊎ ((1331 ≤ i) × (i < 1533)) → prior.bytes (p.base + ({entry} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
 {"".join(premises)}  → source.byte {ret} ≡ {data[ret]}
-  → (original : ArgSpan caller.bytes)
-  → (frame : 16 ≤ caller.register StoreSp) → caller.register StoreSp + 112 ≤ 2 ^ 64
+  → (src : ArgSpan prior.bytes)
+  → (frame : 16 ≤ prior.register StoreSp) → (above : prior.register StoreSp + 112 ≤ 2 ^ 64)
   → p.base + {entry} + 1532 < 2 ^ 47
-  → caller.register StoreCx ≡ original.start
-  → (input : (original.end ≤ caller.register StoreSp - 16) ⊎ (caller.register StoreSp ≤ original.start))
-  → (p.base + {entry + 1533} ≤ caller.register StoreSp - 16) ⊎ (caller.register StoreSp ≤ p.base + {entry + 1331})
-  → argMeasure (argDecode original.units) < 2 ^ 64
-  → (p.base + {ret} < caller.register StoreSp + 104) ⊎ (caller.register StoreSp + 112 ≤ p.base + {ret})
-  → let s = measureFrom site caller (p.base + {entry}) in
-    let span = measureSpan site caller (p.base + {entry}) original frame input in
+  → measureRoom (measureInput site) prior
+  → inputPointer (measureInput site) prior ≡ src.start
+  → (input : (src.end ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp ≤ src.start))
+  → (apart : (src.end ≤ prior.register StoreSp + 96) ⊎ (prior.register StoreSp + 104 ≤ src.start))
+  → (p.base + {entry + 1533} ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp + 112 ≤ p.base + {entry + 967})
+  → argMeasure (argDecode src.units) < 2 ^ 64
+  → let caller = measureCaller site prior (p.base + {entry}) in
+    let original = measureOriginal site prior (p.base + {entry}) above src apart in
+    let top = (measurePrepare site prior (p.base + {entry}) above).0 in
+    let s = measureFrom site caller (p.base + {entry}) in
+    let span = measureSpan site caller (p.base + {entry}) original (omega only (top, frame)) (omega only (top, frame, input)) in
     let back = p.base + {entry} + measureBack site in
     let inner = measureEnter s (p.base + {entry}) in
     let done = measureDone s (p.base + {entry}) (argDecode span.units) in
@@ -754,34 +767,43 @@ argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       × measureInvoked caller back (measureDisp site) (p.base + {entry} + 1331)
       × measureExit s (p.base + {entry}) span back
       × ((measureAdd after).bytes (p.base + {ret}) ≡ 0xc3)
-      × ((encoderPop (measureAdd after) (p.base + {ret})).register StoreSp ≡ caller.register StoreSp)
-      × ((mem : ℕ → ℕ) (cursor : ℕ)
-        → caller.bytes ≡ measureSave site (caller.register StoreSp) cursor mem
-        → (encoderPop (measureAdd after) (p.base + {ret})).bytes
-          ≡ measureOne site (p.base + {entry}) (caller.register StoreSp) cursor (argDecode span.units) mem)
-argMeasureRun{index} room source p d a enough calls site caller stable {" ".join(params)} retByte original frame above user cursor input code fits separate =
+      × (caller.register StoreCx ≡ src.start)
+      × (caller.bytes ≡ measureSave site (prior.register StoreSp) (prior.register StoreCx) prior.bytes)
+      × ((encoderPop (measureAdd after) (p.base + {ret})).register StoreSp ≡ prior.register StoreSp)
+      × ((encoderPop (measureAdd after) (p.base + {ret})).bytes
+          ≡ measureOne site (p.base + {entry}) (prior.register StoreSp) (prior.register StoreCx) (argDecode src.units) prior.bytes)
+argMeasureRun{index} room source p d a enough calls site prior stable {" ".join(params)} retByte src frame above user address ptr input apart code fits =
   let loaded = argFetch{index} room source p d a enough calls in
   let entry = p.base + {entry} in
+  let caller = measureCaller site prior entry in
+  let prepared = measurePrepare site prior entry above in
+  let top = prepared.0 in
+  let kept = measurePriorByte site prior entry above in
+  let original = measureOriginal site prior entry above src apart in
+  let cursor = measurePointer (measureInput site) prior entry address ∙ ptr in
   let back = entry + measureBack site in
   let target = measureTarget site in
   let invoke = measureInvokeRun caller back (measureDisp site) (entry + 1331)
     omega (omega only target.0) omega target.1 in
   let s = measureFrom site caller entry in
-  let span = measureSpan site caller entry original frame input in
+  let span = measureSpan site caller entry original omega omega in
   let sp : s.register StoreSp + 8 ≡ caller.register StoreSp = invoke.2 in
   let push = stored_writes 8 (caller.register StoreSp - 8) back caller.bytes in
   let same : (i : ℕ) → 1331 ≤ i → i < 1533 → s.bytes (p.base + ({entry} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)) =
-    λ i lo hi. push.keeps (p.base + ({entry} + i)) omega ∙ stable i (inr (lo, hi)) in
+    λ i lo hi. push.keeps (p.base + ({entry} + i)) omega ∙ kept (p.base + ({entry} + i)) omega ∙ stable i (inr (lo, hi)) in
   let trace = measureRead s entry span omega user (invoke.3 ∙ cursor) omega fits in
   let word : readWord 8 (s.register StoreSp) s.bytes ≡ back =
     read_back (caller.register StoreSp - 8) back caller.bytes (omega only (target.2, user)) in
   let leave = measureLeave s entry span back trace omega word (omega only (target.2, user)) in
+  let memory = measureMemory site caller entry span omega trace fits prior.bytes (prior.register StoreCx)
+    (rw top prepared.1) in
   (trace,
 {evidence},
     invoke, leave, leave.4 (p.base + {ret}) omega ∙ trace.9 (p.base + {ret}) omega
       ∙ same 1344 omega omega ∙ loaded 1344 (inr (inr (omega, omega))) ∙ retByte,
-    leave.1 ∙ sp, measureMemory site caller entry span frame trace fits)
+    cursor, prepared.1, leave.1 ∙ sp ∙ top,
+    memory ∙ ap (λ (base : ℕ). measureOne site entry base (prior.register StoreCx) (argDecode src.units) prior.bytes) top)
 """
     )
 

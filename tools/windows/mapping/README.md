@@ -1088,12 +1088,16 @@ the API effects on the growing allocation path remain open.
 
 ### Linked measure call
 
-The argMeasureRun claim starts before one of the argument, path or
-environment CALL instructions at entry offsets 971, 991 and 1016.
-It checks all three linked rel32 encodings in caller memory. Each CALL
+The argMeasureRun claim starts at the selected pointer preparation
+instruction. At entry + 967 it projects the scale-eight argv load
+from R14 + RSI × 8. At entry + 988 it loads argv[0] from R14. At
+entry + 1011 it saves the environment cursor from RCX at RSP + 96.
+The linked templates are checked before preparation. The three CALL
+encodings at 971, 991 and 1016 are checked in the resulting memory. Each CALL
 targets entry + 1331 and saves its own next address at caller RSP − 8.
-The caller supplies a terminated span at RCX disjoint from both return
-slots. The proof transports that span across the first push and checks
+The caller supplies a terminated span at the selected pointer, disjoint
+from the cursor save and both return slots. The proof derives RCX,
+transports the span across preparation and the first push, and checks
 the eight bytes of XOR R8D,R8D and CALL before the second push.
 The inner CALL targets entry + 1345 and saves
 entry + 1339. Both the input and the subsequent instruction fetches must
@@ -1111,12 +1115,10 @@ preserves the outer return word and the two environment slots. RSP
 here still includes the outer return address. The following RET byte
 at entry + 1344 is checked in memory after that write. The outer RET
 reads the address saved by the selected CALL and restores caller RSP.
-Pointer preparation and visit order remain separate from this proof.
+The loop guards and visit order remain separate from this proof.
 
 The measureMemory conclusion compares the entire memory after the
-outer RET with one measureOne step of the traversal model. The caller
-memory must equal the initial memory after measureSave. For arguments
-and the program path this is the identity. For an environment entry
-the premise includes the cursor store at caller RSP + 96. Equality
-includes both popped return words, the updated total and all other
-bytes. The environment store itself remains a premise.
+outer RET with one measureOne step of the traversal model. The linked
+claim discharges its measureSave premise using the preparation step.
+Equality includes the environment cursor store when selected, both
+popped return words, the updated total and all other bytes.

@@ -433,3 +433,35 @@ unfolding sign_extend
 measureInvokeRun s next disp target room reaches user small =
   let dest : displace next disp ≡ target = grind in
   ((rw dest user, room), dest, omega, refl, refl)
+
+-- Pre-measure inputs use the same argv index as conversion. Loading
+-- argv[0] here omits convert's subsequent LEA of a scratch slot.
+abbrev pub measureReady : InputPath → Core → ℕ → Core
+measureReady inputArg s entry = inputReady inputArg s entry
+measureReady inputPath s entry =
+  execute (Mov Rcx (Mem (record { base = R14; offset = pos 0 }))) (entry + 991) 0 s
+measureReady inputEnv s entry =
+  execute (Store Bits64 (record { base = Rsp; offset = pos 96 }) Rcx) (entry + 1016) 0 s
+
+abbrev pub measureRoom : InputPath → Core → Type 0
+measureRoom inputArg s = inputRoom inputArg s
+measureRoom inputPath s = s.register R14 + 8 ≤ 2 ^ 64
+measureRoom inputEnv s = inputRoom inputEnv s
+
+pub measurePointer : (path : InputPath) (s : Core) (entry : ℕ)
+  → measureRoom path s
+  → (measureReady path s entry).register Rcx ≡ inputPointer path s
+measurePointer inputArg s entry room =
+  let addr : wrap (s.register R14 + s.register Rsi * 8) ≡ s.register R14 + s.register Rsi * 8 = omega in
+  rw addr refl
+measurePointer inputPath s entry room =
+  let addr : wrap (s.register R14 + 0) ≡ s.register R14 = omega in
+  rw addr refl
+measurePointer inputEnv s entry room = refl
+
+pub measureSaved : (s : Core) (entry : ℕ)
+  → s.register Rsp + 104 ≤ 2 ^ 64
+  → (measureReady inputEnv s entry).bytes ≡ stored 8 (s.register Rsp + 96) (s.register Rcx) s.bytes
+measureSaved s entry room =
+  let addr : wrap (s.register Rsp + 96) ≡ s.register Rsp + 96 = omega in
+  rw addr refl
