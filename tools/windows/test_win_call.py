@@ -268,3 +268,20 @@ class WinCallTests(unittest.TestCase):
 
     def test_store_displacement(self):
         self.reject_store(494, 8, b"`argStore0_491Decode`")
+
+    def test_tail_fetch_overlap(self):
+        # Allow the destination to overwrite the last byte of the third MOV.
+        self.reject_fragment(
+            "StoreBridge.antt",
+            "pc + 11 ≤ s.register StoreDi",
+            "pc + 10 ≤ s.register StoreDi",
+            b"`tailRun`",
+        )
+
+    def test_tail_wrap(self):
+        self.reject_fragment(
+            "StoreBridge.antt",
+            "s.register StoreDi + 24 ≤ 2 ^ 64",
+            "s.register StoreDi + 23 ≤ 2 ^ 64",
+            b"`tailRun`",
+        )

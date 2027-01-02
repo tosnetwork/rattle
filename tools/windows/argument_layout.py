@@ -244,4 +244,42 @@ def table_claims(data, index, entry):
   (rw ({proofs}) {name}Decode,
     storeMatchesModel {op} (p.base + {pc + length}) s fits)
 """)
-    return "".join(rows)
+    return "".join(rows) + tail_claim(data, index, entry)
+
+
+def tail_claim(data, index, entry):
+    """Connect the contiguous tail stores to a single initial code span."""
+    pc = entry + 484
+    source = "".join(f"  → source.byte {pc + i} ≡ {data[pc + i]}\n" for i in range(11))
+    params = " ".join(f"b{i}" for i in range(11))
+    decodes = []
+    for start, length in ((0, 3), (3, 4), (7, 4)):
+        addr = f"p.base + {pc}" + (f" + {start}" if start else "")
+        proofs = []
+        for j in range(length):
+            i = start + j
+            q = addr + (f" + {j}" if j else "")
+            proofs.append(f"byte ({q}) {484 + i} omega omega omega ∙ b{i}")
+        rewrites = ",\n      ".join(proofs)
+        decodes.append(f"(rw ({rewrites}) argStore{index}_{484 + start}Decode)")
+    first, second, third = decodes
+    return f"""
+argTail{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((q : ℕ) → p.base + {pc} ≤ q → q < p.base + {pc + 11}
+      → s.bytes q ≡ beforeArgs sample{index} p calls q)
+{source}  → s.register StoreAx ≡ 0 → s.register StoreDi + 24 ≤ 2 ^ 64
+  → (p.base + {pc} + 11 ≤ s.register StoreDi) ⊎ (s.register StoreDi + 24 ≤ p.base + {pc})
+  → tailTrace s (p.base + {pc})
+argTail{index} room source p d a enough calls s stable {params} cleared fits apart =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let byte : (q i : ℕ) → 484 ≤ i → i < 495 → q ≡ p.base + ({entry} + i)
+        → s.bytes q ≡ source.byte ({entry} + i) =
+    λ q i lo hi loc. stable q omega omega
+      ∙ ap (beforeArgs sample{index} p calls) loc ∙ loaded i (inl (omega, omega)) in
+  tailRun s (p.base + {pc}) cleared fits apart
+    {first}
+    {second}
+    {third}
+"""
