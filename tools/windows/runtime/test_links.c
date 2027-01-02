@@ -238,7 +238,12 @@ int main(int argc, char **argv) {
   EXPECT(-ENOTDIR, REQUEST(21, (i64) "ordinary/x", 0));
   EXPECT(-ENOENT, REQUEST(2, (i64) "missing/x", 0));
   EXPECT(-ENOENT, REQUEST(82, (i64) "missing/x", (i64) "moved"));
+  EXPECT(0, REQUEST(88, (i64) "ordinary", (i64) "parent-link"));
+  EXPECT(-ENOTDIR, REQUEST(21, (i64) "parent-link/x", 0));
   EXPECT(0, REQUEST(87, (i64) "ordinary"));
+  EXPECT(-ENOENT, REQUEST(21, (i64) "parent-link/x", 0));
+  EXPECT(-ENOENT, REQUEST(2, (i64) "parent-link/x", 0));
+  EXPECT(0, REQUEST(87, (i64) "parent-link"));
   EXPECT(0, REQUEST(21, (i64) "/dev/null", 6));
   EXPECT(-EACCES, REQUEST(269, AT_FDCWD, (i64) "/dev/null", 1));
   EXPECT(0, REQUEST(439, AT_FDCWD, (i64) "/dev/null", 0, 0));
