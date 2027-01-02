@@ -1,0 +1,198 @@
+# Copyright 2026 Anthropic PBC
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+--- a/rattle/windows-arm64/native/library/std/fs/status.rt
++++ b/rattle/windows-arm64/native/library/std/fs/status.rt
+@@ -21,0 +22,5 @@
++    /// Compare volume and file index for CLI input and output alias checks.
++    pub fn same_identity(&self, other: &Metadata) -> bool {
++        self.status.volume == other.status.volume && self.status.index == other.status.index
++    }
++
+--- a/rattle/windows-arm64/native/command/Command.ps1
++++ b/rattle/windows-arm64/native/command/Command.ps1
+@@ -57 +57 @@
+-    foreach ($name in 'bodies','build/crates','build/jobs','build/schedule','expand','foreign','interpret','testing') {
++    foreach ($name in 'bodies','build/crates','build/jobs','build/failure','build/schedule','expand','foreign','interpret','testing') {
+@@ -99,0 +100,29 @@
++    Edit-Text "$Cli/arguments.rt" '    asks_for_notes: bool,' '    pub asks_for_notes: bool,'
++    Edit-Text "$Cli/arguments.rt" "use std::os::unix::fs::MetadataExt;`n" ''
++    Edit-Text "$Cli/arguments.rt" 'one.dev() == other.dev() && one.ino() == other.ino()' 'one.same_identity(&other)'
++    Edit-Text "$Cli/arguments.rt" @'
++        path.ends_with(".rt")
++            || (path.ends_with(".rs") && !matches!(self.step, Step::Shims))
++            || path.ends_with(".antt")
++            || (matches!(self.step, Step::Build) && is_of_a_built_crate(path))
++'@ @'
++        let folded = output_name(path);
++        folded.ends_with(".rt")
++            || (folded.ends_with(".rs") && !matches!(self.step, Step::Shims))
++            || folded.ends_with(".antt")
++            || (matches!(self.step, Step::Build) && is_of_a_built_crate(&folded))
++'@
++    Edit-Text "$Cli/arguments.rt" 'fn is_of_a_built_crate(path: &str) -> bool {' @'
++// Classify ordinary Win32 suffixes without changing the path used for I/O.
++#[unconfined]
++pub fn output_name(path: &str) -> String {
++    let mut name = path;
++    while name.ends_with(".") || name.ends_with(" ") {
++        name = name.trim_end_matches('.').trim_end_matches(' ');
++    }
++    name.to_ascii_lowercase()
++}
++
++fn is_of_a_built_crate(path: &str) -> bool {
++'@
++    Edit-Text "$Cli/disk.rt" 'if path.ends_with(".rs") && !foreign::are_shims' 'if crate::arguments::output_name(path).ends_with(".rs") && !foreign::are_shims'
+@@ -161 +189 @@
+-        return Ok(Compiled::Code(worded(session, outcome)?));
++        return Ok(Compiled::Code(reported(session, outcome, json)?));
+--- a/rattle/windows-arm64/native/command/cli/usage.rt
++++ b/rattle/windows-arm64/native/command/cli/usage.rt
+@@ -26,0 +27 @@
++  --diagnostic-format json  report a build as JSON on stdout
+@@ -43,0 +45,2 @@
++  -O3                       optimize MIR per crate before ARM64 code generation
++  --baseline                build via packed MIR without optional inlining
+@@ -81 +84 @@
+-This is the command for Windows on ARM64. It has no prover and no optimizer.";
++This is the command for Windows on ARM64. It has no integrated prover.";
+--- a/rattle/windows-arm64/native/command/rattle/build.rt
++++ b/rattle/windows-arm64/native/command/rattle/build.rt
+@@ -6,0 +7,2 @@
++mod failure;
++pub use failure::Failure;
+@@ -25 +27 @@
+-pub fn build(arguments: &Arguments<'_>, pool: &Pool, started: &Started, most_threads: usize) -> Result<(), String> {
++pub fn build(arguments: &Arguments<'_>, pool: &Pool, started: &Started, most_threads: usize) -> Result<(), Failure> {
+@@ -37 +39 @@
+-) -> Result<(), String> {
++) -> Result<(), Failure> {
+@@ -47,2 +49,2 @@
+-) -> Result<(), String> {
+-    let mut schedule = Schedule::new(arguments.limits, arguments.effort(), arguments.level());
++) -> Result<(), Failure> {
++    let mut schedule = Schedule::new(arguments.limits, arguments.effort(), arguments.level(), arguments.json_diagnostics);
+@@ -66,2 +68,2 @@
+-    write_executable(arguments, &build.bodies)?;
+-    disk::note("this build checks no proof, so no theorem covers it")
++    write_executable(arguments, &build.bodies, pool)?;
++    disk::note("this build checks no proof, so no theorem covers it").map_err(|error| Failure::from(error))
+@@ -79 +81 @@
+-    fn keep_all(&mut self, outcomes: Vec<Result<Compiled, String>>) -> Result<(), String> {
++    fn keep_all(&mut self, outcomes: Vec<Result<Compiled, Failure>>) -> Result<(), Failure> {
+@@ -93 +95 @@
+-fn write_executable(arguments: &Arguments<'_>, bodies: &[Bodies]) -> Result<(), String> {
++fn write_executable(arguments: &Arguments<'_>, bodies: &[Bodies], pool: &Pool) -> Result<(), String> {
+@@ -112,0 +115,19 @@
++    if matches!(arguments.level(), cli::arguments::Level::O3) {
++        let library = mir_library::Library::new(bodies, arguments.limits);
++        let mut runs = Vec::new();
++        let mut changed = 0usize;
++        for own in bodies {
++            let id = ItemId::root(&format!("crate {}", runs.len()));
++            let lent = library.lend();
++            let run = mir_optimizer::rewrite(
++                id, own, lent, lent, mir_optimizer::Budget::large(), pool,
++            );
++            changed = changed.saturating_add(run.changed().len());
++            runs.push(run);
++        }
++        crates = apply::apply(&crates, &runs, arguments.limits)
++            .map_err(|_| String::from("error: cannot apply MIR rewrites"))?;
++        if arguments.wants_notes() {
++            disk::note(&format!("ARM64 MIR optimizer emitted {changed} rewritten functions"))?;
++        }
++    }
+@@ -114 +135,2 @@
+-    let message = match program::build_with(&crates, arguments.crate_name, fuel, arguments.limits) {
++    let baseline = matches!(arguments.level(), cli::arguments::Level::Baseline);
++    let message = match program::build_mode(&crates, arguments.crate_name, fuel, arguments.limits, baseline) {
+--- a/rattle/windows-arm64/native/command/rattle/rattle.rt
++++ b/rattle/windows-arm64/native/command/rattle/rattle.rt
+@@ -2 +2 @@
+-//! prover nor the optimizer.
++//! prover nor the x86-64 code generator.
+@@ -41 +41,3 @@
+-    disk::remove_old_output(arguments.output)?;
++    if let Err(error) = disk::remove_old_output(arguments.output) {
++        return finish_report(Err(build::Failure::from(error)), arguments.json_diagnostics);
++    }
+@@ -60,3 +62,5 @@
+-            build::build(&arguments, &pool, &started, most)?;
+-            pool.end(started);
+-            Ok(())
++            let outcome = build::build(&arguments, &pool, &started, most);
++            if outcome.is_ok() {
++                pool.end(started);
++            }
++            finish_report(outcome, arguments.json_diagnostics)
+@@ -76,0 +81,12 @@
++fn finish_report(outcome: Result<(), build::Failure>, json: bool) -> Result<(), String> {
++    if json {
++        let report = match &outcome {
++            Ok(()) => String::from("{\"version\":1,\"error_count\":0,\"diagnostics\":[]}"),
++            Err(failure) => failure.json(),
++        };
++        std::io::stdout().write_all(format!("{report}\n").as_bytes())
++            .map_err(|error| format!("error: can't print the diagnostic report: {error}"))?;
++    }
++    outcome.map_err(|failure| failure.into_text())
++}
++
+@@ -89 +105 @@
+-                "error: this command has no prover, so check proofs on x86-64 Linux",
++                "error: this experimental ARM64 command has no integrated prover",
+@@ -97,6 +113,2 @@
+-    match arguments.level() {
+-        Level::Dev => {}
+-        Level::O3 => return Err(String::from("error: `-O3` isn't there on Windows, which has no optimizer")),
+-        Level::Baseline => {
+-            return Err(String::from("error: `--baseline` isn't there on Windows, which has one generator"));
+-        }
++    if arguments.profile.is_some() || arguments.is_whole_program || arguments.refuses_fallback {
++        return Err(String::from("error: ARM64 -O3 supports only per-crate MIR optimization without profiles or --no-fallback"));
+@@ -110,2 +122,2 @@
+-    if arguments.wants_notes() {
+-        return Err(String::from("error: `--notes` isn't there on Windows, where no pass gives up"));
++    if arguments.asks_for_notes {
++        return Err(String::from("error: ARM64 does not support per-function --notes"));
+--- a/rattle/windows-arm64/native/command/upstream.txt
++++ b/rattle/windows-arm64/native/command/upstream.txt
+@@ -1,2 +1,2 @@
+-C2FAB01E080672A54BA3634A203D8919F1F95E1C693834431A3BF4BB59C11121 main.rt
+-11A1700953B7989041BB7BFC6899AD088CB5C7D8182F89C139C3050C9A64658B build.rt
++6EE7D422A8509BEBA24E25A52816435F7B9DED7E12574C7B8122E16BC023AACE main.rt
++83EE2DFE0A7E4295054B2996D8D2EA1D257F1E75DF9EFAC41A8620EC13DBB38A build.rt
+@@ -4 +4 @@
+-FE0EABE042530132EB7F8DFE5D4E576CB16C163A149CE882F3916B540B6F6736 the usage
++0A0C22C0247EA722988053D831C4372F52894CE62DA8C70E5DC5D27C7B9ECA46 the usage
+--- a/rattle/windows-arm64/native/backend/program/lib.rt
++++ b/rattle/windows-arm64/native/backend/program/lib.rt
+@@ -45,0 +46,5 @@
++    build_mode(units, name, fuel, limits, false)
++}
++
++/// Baseline keeps required specialization but lowers each function through packed MIR.
++pub fn build_mode(units: &[Unit], name: &str, fuel: u32, limits: CompilationConfig, baseline: bool) -> Result<Vec<u8>, String> {
+@@ -70 +75 @@
+-        let made = build_once(units, &opened, &mut hidden, name, fuel, limits)?;
++        let made = build_once(units, &opened, &mut hidden, name, fuel, limits, baseline)?;
+@@ -85,0 +91 @@
++    baseline: bool,
+@@ -134,0 +141 @@
++        baseline,
+@@ -154,0 +162 @@
++    baseline: bool,
+@@ -170 +178,2 @@
+-        let mut session = Session::new(ItemId::root("rattle-arm64"), it.library, Policy::new(fuel));
++        let policy = Policy { skips_inlining: it.baseline, ..Policy::new(fuel) };
++        let mut session = Session::new(ItemId::root("rattle-arm64"), it.library, policy);
+@@ -302,0 +312 @@
++        if self.baseline { return Some(written.pack()); }
+--- a/rattle/windows-arm64/native/Backend.ps1
++++ b/rattle/windows-arm64/native/Backend.ps1
+@@ -185,0 +186,3 @@
++    Edit-Text "$Crate/policy.rt" "    pub fuel: u32,`n" "    pub fuel: u32,`n    pub skips_inlining: bool,`n"
++    Edit-Text "$Crate/policy.rt" "            fuel,`n" "            fuel,`n            skips_inlining: false,`n"
++    Edit-Text "$Crate/policy/inlining.rt" 'if plan.cost == NONE || is_outside' 'if g.policy.skips_inlining || plan.cost == NONE || is_outside'

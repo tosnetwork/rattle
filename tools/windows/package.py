@@ -67,10 +67,10 @@ def contents(revision, work):
     return entries
 
 
-def archive(output, entries):
+def archive(output, entries, *, root=NAME):
     with ZipFile(output, "x") as package:
         for name, data in sorted(entries.items()):
-            info = ZipInfo(f"{NAME}/{name}")
+            info = ZipInfo(f"{root}/{name}")
             info.create_system = 3
             info.external_attr = (0o100755 if name == "rattle.exe" else 0o100644) << 16
             package.writestr(info, data)

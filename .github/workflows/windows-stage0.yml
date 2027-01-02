@@ -3,6 +3,18 @@ name: Experimental ARM64 Windows reference build
 on:
   workflow_dispatch:
     inputs:
+      command:
+        type: boolean
+        description: Reproduce the Windows ARM64 command and exercise its adjacent library
+        default: false
+      self_build:
+        type: boolean
+        description: Rebuild both ARM64 tools and compare generations two and three
+        default: false
+      backend:
+        type: boolean
+        description: Bootstrap the Windows ARM64 backend and run the Vec consumer
+        default: false
       link:
         type: boolean
         description: Link and run the LLVM sample and ARM64 compiler driver
@@ -21,11 +33,15 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
 jobs:
   proof:
+    outputs:
+      driver_sha: ${{ steps.handoff.outputs.sha }}
+      artifact: ${{ steps.handoff.outputs.artifact }}
     runs-on: windows-11-arm
-    timeout-minutes: ${{ (inputs.driver || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm') && 360 || 120 }}
+    timeout-minutes: ${{ (inputs.driver || inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm') && 360 || 120 }}
     env:
-      LINK_DRIVER: ${{ inputs.link || github.ref == 'refs/heads/windows/arm-llvm' }}
-      DRIVER: ${{ inputs.driver || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm' }}
+      BUILD_BACKEND: ${{ inputs.command || inputs.self_build || inputs.backend }}
+      LINK_DRIVER: ${{ inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-llvm' }}
+      DRIVER: ${{ inputs.driver || inputs.command || inputs.self_build || inputs.backend || inputs.link || github.ref == 'refs/heads/windows/arm-driver' || github.ref == 'refs/heads/windows/arm-llvm' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -47,7 +63,10 @@ jobs:
           if ($version -notcontains 'host: aarch64-pc-windows-msvc') { throw 'Wrong Rust host' }
       - name: Check the interpreter source projection
         if: env.DRIVER == 'true'
-        run: python -B -m unittest discover -s tools/windows -p test_arm_stage.py
+        run: python -B -m unittest discover -s tools/windows -p 'test_arm*.py'
+      - name: Check driver transfer failure cases
+        if: inputs.command || inputs.self_build || inputs.backend
+        run: ./tools/windows/test_arm_handoff.ps1
       - name: Build AnTT on ARM64
         working-directory: antt
         run: |
@@ -78,4 +97,129 @@ jobs:
         if: env.DRIVER == 'true'
         shell: pwsh
         run: |
-          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true')
+          $options = @{}
+          if ($env:BUILD_BACKEND -eq 'true') {
+            $options.DriverOutput = "$env:RUNNER_TEMP/arm-driver.exe"
+          }
+          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER -Link:($env:LINK_DRIVER -eq 'true') @options
+      - name: Identify the tested driver
+        id: handoff
+        if: inputs.command || inputs.self_build || inputs.backend
+        run: |
+          $hash = (Get-FileHash -LiteralPath "$env:RUNNER_TEMP/arm-driver.exe" -Algorithm SHA256).Hash
+          "sha=$hash" >> $env:GITHUB_OUTPUT
+          "artifact=driver-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.command || inputs.self_build || inputs.backend
+        with:
+          name: ${{ steps.handoff.outputs.artifact }}
+          path: ${{ runner.temp }}/arm-driver.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  backend:
+    needs: proof
+    outputs:
+      digest: ${{ steps.preview.outputs.digest }}
+      builder: ${{ steps.preview.outputs.builder }}
+      artifact: ${{ steps.preview.outputs.artifact }}
+    if: inputs.command || inputs.self_build || inputs.backend
+    runs-on: windows-11-arm
+    timeout-minutes: 360
+    env:
+      BUILD_COMMAND: ${{ inputs.command }}
+      SELF_BUILD: ${{ inputs.command || inputs.self_build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Require ARM64 Windows and a native Rust compiler
+        if: inputs.command
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
+          if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') { throw 'ARM64 Windows required' }
+          $pin = (Select-String -Path antt/rust-toolchain.toml -Pattern '^channel = "(nightly-\d{4}-\d{2}-\d{2})"$').Matches.Groups[1].Value
+          if (!$pin) { throw 'Rust channel missing' }
+          $env:RUSTUP_TOOLCHAIN = "${pin}-aarch64-pc-windows-msvc"
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          "RUSTUP_TOOLCHAIN=$env:RUSTUP_TOOLCHAIN" >> $env:GITHUB_ENV
+          $version = rustc -vV
+          $version
+          if ($version -notcontains 'host: aarch64-pc-windows-msvc') { throw 'Wrong Rust host' }
+      - name: Prepare fresh ARM64 sources and pinned native LLVM tools
+        run: |
+          git fetch --no-tags --depth=1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56 8d3ca7598c8f52c4f62c582980a54bc3986d15f9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/windows/arm_stage.py "$env:RUNNER_TEMP/rt" --driver
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/windows/arm_llvm.ps1 -Root "$env:RUNNER_TEMP/rt" -ToolsOnly
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.proof.outputs.artifact }}
+          path: ${{ runner.temp }}/handoff
+      - name: Verify and replay the driver, rebuild the library and bootstrap the backend
+        env:
+          DRIVER_SHA: ${{ needs.proof.outputs.driver_sha }}
+        run: |
+          $actual = (Get-Command llvm-readobj.exe -ErrorAction Stop).Path
+          if (!$env:ARM_READER -or $actual -ine $env:ARM_READER) {
+            throw "Expected pinned LLVM reader, got $actual"
+          }
+          ./tools/windows/arm_driver.ps1 -Root "$env:RUNNER_TEMP/rt" -DriverInput "$env:RUNNER_TEMP/handoff/arm-driver.exe" -ExpectedHash $env:DRIVER_SHA -Link -Backend -SelfBuild:($env:SELF_BUILD -eq 'true') -BuildCommand:($env:BUILD_COMMAND -eq 'true')
+      - name: Build the ARM64 checker for the proof host
+        if: inputs.command
+        working-directory: antt
+        run: cargo build --locked -j 4 --release -p antt --bin antt
+      - name: Check Linux-target contracts using the native ARM64 proof host
+        if: inputs.command
+        run: python -B -u tools/windows/arm_proof.py "$env:RUNNER_TEMP/rt" antt/target/release/antt.exe
+      - name: Package the unproved ARM64 command
+        id: preview
+        if: inputs.command
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          if ($vm -eq [guid]::Empty) { throw 'Missing builder identity' }
+          $zip = "$env:RUNNER_TEMP/rattle-arm64-windows.zip"
+          $digest = python -B tools/windows/arm_package.py "$env:RUNNER_TEMP/rt" $env:GITHUB_SHA $zip
+          if ($digest -cnotmatch '^[a-f0-9]{64}$') { throw 'Unexpected digest' }
+          Write-Host "ARM64 preview SHA256 $digest"
+          "digest=$digest" >> $env:GITHUB_OUTPUT
+          "builder=$vm" >> $env:GITHUB_OUTPUT
+          "artifact=unproved-arm64-preview-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.command
+        with:
+          name: ${{ steps.preview.outputs.artifact }}
+          path: ${{ runner.temp }}/rattle-arm64-windows.zip
+          if-no-files-found: error
+          retention-days: 1
+  consumer:
+    needs: backend
+    if: inputs.command
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/windows/accept-arm-preview.ps1
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.backend.outputs.artifact }}
+          path: ${{ runner.temp }}/transfer
+      - name: Build and run with the relocated command on another ARM64 host
+        shell: pwsh
+        env:
+          BUILDER: ${{ needs.backend.outputs.builder }}
+          DIGEST: ${{ needs.backend.outputs.digest }}
+        run: |
+          $vm = [guid](Get-CimInstance Win32_ComputerSystemProduct).UUID
+          if ($vm -eq [guid]::Empty -or $vm -eq [guid]$env:BUILDER) { throw 'Need a distinct consumer VM' }
+          ./tools/windows/accept-arm-preview.ps1 -Archive "$env:RUNNER_TEMP/transfer/rattle-arm64-windows.zip" -Digest $env:DIGEST -Revision $env:GITHUB_SHA
