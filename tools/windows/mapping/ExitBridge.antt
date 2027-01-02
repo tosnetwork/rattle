@@ -1,0 +1,85 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from WindowsMapping.Stack use ExitPush, load, stored
+from WinCall.Machine use Assumed, Moment, Program, bytesAt, gpr, returnAddress, seen, wordAt
+from WinCall.During use Rely, Starts, mustRest, LeftAlone
+from WinCall.Before use argumentsEnd, mxcsrControl, x87Control
+from WinUser.Api use Api
+from WinUser.Bytes use number
+from WinUser.Signature use Arg
+from X86.Base.Bits use toNat
+from X86.State.Regs use Gpr
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub View : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → Type 0
+View see mem a n = (p : ℕ) → a ≤ p → p < a + n → see p ≡ mem p % 256
+
+pub read_view : (see mem : ℕ → ℕ) (a n : ℕ) → View see mem a n
+  → number (bytesAt see a n) ≡ load n a mem
+unfolding number bytesAt load
+read_view see mem a zero same = refl
+read_view see mem a (suc n) same =
+  let tail = read_view see mem (suc a) n (λ p lo hi. same p omega omega) in
+  let step : suc a ≡ a + 1 = omega in
+  rw (same a omega omega, tail, step) refl
+
+abbrev pub exitArgs : ℕ → List Arg
+exitArgs code = [ Arg.num 18446744073709551615, Arg.num code ]
+
+-- The dispatcher supplies the import table, pseudo-handle and exit code.
+-- Relate both memory views only at the two eight-byte reads.
+abbrev pub Bound : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 1
+Bound m sp pc back slot target table handle code =
+  (P : Program) (A : Assumed) (rely : Rely) (t : ℕ) (x : Moment)
+  → P.table ≡ table
+  → P.imports 54 ≡ some Api.TerminateProcess
+  → View (seen P t x.memory) (stored 8 (sp - 8) (pc + 7) m) slot 8
+  → View (seen P t x.memory) (stored 8 (sp - 8) (pc + 7) m) (sp - 8) 8
+  → toNat x.user.rip ≡ target
+  → gpr x.user Gpr.rsp ≡ sp - 8
+  → gpr x.user Gpr.rcx ≡ handle
+  → gpr x.user Gpr.rdx % 4294967296 ≡ code
+  → x.user.flags.df ≡ false
+  → mxcsrControl x.user ≡ 0x1F80
+  → x87Control x.user ≡ 0x27F
+  → P.stackLow t + A.stackBytes Api.TerminateProcess ≤ sp - 8
+  → ((a : ℕ) → sp - 8 ≤ a + A.stackBytes Api.TerminateProcess → a < sp + 32
+     → (P.own a ≡ true) × (P.usable a ≡ true))
+  → ((a : ℕ) → mustRest P t x (exitArgs code) a ≡ true → LeftAlone P rely t x.memory a)
+  → Starts P A rely t Api.TerminateProcess (exitArgs code) x
+    × (returnAddress P t x ≡ back)
+
+pub bind : (m : ℕ → ℕ) (sp pc back slot target table handle code : ℕ)
+  → ExitPush m sp pc back slot target
+  → table + 8 * 54 ≡ slot
+  → handle ≡ 18446744073709551615
+  → Bound m sp pc back slot target table handle code
+unfolding returnAddress wordAt argumentsEnd WinUser.Bytes.larger WinUser.Rows.row WinCall.Before.argumentWord WinCall.Widths.paramBits WinCall.Widths.listedBits WinUser.Bytes.has WinCall.Widths.narrow WinCall.Widths.bitsFor WinCall.Before.spans WinCall.Before.spansFrom WinCall.Before.spanOf WinCall.Before.areApart
+bind m sp pc back slot target table handle code pushed offset self P A rely t x addr named iat ret ip rsp rcx rdx df mx fp low space alone =
+  let slotAddress = ap (λ a. a + 8 * 54) addr ∙ offset in
+  let mem = stored 8 (sp - 8) (pc + 7) m in
+  let bytes = seen P t x.memory in
+  let atSlot = read_view bytes mem slot 8 iat ∙ pushed.4 in
+  let atStack = read_view bytes mem (sp - 8) 8 ret ∙ pushed.3 in
+  let stackTop : argumentsEnd x (exitArgs code) ≡ sp + 32 = omega only (rsp, pushed.0) in
+  (record {
+    slot = 54;
+    named = named;
+    at = ip ∙ sym (ap (wordAt bytes) slotAddress ∙ atSlot);
+    alone = alone;
+    before = record {
+      aligned = ap (λ r. r % 16) rsp ∙ pushed.1;
+      direction = df;
+      mxcsr = mx;
+      x87 = fp;
+      low = omega only (low, rsp);
+      stack = λ a lo hi. space a (omega only (lo, rsp)) (omega only (hi, stackTop));
+      arguments = (ap (λ r. r % 18446744073709551616) (rcx ∙ self), (rdx, tt));
+      lent = tt;
+      apart = refl;
+    };
+  }, ap (wordAt bytes) rsp ∙ atStack)

@@ -13,7 +13,7 @@ from exit_route import route
 from pe import check_image
 
 
-def claims(data, routines, index, *, baseline=False, observed=None):
+def claims(data, routines, index, *, baseline=False, observed=None, win_call=False):
     start, dispatch = check_linked_runtime(data, routines)
     slots = check_image(data)
     opt = unpack_from("<I", data, 60)[0] + 24
@@ -83,7 +83,12 @@ leafExecution{index} s b room fits =
 """
         model += fetch_claim(data, index, call, main, back, immediate)
     inputs = (data, index, call, dispatch, iat, main, back, baseline)
-    model += route(*inputs) if observed is None else route(*inputs, observed=observed)
+    if win_call:
+        model += route(*inputs, win_call=True, observed=observed)
+    else:
+        model += (
+            route(*inputs) if observed is None else route(*inputs, observed=observed)
+        )
     return (
         model
         + f"""
@@ -142,7 +147,7 @@ def build_images(directory, source, compiler):
     return images
 
 
-def exercise(directory, source, spec, *, repository=None):
+def exercise(directory, source, spec, *, repository=None, win_call=None):
     from check_mapping import check
 
     images = build_images(
@@ -158,6 +163,7 @@ def exercise(directory, source, spec, *, repository=None):
             heap=blobs,
             return_sample=True,
             winuser_exit=replay,
+            win_call=win_call if replay is not None else None,
             contract_spec=spec,
         )
         check(
@@ -166,6 +172,7 @@ def exercise(directory, source, spec, *, repository=None):
             heap=blobs,
             baseline_return=True,
             winuser_exit=replay,
+            win_call=win_call if replay is not None else None,
             contract_spec=spec,
         )
 

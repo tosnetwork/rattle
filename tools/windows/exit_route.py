@@ -32,7 +32,19 @@ def check_comparisons(data, dispatch):
         raise ValueError("unexpected dispatch extent")
 
 
-def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=None):
+def route(
+    data,
+    index,
+    call,
+    dispatch,
+    iat,
+    main,
+    back,
+    baseline,
+    *,
+    observed=None,
+    win_call=False,
+):
     check_comparisons(data, dispatch)
     selector = unpack_from("<I", data, call + 9)[0]
     slot = unpack_from("<i", data, dispatch + 1622)[0]
@@ -143,6 +155,16 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         f"readExit {address} omega omega ∙ x{k}"
         for k, address in enumerate(entry, len(sites) + len(handler))
     )
+    bridge = start_push = finish_push = ""
+    if win_call:
+        params = f"(afterSaves{index} {memory} sp regs) sp (b + {dispatch + 1619}) (b + {dispatch + 1626}) {word_address} (readWord 8 448 replacement)"
+        args = f"{params} (dispatchFrame{index} {memory} gs ({setup}).1).1 ({target}).1.0 ({regs}).1.1"
+        bridge = f" × Bound {args}"
+        start_push = "let pushedCall = "
+        finish_push = f""" in
+     (pushedCall, bind {args} pushedCall
+        (ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + 8 * 54) base ∙ address)
+        (ap (λ p. p.1.0) decoded))"""
     ending = evidence = ""
     if observed is not None:
         ending = (
@@ -215,7 +237,7 @@ exitRequest{index} : (b : ℕ) {parameters}
        → (tls_slot gs raw + 8 ≤ {lo}) ⊎ ({hi} ≤ tls_slot gs raw)
        → tlsSnapshot{index} initial {before} b gs raw (16 * blocks - 64)
        → ExitPush (afterSaves{index} {memory} sp regs) sp
-           (b + {dispatch + 1619}) (b + {dispatch + 1626}) {word_address} (readWord 8 448 replacement))
+           (b + {dispatch + 1619}) (b + {dispatch + 1626}) {word_address} (readWord 8 448 replacement){bridge})
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
@@ -259,9 +281,9 @@ exitRequest{index} b {binders} spills branches =
      let space = layout.0 in
      let apart = layout.3 in
      let saved = spillRun{index} {memory} file b sp regs (omega only (space, apart)) readExit spills in
-     exit_push (afterSaves{index} {memory} sp regs) sp
+     {start_push}exit_push (afterSaves{index} {memory} sp regs) sp
        (b + {dispatch + 1619}) (b + {dispatch + 1626}) {word_address} (readWord 8 448 replacement)
-       space layout.1 omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord)),
+       space layout.1 omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord){finish_push}),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
    omega, importWord, decoded, rw code refl{evidence}){where}

@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       winuser:
-        description: Audit direct imports against the pinned Foundation WinUser model
+        description: Audit direct imports and check WinCall entry with WinUser exit replay
         type: boolean
         default: false
       corpus:
@@ -153,12 +153,27 @@ jobs:
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' && (github.ref == 'refs/heads/windows/corpus' || inputs.corpus) }}
         working-directory: D:/rt/rattle
         run: python -B -u ../tools/windows/corpus.py build/windows-native/stage3.exe build/corpus.jsonl
+      - name: Fetch the pinned Foundation models for WinCall
+        if: inputs.winuser
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: rattle-foundation/rattle
+          ref: 7648dfaa94fc51c85e10a10ff0ff0ef341d45c69
+          path: foundation
+          persist-credentials: false
+          sparse-checkout: |
+            win-model/win-call/antt
+            win-model/win-load/antt
+            win-model/win-user/antt
+            x86-model/x86/antt
+            x86-model/third_party/lean4/x86/antt
+            x86-model/third_party/xed/x86/antt
       - name: Check Linux-target Rattle contracts with the Windows proof host
         if: ${{ !cancelled() && steps.selfhost.outcome == 'success' }}
         id: contracts
         run: |
           $options = @()
-          if ('${{ inputs.winuser }}' -eq 'true') { $options = @('--winuser-exit', $PWD.Path) }
+          if ('${{ inputs.winuser }}' -eq 'true') { $options = @('--winuser-exit', $PWD.Path, '--win-call', 'foundation') }
           python -B -u D:\rt\tools\windows\prover.py @options
       - name: Reject linked Dev and Baseline return sample mutations
         if: ${{ !cancelled() && steps.contracts.outcome == 'success' }}
@@ -169,6 +184,15 @@ jobs:
           RETURN_BLOBS: compiler/backend/runtime_windows/src/blobs.rt
           RETURN_ANTT: ../antt/target/debug/antt.exe
         run: python -B -m unittest discover -s ../tools/windows -p test_return_sample.py
+      - name: Reject a different WinCall slot, status or return address
+        if: inputs.winuser && steps.contracts.outcome == 'success'
+        working-directory: D:/rt/rattle
+        env:
+          WINCALL_FOUNDATION: ${{ github.workspace }}/foundation
+          RETURN_IMAGE: build/proof-host/return-sample/dev.exe
+          RETURN_BLOBS: compiler/backend/runtime_windows/src/blobs.rt
+          RETURN_ANTT: ../antt/target/debug/antt.exe
+        run: python -B -m unittest discover -s ../tools/windows -p test_win_call.py -v
       - name: Stage the unproved preview for an independent Windows host
         id: transfer
         if: inputs.reseed || github.ref == 'refs/heads/windows/clean-install'
