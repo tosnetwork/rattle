@@ -719,5 +719,14 @@ from the eleven instruction bytes. Only the initial code span must match
 the loaded bytes. Each later instruction is decoded from the state left
 by the preceding store. The trace checks fallthrough to offset 495,
 unchanged registers, three zero slots and preservation of every other
-byte. The proof does not yet execute the preceding XOR or derive RDI.
+byte. The trace takes RDI as an input.
 The overlap and address-wrap tests weaken the respective bounds by one.
+
+The linked claim at offset 482 discharges the zero-register premise
+of the three-store trace. It checks the exact 31 C0 bytes, applies
+32-bit XOR to the low 32 bits of RAX and zero-extends the result with
+the projected set_register. The native.Bits bit_xor_self theorem gives
+zero for arbitrary initial RAX. RDI and the remaining instruction bytes
+are preserved. As with the MOVs, this is a register and memory model.
+It does not track flags or prove that control reaches the XOR. Changing
+the opcode to OR or the source to ECX must fail the linked decode.

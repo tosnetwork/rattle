@@ -244,7 +244,9 @@ def table_claims(data, index, entry):
   (rw ({proofs}) {name}Decode,
     storeMatchesModel {op} (p.base + {pc + length}) s fits)
 """)
-    return "".join(rows) + tail_claim(data, index, entry)
+    return (
+        "".join(rows) + tail_claim(data, index, entry) + clear_claim(data, index, entry)
+    )
 
 
 def tail_claim(data, index, entry):
@@ -282,4 +284,34 @@ argTail{index} room source p d a enough calls s stable {params} cleared fits apa
     {first}
     {second}
     {third}
+"""
+
+
+def clear_claim(data, index, entry):
+    """Derive the zero used by the three MOVs from the preceding XOR."""
+    pc = entry + 482
+    source = "".join(f"  → source.byte {pc + i} ≡ {data[pc + i]}\n" for i in range(13))
+    params = " ".join(f"b{i}" for i in range(13))
+    stores = " ".join(f"b{i}" for i in range(2, 13))
+    return f"""
+argClear{index}Decode : decodeClear {data[pc]} {data[pc + 1]} ≡ some 2
+argClear{index}Decode = refl
+
+argClear{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((q : ℕ) → p.base + {pc} ≤ q → q < p.base + {pc + 13}
+      → s.bytes q ≡ beforeArgs sample{index} p calls q)
+{source}  → s.register StoreDi + 24 ≤ 2 ^ 64
+  → (p.base + {pc + 2} + 11 ≤ s.register StoreDi) ⊎ (s.register StoreDi + 24 ≤ p.base + {pc + 2})
+  → (decodeClear (s.bytes (p.base + {pc})) (s.bytes (p.base + {pc + 1})) ≡ some 2)
+    × (p.base + {pc} + 2 ≡ p.base + {pc + 2})
+    × tailTrace (clearEax s) (p.base + {pc + 2})
+argClear{index} room source p d a enough calls s stable {params} fits apart =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let op = stable (p.base + {pc}) omega omega ∙ loaded 482 (inl (omega, omega)) ∙ b0 in
+  let modrm = stable (p.base + {pc + 1}) omega omega ∙ loaded 483 (inl (omega, omega)) ∙ b1 in
+  (rw (op, modrm) argClear{index}Decode, omega,
+    argTail{index} room source p d a enough calls (clearEax s)
+      (λ q lo hi. stable q omega hi) {stores} (clearResult s) fits apart)
 """

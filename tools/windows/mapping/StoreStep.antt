@@ -56,3 +56,20 @@ tableEffect (tableReg reg off) next s fits =
 tableEffect tableZero next s fits =
   let exact : wrap (s.register Rdi) ≡ s.register Rdi + 0 = omega in
   (refl, λ _. refl, λ q. rw exact refl)
+
+-- The one unprefixed XOR r/m32,r32 used before the three final MOVs.
+-- This projection has no flags. A 32-bit destination zero-extends into RAX.
+abbrev pub decodeClear : ℕ → ℕ → Option ℕ
+decodeClear opcode modrm =
+  if eqb opcode 0x31 then (if eqb modrm 0xc0 then some 2 else none) else none
+
+abbrev pub clearEax : Core → Core
+clearEax s =
+  let eax = s.register Rax % 2 ^ 32 in
+  set_register Rax (bit_xor eax eax % 2 ^ 32) s
+
+pub clearResult : (s : Core) → (clearEax s).register Rax ≡ 0
+clearResult s =
+  let eax = s.register Rax % 2 ^ 32 in
+  let zeroed : bit_xor eax eax % 2 ^ 32 ≡ 0 = rw (bit_xor_self eax) refl in
+  zeroed
