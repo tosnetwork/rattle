@@ -245,7 +245,10 @@ def table_claims(data, index, entry):
     storeMatchesModel {op} (p.base + {pc + length}) s fits)
 """)
     return (
-        "".join(rows) + tail_claim(data, index, entry) + clear_claim(data, index, entry)
+        "".join(rows)
+        + tail_claim(data, index, entry)
+        + clear_claim(data, index, entry)
+        + placed_claim(data, index, entry)
     )
 
 
@@ -314,4 +317,48 @@ argClear{index} room source p d a enough calls s stable {params} fits apart =
   (rw (op, modrm) argClear{index}Decode, omega,
     argTail{index} room source p d a enough calls (clearEax s)
       (λ q lo hi. stable q omega hi) {stores} (clearResult s) fits apart)
+"""
+
+
+def placed_claim(data, index, entry):
+    """Instantiate the linked trace with the allocation and cursor models."""
+    pc = entry + 482
+    source = "".join(f"  → source.byte {pc + i} ≡ {data[pc + i]}\n" for i in range(13))
+    params = " ".join(f"b{i}" for i in range(13))
+    return f"""
+argPlaced{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((q : ℕ) → p.base + {pc} ≤ q → q < p.base + {pc + 13}
+      → s.bytes q ≡ beforeArgs sample{index} p calls q)
+{source}  → (args env : ArgStrings) (base : ℕ) (mem : ℕ → ℕ) (writable : ℕ → Bool)
+  → let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → ((q : ℕ) → base ≤ q → q < base + argTotal n size → writable q ≡ true)
+    → (p.base + sample{index}.size ≤ base) ⊎ (base + argTotal n size ≤ p.base)
+    → s.register StoreDi ≡ argCursor env (argCursor args (table + 8) + 8)
+    → ((q : ℕ) → argPrior args env table first q
+        → s.bytes q ≡ argBeforeTail args env table first mem q)
+    → ((i : ℕ) → i < 24 → writable (s.register StoreDi + i) ≡ true)
+      × tailTrace (clearEax s) (p.base + {pc + 2})
+      × argTableContents args env table first
+          (argWrite (argPath args) (first + argSum args + argSum env)
+            (tailMemory s (p.base + {pc + 2})) argPayload)
+argPlaced{index} room source p d a enough calls s stable {params}
+    args env base mem writable aligned fits access apart cursor prior =
+  let n = argEntries args + argEntries env in
+  let size = argBudget args env in
+  let first = argFirst base n size in
+  let table = argTable first n in
+  let bounds = argTailRoom args env base writable s aligned fits access cursor in
+  let space = (argPlacement base n size aligned fits).2 in
+  let code : {pc + 13} ≤ sample{index}.size = omega in
+  let run = argClear{index} room source p d a enough calls s stable {params}
+    (omega only (fits, bounds.2, bounds.3))
+    (omega only (apart, code, bounds.1, bounds.2, bounds.3)) in
+  (bounds.4, run.2, argExecuted args env table first mem s (p.base + {pc + 2})
+    space (omega only (bounds.3, fits)) bounds.0 prior run.2)
 """

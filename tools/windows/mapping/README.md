@@ -730,3 +730,18 @@ zero for arbitrary initial RAX. RDI and the remaining instruction bytes
 are preserved. As with the MOVs, this is a register and memory model.
 It does not track flags or prove that control reaches the XOR. Changing
 the opcode to OR or the source to ECX must fail the linked decode.
+
+The placed trace connects these four instructions to both allocation
+paths. It assumes that the argument allocation succeeded, is aligned,
+fits in the address space, is writable and does not intersect the image.
+The permission map belongs to the post-allocation state. The theorem
+bounds all 24 destination bytes and derives their writability and
+separation from the code. It uses an eight-byte cursor advance for each
+converted argument and environment string, plus argc and the separator.
+
+At offset 482 the actual RDI must agree with that cursor, the code must
+be preserved and the initialized pointer and string ranges must match
+the prefix model. No initial values are required for the tail, padding
+or path buffer. The final table theorem uses the memory produced by
+the MOVs followed by the modeled path write. It does not execute the
+conversion loops or establish the Windows allocation contract.

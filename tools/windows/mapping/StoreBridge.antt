@@ -113,3 +113,71 @@ tailRun s pc cleared fits apart first second third =
       ∙ put8_inside two.bytes (addr + 16) (little (s.register StoreAx)) i valid
       ∙ ap (λ v. little v i) cleared),
     λ q out. c.2 q ∙ keepC q omega ∙ keepB q omega ∙ keepA q omega)
+
+-- convert advances RDI by one pointer per invocation.
+abbrev argCursor : ArgStrings → ℕ → ℕ
+argCursor [] ptr = ptr
+argCursor (_ ∷ rest) ptr = argCursor rest (ptr + 8)
+
+argCursorEnd : (items : ArgStrings) (ptr : ℕ)
+  → argCursor items ptr ≡ ptr + 8 * argEntries items
+argCursorEnd [] ptr = omega
+argCursorEnd (_ ∷ rest) ptr = omega only (argCursorEnd rest (ptr + 8))
+
+abbrev tailMemory : StoreCore → ℕ → ℕ → ℕ
+tailMemory s pc =
+  let one = tableStep (tableReg StoreAx 0) (pc + 3) (clearEax s) in
+  let two = tableStep (tableReg StoreAx 8) (pc + 7) one in
+  (tableStep (tableReg StoreAx 16) (pc + 11) two).bytes
+
+abbrev tailAddress : ArgStrings → ArgStrings → ℕ → ℕ
+tailAddress args env table = table + 8 + 8 * argEntries args + 8 + 8 * argEntries env
+
+argExecuted : (args env : ArgStrings) (table first : ℕ) (mem : ℕ → ℕ) (s : StoreCore) (pc : ℕ)
+  → table + argWords (argEntries args + argEntries env) ≤ first
+  → first + argUsed args env < 2 ^ 64
+  → s.register StoreDi ≡ tailAddress args env table
+  → ((q : ℕ) → argPrior args env table first q
+      → s.bytes q ≡ argBeforeTail args env table first mem q)
+  → tailTrace (clearEax s) pc
+  → argTableContents args env table first
+      (argWrite (argPath args) (first + argSum args + argSum env) (tailMemory s pc) argPayload)
+argExecuted args env table first mem s pc space fits addr prior trace =
+  let tail = tailAddress args env table in
+  let bytes = tailMemory s pc in
+  let slot : (from to : ℕ) → from ≡ to → argSlot bytes from 0 → argSlot bytes to 0 =
+    λ from to same valid. rw (← same) valid in
+  argFinish args env table first mem bytes space fits
+    (slot (s.register StoreDi) tail addr trace.7)
+    (slot (s.register StoreDi + 8) (tail + 8) omega trace.8)
+    (slot (s.register StoreDi + 16) (tail + 16) omega trace.9)
+    (λ q live out. trace.10 q (omega only (addr, out)) ∙ prior q live)
+
+-- Derive both the table location and byte permissions from the successful
+-- allocation. The permission map is the one after allocation, not WinLoad's.
+argTailRoom : (args env : ArgStrings) (base : ℕ) (writable : ℕ → Bool) (s : StoreCore)
+  → let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → ((q : ℕ) → base ≤ q → q < base + argTotal n size → writable q ≡ true)
+    → s.register StoreDi ≡ argCursor env (argCursor args (table + 8) + 8)
+    → (s.register StoreDi ≡ tailAddress args env table)
+      × (base ≤ s.register StoreDi) × (s.register StoreDi + 24 ≤ first)
+      × (first + argUsed args env < base + argTotal n size)
+      × ((i : ℕ) → i < 24 → writable (s.register StoreDi + i) ≡ true)
+argTailRoom args env base writable s aligned fits access cursor =
+  let n = argEntries args + argEntries env in
+  let size = argBudget args env in
+  let first = argFirst base n size in
+  let table = argTable first n in
+  let a = argCursorEnd args (table + 8) in
+  let b = argCursorEnd env (argCursor args (table + 8) + 8) in
+  let addr : s.register StoreDi ≡ tailAddress args env table = omega only (cursor, a, b) in
+  let bounds = argPlacement base n size aligned fits in
+  let low : base ≤ s.register StoreDi = omega only (addr, bounds.0) in
+  let high : s.register StoreDi + 24 ≤ first = omega only (addr, bounds.2) in
+  let room : first + argUsed args env < base + argTotal n size =
+    omega only (bounds.4, (argBudgetBound args env).1) in
+  (addr, low, high, room, λ i valid. access (s.register StoreDi + i) omega omega)
