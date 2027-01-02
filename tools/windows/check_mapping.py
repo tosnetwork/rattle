@@ -354,6 +354,9 @@ def check(
                     model += (PROJECT / "StoreBridge.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "EncodeLoop.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "WidthStep.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "EncoderScratch.antt").read_text(
+                        encoding="utf-8"
+                    )
                 model += claims(
                     data,
                     routines,

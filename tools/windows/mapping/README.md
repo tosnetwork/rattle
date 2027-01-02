@@ -871,3 +871,22 @@ This composition uses the measured size to select the return site.
 It assumes the register setup before CALL and the write-mode loop
 summary. Stack access permissions, temporary pushes and execution of
 the intervening encoder instructions remain separate.
+
+### Temporary width slot and descending byte stores
+
+[EncoderScratch.antt](EncoderScratch.antt) projects one character
+after a successful capacity check. PUSH R10 saves the width below the
+encoder's incoming RSP. The continuation bytes are placed from the
+last index down to one. POP R10 recovers the width and restores RSP.
+A final store places the leading byte at index zero. Width one also
+covers the terminating NUL, with no continuation stores.
+
+The generated argScratch claim checks the 51 instruction bytes at
+entry + 1470 and the four prefix bytes at entry + 1533 in the resulting
+memory. The output and stack slot must be disjoint and both must miss
+the checked code and table. Outside those two write ranges the memory
+is unchanged. The eight bytes left by PUSH remain in memory after POP.
+
+This is a single-character projection using argPayload for byte values.
+The shift and mask instructions, access permissions and propagation of
+temporary writes through the complete loop remain to be connected.

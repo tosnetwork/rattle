@@ -190,6 +190,7 @@ argFetch{index} room source p d a enough calls i site =
         + table_claims(data, index, entry)
         + width_claim(data, index, entry)
         + end_claim(data, index, entry)
+        + scratch_claim(data, index, entry)
     )
 
 
@@ -601,4 +602,53 @@ argEnd{index}Paths room source p d a enough calls prior atCall c0 c1 c2 c3 c4 sp
       (ap after addr1529 ∙ ok)
       (ap after addr1532 ∙ bad),
     encodeToCaller cs s limit (p.base + {entry}) lo high omega user omega push.1)
+"""
+
+
+def scratch_claim(data, index, entry):
+    """Bind the write-mode instruction template and the separate prefix table."""
+    offsets = [*range(1470, 1521), *range(1533, 1537)]
+    if entry + offsets[-1] >= len(data):
+        raise ValueError("truncated encoder write sequence")
+    raw = [data[entry + i] for i in offsets]
+    source = "".join(
+        f"  → source.byte {entry + i} ≡ {b}\n"
+        for i, b in zip(offsets, raw, strict=True)
+    )
+    params = " ".join(f"b{i}" for i in offsets)
+    reads = ", ".join(f"after (p.base + {entry + i})" for i in offsets)
+    proofs = ",\n      ".join(
+        f"run.3 (p.base + {entry + i}) omega omega ∙ stable {i} omega omega"
+        f" ∙ loaded {i} (inr (inr (omega, omega))) ∙ b{i}"
+        for i in offsets
+    )
+    return f"""
+argScratch{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] scratchCode
+argScratch{index}Code = refl
+
+argScratch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
+  → ((i : ℕ) → 1470 ≤ i → i < 1537 → mem (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+{source}  → (sp dst limit v : ℕ)
+  → 8 ≤ sp → 0 < dst → dst + argWidth v ≤ limit → limit < 2 ^ 64 → v < 1114112
+  → (sp ≤ dst) ⊎ (limit ≤ sp - 8)
+  → (p.base + {entry + 1537} ≤ sp - 8) ⊎ (sp ≤ p.base + {entry + 1470})
+  → (p.base + {entry + 1537} ≤ dst) ⊎ (limit ≤ p.base + {entry + 1470})
+  → let w = argWidth v in
+    let mid = scratchMid sp dst w (argPayload v) mem in
+    let after = scratchAfter sp dst w (argPayload v) mem in
+    (◌≡◌ {{A = List ℕ}} [ {reads} ] scratchCode)
+    × (readWord 8 (sp - 8) mid ≡ w)
+    × (sp - 8 + 8 ≡ sp)
+    × ((i : ℕ) → i < w → after (dst + i) ≡ argPayload v i)
+    × ((q : ℕ) → (q < dst) ⊎ (dst + w ≤ q)
+        → (q < sp - 8) ⊎ (sp ≤ q) → after q ≡ mem q)
+argScratch{index} room source p d a enough calls mem stable {params}
+    sp dst limit v space pos fits high bounded separate slot output =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let run = scratchResult sp dst (argWidth v) (argPayload v) mem space
+    (scratchPositive v) (encodeWidth v) omega in
+  (rw ({proofs}) argScratch{index}Code, run.0, run.1, run.2, run.3)
 """

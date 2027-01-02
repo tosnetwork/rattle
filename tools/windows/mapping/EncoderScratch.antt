@@ -1,0 +1,113 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Project the continuation stores in descending address order. The
+-- leading byte at dst follows POP and is handled separately.
+abbrev trailWrites : ℕ → ℕ → (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ
+trailWrites zero dst byte mem = mem
+trailWrites (suc n) dst byte mem =
+  let last = argPut mem (dst + suc n) 1 (λ _. byte (suc n)) in
+  trailWrites n dst byte last
+
+trailKeeps : (n dst : ℕ) (byte mem : ℕ → ℕ) (q : ℕ)
+  → (q ≤ dst) ⊎ (dst + n < q) → trailWrites n dst byte mem q ≡ mem q
+trailKeeps zero dst byte mem q out = refl
+trailKeeps (suc n) dst byte mem q out =
+  let last = argPut mem (dst + suc n) 1 (λ _. byte (suc n)) in
+  trailKeeps n dst byte last q omega
+    ∙ argPutOutside mem (dst + suc n) 1 (λ _. byte (suc n)) q omega
+
+trailReads : (n dst : ℕ) (byte mem : ℕ → ℕ) (i : ℕ)
+  → 0 < i → i ≤ n → trailWrites n dst byte mem (dst + i) ≡ byte i
+trailReads zero dst byte mem i pos bound = absurd omega
+trailReads (suc n) dst byte mem i pos bound =
+  split (ltb n i) refl (trailReads n dst byte last i pos)
+  where
+    last : ℕ → ℕ
+    last = argPut mem (dst + suc n) 1 (λ _. byte (suc n))
+    split : (b : Bool) → ltb n i ≡ b
+      → (i ≤ n → trailWrites n dst byte last (dst + i) ≡ byte i)
+      → trailWrites n dst byte last (dst + i) ≡ byte i
+    split true h _ =
+      let gt = (ltb-eq-true_iff n i).0 h in
+      let eq : i ≡ suc n = omega in
+      let same : dst + suc n ≡ dst + suc n + 0 = omega in
+      rw eq (trailKeeps n dst byte last (dst + suc n) omega
+        ∙ ap last same
+        ∙ argPutInside mem (dst + suc n) 1 (λ _. byte (suc n)) 0 omega)
+    split false h rec = rec ((ltb-eq-false_iff n i).0 h)
+
+abbrev scratchMid : ℕ → ℕ → ℕ → (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ
+scratchMid sp dst width byte mem =
+  trailWrites (width - 1) dst byte (stored 8 (sp - 8) width mem)
+
+scratchRestore : (sp dst width : ℕ) (byte mem : ℕ → ℕ)
+  → 8 ≤ sp → 0 < width → width ≤ 4
+  → (sp ≤ dst) ⊎ (dst + width ≤ sp - 8)
+  → let mid = scratchMid sp dst width byte mem in
+    (readWord 8 (sp - 8) mid ≡ width)
+      × (sp - 8 + 8 ≡ sp)
+      × ((i : ℕ) → 0 < i → i < width → mid (dst + i) ≡ byte i)
+      × ((q : ℕ) → (q ≤ dst) ⊎ (dst + width ≤ q)
+         → (q < sp - 8) ⊎ (sp ≤ q) → mid q ≡ mem q)
+scratchRestore sp dst width byte mem room pos small separate =
+  let slot = sp - 8 in
+  let pushed = stored 8 slot width mem in
+  let mid = scratchMid sp dst width byte mem in
+  let keep = trailKeeps (width - 1) dst byte pushed in
+  (load_cong 8 slot slot pushed mid
+      (λ i valid. ap (◌% 256) (keep (slot + i) omega))
+      ∙ read_back slot width mem omega,
+    omega,
+    λ i nz fit. trailReads (width - 1) dst byte pushed i nz omega,
+    λ q outside other. keep q omega ∙ (stored_writes 8 slot width mem).keeps q omega)
+
+-- POP restores R10 and RSP but does not undo the scratch write.
+-- The last store writes the leading byte, including the NUL case.
+abbrev scratchAfter : ℕ → ℕ → ℕ → (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ
+scratchAfter sp dst width byte mem =
+  argPut (scratchMid sp dst width byte mem) dst 1 (λ _. byte 0)
+
+scratchResult : (sp dst width : ℕ) (byte mem : ℕ → ℕ)
+  → 8 ≤ sp → 0 < width → width ≤ 4
+  → (sp ≤ dst) ⊎ (dst + width ≤ sp - 8)
+  → let mid = scratchMid sp dst width byte mem in
+    let after = scratchAfter sp dst width byte mem in
+    (readWord 8 (sp - 8) mid ≡ width)
+      × (sp - 8 + 8 ≡ sp)
+      × ((i : ℕ) → i < width → after (dst + i) ≡ byte i)
+      × ((q : ℕ) → (q < dst) ⊎ (dst + width ≤ q)
+          → (q < sp - 8) ⊎ (sp ≤ q) → after q ≡ mem q)
+scratchResult sp dst width byte mem room pos small separate =
+  let mid = scratchMid sp dst width byte mem in
+  let pop = scratchRestore sp dst width byte mem room pos small separate in
+  (pop.0, pop.1, inside mid pop.2,
+    λ q out other. argPutOutside mid dst 1 (λ _. byte 0) q omega ∙ pop.3 q omega other)
+  where
+    inside : (m : ℕ → ℕ)
+      → ((i : ℕ) → 0 < i → i < width → m (dst + i) ≡ byte i)
+      → (i : ℕ) → i < width → argPut m dst 1 (λ _. byte 0) (dst + i) ≡ byte i
+    inside m rest zero fit = argPutInside m dst 1 (λ _. byte 0) 0 omega
+    inside m rest (suc i) fit =
+      argPutOutside m dst 1 (λ _. byte 0) (dst + suc i) omega ∙ rest (suc i) omega fit
+
+-- Entry + 1470 through ADD R8,R10, followed here by the four
+-- first_marks bytes at entry + 1533 (not contiguous in the image).
+abbrev scratchCode : List ℕ
+scratchCode =
+  [ 0x41, 0x52, 0x41, 0x83, 0xfa, 1, 0x74, 0x17,
+    0x41, 0xff, 0xca, 0x41, 0x89, 0xd3, 0x41, 0x80, 0xe3, 0x3f,
+    0x41, 0x80, 0xcb, 0x80, 0x47, 0x88, 0x1c, 0x10,
+    0xc1, 0xea, 6, 0xeb, 0xe3, 0x41, 0x5a,
+    0x4c, 0x8d, 0x1d, 0x17, 0, 0, 0, 0x43, 0x0a, 0x54, 0x13, 0xff,
+    0x41, 0x88, 0x10, 0x4d, 0x01, 0xd0,
+    0, argMark2, argMark3, argMark4 ]
+
+scratchPositive : (v : ℕ) → 0 < argWidth v
+scratchPositive v = split (ltb v argTwo) (ltb v argThree) (ltb v argFour)
+  where
+    split : (x y z : Bool) → 0 < cond x 1 (cond y 2 (cond z 3 4))
+    split true _ _ = omega
+    split false true _ = omega
+    split false false true = omega
+    split false false false = omega

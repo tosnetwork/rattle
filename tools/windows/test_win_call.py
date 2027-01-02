@@ -496,3 +496,38 @@ class WinCallTests(unittest.TestCase):
             b"`encodePush`",
             b"TypeMismatch",
         )
+
+    def reject_scratch(self, offset, value):
+        from argument_layout import scratch_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return scratch_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.scratch_claim", changed),
+            b"Lib.antt:",
+            b"`argScratch0Code`",
+        )
+
+    def test_scratch_push(self):
+        self.reject_scratch(1471, 0x53)
+
+    def test_scratch_pop(self):
+        self.reject_scratch(1502, 0x5B)
+
+    def test_scratch_store(self):
+        self.reject_scratch(1495, 0x18)
+
+    def test_scratch_mark(self):
+        self.reject_scratch(1536, 0xE0)
+
+    def test_scratch_overlap(self):
+        self.reject_fragment(
+            "EncoderScratch.antt",
+            "dst + width ≤ sp - 8",
+            "dst + width ≤ sp - 7",
+            b"`scratchRestore`",
+        )
