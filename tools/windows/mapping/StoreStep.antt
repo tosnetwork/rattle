@@ -73,3 +73,22 @@ clearResult s =
   let eax = s.register Rax % 2 ^ 32 in
   let zeroed : bit_xor eax eax % 2 ^ 32 ≡ 0 = rw (bit_xor_self eax) refl in
   zeroed
+
+-- Only the exact REX.W 83 /0 form with destination RDI and imm8 = 8.
+abbrev pub decodeAdvance : ℕ → ℕ → ℕ → ℕ → Option ℕ
+decodeAdvance rex opcode modrm imm =
+  if eqb rex 0x48 then
+    (if eqb opcode 0x83 then
+       (if eqb modrm 0xc7 then (if eqb imm 8 then some 4 else none) else none)
+     else none)
+  else none
+
+-- Register projection of add_with Rdi 8 0. Core omits flags.
+abbrev pub nextDi : ℕ → ℕ
+nextDi ptr = wrap (ptr + 8 + 0)
+
+abbrev pub advanceDi : Core → Core
+advanceDi s = set_register Rdi (nextDi (s.register Rdi)) s
+
+pub nextDiFits : (ptr : ℕ) → ptr + 8 < 2 ^ 64 → nextDi ptr ≡ ptr + 8
+nextDiFits ptr fits = omega

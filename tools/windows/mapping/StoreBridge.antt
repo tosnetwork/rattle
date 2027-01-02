@@ -181,3 +181,47 @@ argTailRoom args env base writable s aligned fits access cursor =
   let room : first + argUsed args env < base + argTotal n size =
     omega only (bounds.4, (argBudgetBound args env).1) in
   (addr, low, high, room, λ i valid. access (s.register StoreDi + i) omega omega)
+
+-- Only these list lengths are modeled. Each invocation of convert has
+-- one ADD, while argc and the separator each advance the cursor once.
+abbrev walkDi : ArgStrings → ℕ → ℕ
+walkDi [] ptr = ptr
+walkDi (_ ∷ rest) ptr = walkDi rest (nextDi ptr)
+
+walkEnd : (items : ArgStrings) (ptr : ℕ)
+  → ptr + 8 * argEntries items < 2 ^ 64
+  → walkDi items ptr ≡ ptr + 8 * argEntries items
+walkEnd [] ptr fits = omega
+walkEnd (_ ∷ rest) ptr fits =
+  let step = nextDiFits ptr omega in
+  let later = walkEnd rest (nextDi ptr) omega in
+  omega only (step, later)
+
+walkCursor : (args env : ArgStrings) (table : ℕ)
+  → table + argWords (argEntries args + argEntries env) ≤ 2 ^ 64
+  → walkDi env (nextDi (walkDi args (nextDi table))) ≡ argCursor env (argCursor args (table + 8) + 8)
+walkCursor args env table fits =
+  let count = nextDiFits table omega in
+  let argv = walkEnd args (nextDi table) omega in
+  let sep = nextDiFits (walkDi args (nextDi table)) omega in
+  let vars = walkEnd env (nextDi (walkDi args (nextDi table))) omega in
+  omega only (count, argv, sep, vars, argCursorEnd args (table + 8),
+    argCursorEnd env (argCursor args (table + 8) + 8))
+
+abbrev advanced : StoreCore → StoreCore → ℕ → Type 0
+advanced before after word =
+  (after.register StoreDi ≡ nextDi (before.register StoreDi))
+    × (after.register StoreDi ≡ before.register StoreDi + 8)
+    × (after.register Store13 ≡ before.register Store13)
+    × (after.register StoreAx ≡ before.register StoreAx)
+    × ((q : ℕ) → after.bytes q ≡ put8 before.bytes (before.register StoreDi) (little word) q)
+
+advanceResult : (op : TableOp) (pc word : ℕ) (s : StoreCore)
+  → storeMatches op pc s (s.register StoreDi + 0) word
+  → s.register StoreDi + 8 < 2 ^ 64
+  → advanced s (advanceDi (tableStep op pc s)) word
+advanceResult op pc word s step fits =
+  let atDi = ap nextDi (step.1 StoreDi) in
+  let same : s.register StoreDi + 0 ≡ s.register StoreDi = omega in
+  (atDi, atDi ∙ nextDiFits (s.register StoreDi) fits, step.1 Store13, step.1 StoreAx,
+    λ q. step.2 q ∙ ap (λ ptr. put8 s.bytes ptr (little word) q) same)
