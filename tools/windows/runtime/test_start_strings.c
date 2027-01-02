@@ -21,7 +21,7 @@ static uint16_t *argv16[] = {exe, word};
 static int scenario, allocations, released, said;
 static void *API allocate(void *p, size_t n, unsigned how, unsigned access) {
   ++allocations;
-  if (scenario == 1 && allocations == 2)
+  if ((scenario == 1 || scenario == 9) && allocations == 2)
     return NULL;
 #ifdef _WIN32
   return VirtualAlloc(p, n, how, access);
@@ -30,7 +30,7 @@ static void *API allocate(void *p, size_t n, unsigned how, unsigned access) {
 #endif
 }
 static int API release(void *p, size_t n, unsigned how) {
-  if (scenario == 5 || n || how != 0x8000)
+  if (scenario == 5 || scenario == 10 || n || how != 0x8000)
     return 0;
   ++released;
 #ifdef _WIN32
@@ -42,6 +42,8 @@ static int API release(void *p, size_t n, unsigned how) {
 }
 static unsigned API ignore(unsigned n) { return 0; }
 static void API finish(unsigned code) {
+  if (scenario == 9 || scenario == 10)
+    exit((int)code);
   exit(said && code == 1 &&
                ((scenario >= 1 && scenario <= 3) || scenario == 5 ||
                 scenario == 6)
@@ -60,6 +62,12 @@ static int API write_error(void *h, const char *text, unsigned count,
   if (h == &said && count > 28 &&
       !memcmp(text, "This program could not start", 28))
     said = 1;
+#ifndef _WIN32
+  if (scenario == 9 || scenario == 10) {
+    if (h != &said || over || write(2, text, count) != count)
+      exit(26);
+  }
+#endif
   *wrote = count;
   return 1;
 }
@@ -171,6 +179,15 @@ int main(int argc, char **argv) {
   }
 #endif
   SLOT(ExitProcess, finish);
+#ifdef _WIN32
+  // Keep the injected growth failure. Let Windows deliver the diagnostic
+  // to the parent and report the actual process exit status.
+  if (scenario == 9 || scenario == 10) {
+    SLOT(GetStdHandle, GetStdHandle);
+    SLOT(WriteFile, WriteFile);
+    SLOT(ExitProcess, ExitProcess);
+  }
+#endif
   prestart(table);
   return 19;
 }
