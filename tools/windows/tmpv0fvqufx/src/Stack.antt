@@ -1,0 +1,195 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Nat use div-add-mod, div-div-eq-div-mul, mul_assoc, pow-succ'
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub wrap : ℕ → ℕ
+wrap n = n % 2 ^ 64
+abbrev pub flip_sign : ℕ → ℕ
+flip_sign a = wrap (a + 2 ^ 63)
+unfoldable pub load : (count address : ℕ) (bytes : ℕ → ℕ) → ℕ
+load zero address bytes = 0
+load (suc count) address bytes = bytes address % 256 + 256 * load count (address + 1) bytes
+
+-- The memory once a word's low `count` bytes are stored.
+unfoldable pub stored : (count address word : ℕ) (bytes : ℕ → ℕ) → ℕ → ℕ
+stored zero address word bytes a = bytes a
+stored (suc count) address word bytes a =
+    cond (eqb a address) (word % 256) (stored count (address + 1) (word / 256) bytes a)
+
+pub low_bytes-suc : (count n : ℕ) → n % 256 ^ suc count ≡ n % 256 + 256 * (n / 256 % 256 ^ count)
+low_bytes-suc count n = rw (pow-succ' 256 count) (split (256 ^ count))
+  where
+    split : (m : ℕ) → n % (256 * m) ≡ n % 256 + 256 * (n / 256 % m)
+    split m =
+        let whole = rw (mul_assoc, ← div-div-eq-div-mul n 256 m) at (div-add-mod n (256 * m)) in
+        omega only (whole, div-add-mod (n / 256) m)
+
+stored-outside : (count address word : ℕ) (memory : ℕ → ℕ) (a : ℕ)
+    → (a < address) ⊎ (address + count ≤ a)
+    → stored count address word memory a ≡ memory a
+unfolding stored
+stored-outside zero address word memory a is_outside = refl
+stored-outside (suc count) address word memory a is_outside =
+    grind_qf only (is_outside, stored-outside count (address + 1) (word / 256) memory a omega)
+
+-- Only these bytes differ.
+pub record Writes (address size : ℕ) (old new : ℕ → ℕ) : Type 0 where
+  pub keeps : (a : ℕ) → (a < address) ⊎ (address + size ≤ a) → new a ≡ old a
+
+pub stored_writes : (count address word : ℕ) (memory : ℕ → ℕ)
+    → Writes address count memory (stored count address word memory)
+stored_writes count address word memory = record {
+  keeps = stored-outside count address word memory;
+}
+
+pub load_cong : (count a b : ℕ) (old new : ℕ → ℕ)
+    → ((i : ℕ) → i < count → new (b + i) % 256 ≡ old (a + i) % 256)
+    → load count b new ≡ load count a old
+unfolding load
+load_cong zero a b old new same = refl
+load_cong (suc count) a b old new same =
+    let rest =
+      load_cong count (a + 1) (b + 1) old new λ i is_inside. grind_qf only (same (suc i) omega) in
+    grind_qf only (same 0 omega, rest)
+
+pub load_unchanged : {address size : ℕ} {old new : ℕ → ℕ} (count a : ℕ)
+    → Writes address size old new
+    → (a + count ≤ address) ⊎ (address + size ≤ a)
+    → load count a new ≡ load count a old
+load_unchanged {old} {new} count a changes is_apart =
+    load_cong count a a old new λ i is_inside. ap (◌% 256) (changes.keeps (a + i) omega)
+
+pub load-stored : (count address word : ℕ) (memory : ℕ → ℕ)
+    → load count address (stored count address word memory) ≡ word % 256 ^ count
+unfolding load stored
+load-stored zero address word memory = omega
+load-stored (suc count) address word memory =
+    let high = stored count (address + 1) (word / 256) memory in
+    let rest =
+      load_cong count (address + 1) (address + 1) high (stored (suc count) address word memory)
+        λ i _. grind_qf in
+    grind_qf only
+      (rest, load-stored count (address + 1) (word / 256) memory, low_bytes-suc count word)
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+pub read_back : (a v : ℕ) (m : ℕ → ℕ) → v < 18446744073709551616
+  → load 8 a (stored 8 a v m) ≡ v
+read_back a v m fits = omega only (load-stored 8 a v m, fits)
+
+keep_word : (a p v : ℕ) (m : ℕ → ℕ) → p + 8 ≤ a
+  → load 8 a (stored 8 p v m) ≡ load 8 a m
+keep_word a p v m below = load_unchanged 8 a (stored_writes 8 p v m) omega
+
+-- s is main's incoming RSP. The caller has just pushed its continuation.
+abbrev pub StackResult : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+StackResult m s bp caller nested value =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    let f = stored 8 (s - 32) (r % 256) e in
+    (r ≡ value)
+      × (load 8 (s - 104) e ≡ s - 8)
+      × (load 8 (s - 96) e ≡ nested)
+      × (load 8 (s - 8) f ≡ bp)
+      × (load 8 s f ≡ caller)
+      × (load 8 (s - 32) f ≡ value)
+
+pub stack_roundtrip : (m : ℕ → ℕ) (s bp caller nested value : ℕ)
+  → 184 ≤ s → s + 8 ≤ 9223372036854775808
+  → bp < 18446744073709551616 → caller < 18446744073709551616
+  → nested < 18446744073709551616 → value < 256
+  → StackResult m s bp caller nested value
+stack_roundtrip m s bp caller nested value room low bp_ok call_ok nest_ok byte =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    let result : r % 256 ≡ value = omega only (read_back (s - 128) value d omega, byte) in
+    (read_back _ _ d omega,
+     keep_word _ _ _ d omega ∙ read_back _ _ c omega,
+     keep_word _ _ _ d omega ∙ keep_word _ _ _ c omega ∙ read_back _ _ b nest_ok,
+     keep_word _ _ _ e omega ∙ keep_word _ _ _ d omega ∙ keep_word _ _ _ c omega
+       ∙ keep_word _ _ _ b omega ∙ read_back _ _ a bp_ok,
+     keep_word _ _ _ e omega ∙ keep_word _ _ _ d omega ∙ keep_word _ _ _ c omega
+       ∙ keep_word _ _ _ b omega ∙ keep_word _ _ _ a omega ∙ read_back _ _ m call_ok,
+     read_back _ _ e omega ∙ result)
+
+abbrev pub stack_final : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → (ℕ → ℕ)
+stack_final m s bp caller nested value =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    stored 8 (s - 32) (r % 256) e
+
+abbrev pub stack_output : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+stack_output m s bp caller nested value =
+    load 8 (s - 32) (stack_final m s bp caller nested value)
+
+-- A word outside the entire Baseline frame interval survives all six writes.
+pub stack_keeps : (m : ℕ → ℕ) (s bp caller nested value p : ℕ)
+  → 184 ≤ s → (p + 8 ≤ s - 184) ⊎ (s + 8 ≤ p)
+  → load 8 p (stack_final m s bp caller nested value) ≡ load 8 p m
+stack_keeps m s bp caller nested value p room apart =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    load_unchanged 8 p (stored_writes 8 (s - 32) (r % 256) e) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 128) value d) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 104) (s - 8) c) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 96) nested b) omega
+      ∙ load_unchanged 8 p (stored_writes 8 (s - 8) bp a) omega
+      ∙ load_unchanged 8 p (stored_writes 8 s caller m) omega
+
+pub stack_read_result : (m : ℕ → ℕ) (s bp caller nested value : ℕ)
+  → StackResult m s bp caller nested value → stack_output m s bp caller nested value ≡ value
+stack_read_result m s bp caller nested value (_, _, _, _, _, result) = result
+
+-- CMP candidate,R15 and JL compare the wrapped candidate as a signed word.
+abbrev pub below_limit : ℕ → ℕ → ℕ → Bool
+below_limit s depth limit =
+    ltb (flip_sign (wrap (s + (2 ^ 64 - depth)))) (flip_sign limit)
+
+pub guard_pass : (s depth limit : ℕ) → s < 2 ^ 63 → limit + depth ≤ s
+  → below_limit s depth limit ≡ false
+guard_pass s depth limit low enough = (ltb-eq-false_iff _ _).1 omega
+
+pub guard_trap : (s depth limit : ℕ) → s < 2 ^ 63 → limit < 2 ^ 63
+  → depth ≤ 184 → s < limit + depth → below_limit s depth limit ≡ true
+guard_trap s depth limit low valid small short = (ltb-eq-true_iff _ _).1 omega
+
+-- Read an instruction byte outside the six Baseline writes.
+pub stack_byte : (m : ℕ → ℕ) (s bp caller nested value p : ℕ)
+  → 184 ≤ s → (p < s - 184) ⊎ (s + 8 ≤ p)
+  → stack_final m s bp caller nested value p ≡ m p
+stack_byte m s bp caller nested value p room apart =
+    let a = stored 8 s caller m in
+    let b = stored 8 (s - 8) bp a in
+    let c = stored 8 (s - 96) nested b in
+    let d = stored 8 (s - 104) (s - 8) c in
+    let e = stored 8 (s - 128) value d in
+    let r = load 8 (s - 128) e in
+    (stored_writes 8 (s - 32) (r % 256) e).keeps p omega
+      ∙ (stored_writes 8 (s - 128) value d).keeps p omega
+      ∙ (stored_writes 8 (s - 104) (s - 8) c).keeps p omega
+      ∙ (stored_writes 8 (s - 96) nested b).keeps p omega
+      ∙ (stored_writes 8 (s - 8) bp a).keeps p omega
+      ∙ (stored_writes 8 s caller m).keeps p omega

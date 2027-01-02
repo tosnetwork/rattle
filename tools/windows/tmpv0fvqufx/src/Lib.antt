@@ -1,0 +1,2861 @@
+mod Leaf
+from WindowsMapping.Leaf use Core, Rsp, LeafResult, leaf_run, Fetched, pushed, push_keeps, leaf_output, fetched_output
+mod Contract
+from WindowsMapping.Contract use expected as contractExpected
+mod Stack
+from std.Path use ◌∙◌, ap
+from WindowsMapping.Stack use StackResult, below_limit, guard_pass, guard_trap, stack_roundtrip, stack_final, stack_keeps, stack_byte, stack_output, stack_read_result, stored, stored_writes, load as readWord, load_cong
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Console layout before the loader resolves imports.
+-- Positions are byte offsets. Imports and any trailing resources move together in memory.
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.Logic use ◌↔◌, inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+pub record Layout : Type 0 where
+  pub text : ℕ
+  pub writable : ℕ
+  pub zeros : ℕ
+  pub imports : ℕ
+  pub size : ℕ
+  pub entry : ℕ
+  pub headers : 4096 ≤ text
+  pub start : text ≤ entry
+  pub limit : entry < writable
+  pub initialized : writable ≤ zeros
+  pub ordered : zeros ≤ imports
+  pub present : imports < size
+  pub fits : size < 4294967296
+
+abbrev pub file_size : Layout → ℕ
+file_size s = s.zeros + (s.size - s.imports)
+
+-- The cell type can in particular be a byte. The file function is only
+-- meaningful below file_size. No claims are made outside the image.
+unfoldable pub load : {A : Type 0} → Layout → (ℕ → A) → A → ℕ → A
+load s file blank rva =
+    cond (ltb rva s.zeros) (file rva)
+      (cond (ltb rva s.imports) blank (file (s.zeros + (rva - s.imports))))
+
+pub text_copy : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (i : ℕ)
+    → s.text ≤ i
+    → i < s.writable
+    → (i < file_size s) × (load s file blank i ≡ file i)
+unfolding load
+text_copy s file blank i lo hi = (omega, rw ((ltb-eq-true_iff i s.zeros).1 omega) refl)
+
+pub zero_fill : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (i : ℕ)
+    → s.zeros ≤ i
+    → i < s.imports
+    → load s file blank i ≡ blank
+unfolding load
+zero_fill s file blank i lo hi =
+    rw ((ltb-eq-false_iff i s.zeros).1 lo, (ltb-eq-true_iff i s.imports).1 hi) refl
+
+pub import_copy : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (i : ℕ)
+    → s.imports ≤ i
+    → i < s.size
+    → (s.zeros + (i - s.imports) < file_size s)
+      × (load s file blank i ≡ file (s.zeros + (i - s.imports)))
+unfolding load
+import_copy s file blank i lo hi =
+    (omega, rw ((ltb-eq-false_iff i s.zeros).1 omega, (ltb-eq-false_iff i s.imports).1 lo) refl)
+
+-- The translated entry is representable and reads the linked file cell.
+pub entry_at_base : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (base : ℕ)
+    → base + s.size ≤ 18446744073709551616
+    → (base + s.entry < 18446744073709551616)
+      × (s.entry < file_size s)
+      × (load s file blank ((base + s.entry) - base) ≡ file s.entry)
+entry_at_base s file blank base fits =
+    let copy = text_copy s file blank s.entry s.start s.limit in
+    let offset : (base + s.entry) - base ≡ s.entry = omega in (omega, copy.0, rw offset copy.1)
+
+-- Allow arbitrary replacement from the import section to the image end.
+-- This includes any trailing resources and only preserves earlier cells.
+unfoldable pub resolve : {A : Type 0} → Layout → (ℕ → A) → (ℕ → A) → ℕ → A
+resolve s image replacement i = cond (ltb i s.imports) (image i) (replacement (i - s.imports))
+
+-- A loader whose writes stop at the end of .idata also leaves .rsrc
+-- unchanged. Keep the broader resolve model for the existing text proofs.
+unfoldable pub bind_imports :
+    {A : Type 0} → Layout → (ℕ → A) → (ℕ → A) → ℕ → ℕ → A
+bind_imports s image replacement limit i =
+    cond (ltb i limit) (resolve s image replacement i) (image i)
+
+pub bound_resource :
+    {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    (limit i : ℕ) → s.imports ≤ limit → limit ≤ i → i < s.size
+    → bind_imports s (load s file blank) replacement limit i ≡ file (s.zeros + (i - s.imports))
+unfolding bind_imports
+bound_resource s file blank replacement limit i starts lo hi =
+    rw ((ltb-eq-false_iff i limit).1 lo) (import_copy s file blank i omega hi).1
+
+pub resolved_text :
+    {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (replacement : ℕ → A) (i : ℕ)
+    → s.text ≤ i
+    → i < s.writable
+    → resolve s (load s file blank) replacement i ≡ file i
+unfolding resolve
+resolved_text s file blank replacement i lo hi =
+    rw ((ltb-eq-true_iff i s.imports).1 omega) (text_copy s file blank i lo hi).1
+
+-- The runtime cell precedes the IAT. Model writes only within the IAT.
+unfoldable pub bind_iat : {A : Type 0} → ℕ → ℕ → (ℕ → A) → (ℕ → A) → ℕ → A
+bind_iat start width image replacement i =
+    cond (ltb i start) (image i)
+      (cond (ltb i (start + width)) (replacement (i - start)) (image i))
+
+pub runtime_cell_zero : {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A)
+    (replacement : ℕ → A) (iat width : ℕ)
+    → s.imports + 16 ≡ iat
+    → iat + width ≤ s.size
+    → ((j : ℕ) → j < 16 → file (s.zeros + j) ≡ blank)
+    → (i : ℕ) → i < 16
+    → bind_iat iat width (load s file blank) replacement (s.imports + i) ≡ blank
+unfolding bind_iat
+runtime_cell_zero s file blank replacement iat width start fits initial i small =
+    let copy = import_copy s file blank (s.imports + i) omega omega in
+    let offset : s.imports + i - s.imports ≡ i = omega in
+    rw ((ltb-eq-true_iff (s.imports + i) iat).1 omega, copy.1, offset) (initial i small)
+
+pub import_slot : (s : Layout) (offset width : ℕ)
+    → 0 < width
+    → offset + width ≤ s.size - s.imports
+    → (s.entry < s.imports + offset)
+      × (s.imports + offset + width ≤ s.size)
+      × (s.zeros + offset + width ≤ file_size s)
+import_slot s offset width positive fits = (omega, omega, omega)
+
+-- The entry starts with two address calculations. Assume the decoder
+-- established the opcodes and extracted the nonnegative signed disp32.
+-- The first LEA reads RIP after its seven bytes, the second adds 16.
+pub entry_imports : (s : Layout) (disp iat width : ℕ)
+    → s.entry + 11 ≤ s.writable
+    → disp < 2147483648
+    → s.entry + 7 + disp ≡ s.imports
+    → s.imports + 16 ≡ iat
+    → 0 < width
+    → iat + width ≤ s.size
+    → (base : ℕ)
+    → base + s.size ≤ 18446744073709551616
+    → (base + s.entry + 7 + disp ≡ base + s.imports)
+      × (base + s.entry + 7 + disp + 16 ≡ base + iat)
+      × (base + iat < 18446744073709551616)
+      × (base + iat + width ≤ 18446744073709551616)
+entry_imports s disp iat width code signed cell table positive bounded base fits =
+    (omega, omega, omega, omega)
+
+pub prefix_preserved :
+    {A : Type 0} (s : Layout) (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    → s.entry + 11 ≤ s.writable
+    → (offset : ℕ) → offset < 11
+    → resolve s (load s file blank) replacement (s.entry + offset) ≡ file (s.entry + offset)
+prefix_preserved s file blank replacement code offset small =
+    resolved_text s file blank replacement (s.entry + offset) omega omega
+
+-- Canonical encoding of lea rcx,[rip+disp32] and lea r15,[rcx+16].
+-- Only the nonnegative half of signed disp32 is used by this profile.
+abbrev pub entry_bytes : (disp : ℕ) → disp < 2147483648 →
+    ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+entry_bytes disp fits =
+    (72, 141, 13, disp % 256, (disp / 256) % 256, (disp / 65536) % 256,
+     disp / 16777216, 76, 141, 121, 16)
+
+-- Outgoing Windows x64 adapter. The caller provides an aligned stack top
+-- with room below for all eight-byte slots and the CALL return address.
+abbrev pub call_sp : ℕ → ℕ → ℕ
+call_sp blocks words = 16 * blocks - 8 * words
+
+abbrev pub Frame : ℕ → ℕ → Type 0
+Frame words pairs =
+    (blocks : ℕ) → pairs < blocks → 16 * blocks < 18446744073709551616 →
+    let sp = call_sp blocks words in
+    (sp ≡ 16 * (blocks - pairs))
+    × (sp - 8 + 8 ≡ sp)
+    × (sp - 8 + 40 ≤ 16 * blocks)
+    × (sp + 8 * words ≡ 16 * blocks)
+    × ((i : ℕ) → i < words →
+        (sp + 8 * (i + 1) - 8 ≡ sp + 8 * i)
+        × (sp + 8 * i + 8 ≤ 16 * blocks)
+        × (sp + 8 * i + 8 < 18446744073709551616))
+    × ((i : ℕ) → 4 ≤ i → i < words →
+        (sp - 8 + 40 + 8 * (i - 4) ≡ sp + 8 * i))
+
+pub call_frame : (words pairs : ℕ) → 4 ≤ words → words ≡ 2 * pairs → Frame words pairs
+call_frame words pairs home even blocks room bound =
+    (omega, omega, omega, omega, λ i small. (omega, omega, omega), λ i lo hi. omega)
+
+-- After the two LEAs the runtime aligns RSP, reserves 64 bytes, zeroes
+-- four words there and saves the block pointer in RBX. Another 128 bytes
+-- precede the indirect CALL [R15+160]. These are encoding specifications,
+-- not executions of the instructions.
+abbrev pub tls_setup :
+    (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ)
+    × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ)
+    × (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ)
+    × (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+tls_setup =
+    ((72, 131, 228, 240), (72, 131, 236, 64), (49, 192),
+     (72, 137, 4, 36), (72, 137, 68, 36, 8),
+     (72, 137, 68, 36, 16), (72, 137, 68, 36, 24),
+     (72, 137, 227), (72, 129, 236, 128, 0, 0, 0))
+
+abbrev pub tls_call : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+tls_call = (65, 255, 151, 160, 0, 0, 0)
+
+-- At an aligned stack top, the return address and home area fit below
+-- the thread block. The four zero stores fit in the block.
+pub tls_stack : (blocks : ℕ) → 12 < blocks → 16 * blocks < 18446744073709551616 →
+    let top = 16 * blocks in
+    let saved = top - 64 in
+    let sp = saved - 128 in
+    (sp ≡ 16 * (blocks - 12))
+    × (sp - 8 + 8 ≡ sp)
+    × (sp - 8 + 40 ≤ saved)
+    × (saved + 32 ≤ top)
+tls_stack blocks room bound = (omega, omega, omega, omega)
+
+-- The extractor supplies the actual named import slot. Each byte read
+-- by the call comes from the replacement at its own import offset.
+pub tls_target :
+    {A : Type 0} (s : Layout) (image replacement : ℕ → A)
+    (iat width slot : ℕ)
+    → s.imports + 16 ≡ iat
+    → iat + 160 ≡ slot
+    → slot + 8 ≤ iat + width
+    → iat + width ≤ s.size
+    → (base : ℕ) → base + s.size ≤ 18446744073709551616
+    → (i : ℕ) → i < 8
+    → (base + iat + 160 + i ≡ base + slot + i)
+      × (base + slot + i < 18446744073709551616)
+      × (resolve s image replacement (slot + i) ≡ replacement (176 + i))
+unfolding resolve
+tls_target s image replacement iat width slot table position inside bounded base fits i byte =
+    let off : slot + i - s.imports ≡ 176 + i = omega in
+    (omega, omega, rw ((ltb-eq-false_iff (slot + i) s.imports).1 omega, off) refl)
+
+-- The low DWORD of RAX carries the return value. Writing EAX replaces
+-- all upper bits with zero. The following CMP and JAE select the stores
+-- only for indices below 64.
+abbrev pub normalized : ℕ → ℕ
+normalized raw = raw % 4294967296
+
+pub tls_dword : (high low : ℕ) → high < 4294967296 → low < 4294967296
+    → normalized (4294967296 * high + low) ≡ low
+tls_dword high low hi lo = omega
+
+-- Assume the 64 slots are mapped at GS.base + 0x1480. The index lives
+-- in the second runtime word immediately before the IAT.
+pub tls_writes : (s : Layout) (iat base gs raw : ℕ)
+    → s.imports + 16 ≡ iat
+    → base + s.size ≤ 18446744073709551616
+    → iat + 8 ≤ s.size
+    → gs + 5760 ≤ 18446744073709551616
+    → normalized raw < 64
+    → let slot = gs + 5248 + 8 * normalized raw in
+      (base + iat - 8 ≡ base + s.imports + 8)
+      × (base + iat - 8 + 8 ≡ base + iat)
+      × (base + iat < 18446744073709551616)
+      × (gs + 5248 ≤ slot)
+      × (slot + 8 ≤ gs + 5760)
+      × (slot + 7 < 18446744073709551616)
+tls_writes s iat base gs raw table fits bound mapped small =
+    (omega, omega, omega, omega, omega, omega)
+
+-- MOV EAX,EAX, CMP EAX,64, JAE rel32, MOV [R15-8],RAX,
+-- MOV GS:[RAX*8+0x1480],RBX. The first two words of .idata are
+-- reserved for the runtime, so the saved index ends before the IAT.
+abbrev pub tls_return : (jump : ℕ) → jump < 2147483648 →
+    (ℕ × ℕ) × (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+    × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+tls_return jump fits =
+    ((137, 192), (131, 248, 64),
+     (15, 131, jump % 256, (jump / 256) % 256, (jump / 65536) % 256, jump / 16777216),
+     (73, 137, 71, 248), (101, 72, 137, 28, 197, 128, 20, 0, 0))
+
+-- MOV ECX,1, CALL [R15], UD2.
+abbrev pub tls_failure : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+tls_failure = (185, 1, 0, 0, 0, 65, 255, 23, 15, 11)
+
+pub tls_branch : (s : Layout) (jump failed : ℕ)
+    → s.entry + 68 + jump ≡ failed
+    → s.entry + 81 ≤ failed
+    → failed + 10 ≤ s.writable
+    → (base : ℕ) → base + s.size ≤ 18446744073709551616
+    → (base + s.entry + 68 + jump ≡ base + failed)
+      × (base + s.entry + 81 ≤ base + failed)
+      × (base + failed + 9 < 18446744073709551616)
+tls_branch s jump failed dest separate code base fits = (omega, omega, omega)
+
+-- A byte-addressed store at an absolute address. The encoding of a
+-- register is a parameter shared by both stores, indexed from byte zero.
+abbrev pub put8 : (ℕ → ℕ) → ℕ → (ℕ → ℕ) → ℕ → ℕ
+put8 mem addr bytes i =
+    cond (ltb i addr) (mem i)
+        (cond (ltb i (addr + 8)) (bytes (i - addr)) (mem i))
+
+pub put8_inside : (mem : ℕ → ℕ) (addr : ℕ) (bytes : ℕ → ℕ) (k : ℕ) → k < 8
+    → put8 mem addr bytes (addr + k) ≡ bytes k
+put8_inside mem addr bytes k small =
+    let off : addr + k - addr ≡ k = omega in
+    rw ((ltb-eq-false_iff (addr + k) addr).1 omega,
+        (ltb-eq-true_iff (addr + k) (addr + 8)).1 omega, off) refl
+
+abbrev pub outside8 : ℕ → ℕ → Type 0
+outside8 i addr = (i < addr) ⊎ (addr + 8 ≤ i)
+
+pub put8_outside : (mem : ℕ → ℕ) (addr : ℕ) (bytes : ℕ → ℕ) (i : ℕ)
+    → outside8 i addr → put8 mem addr bytes i ≡ mem i
+put8_outside mem addr bytes i (inl low) = rw ((ltb-eq-true_iff i addr).1 low) refl
+put8_outside mem addr bytes i (inr high) =
+    rw ((ltb-eq-false_iff i addr).1 omega,
+        (ltb-eq-false_iff i (addr + 8)).1 high) refl
+
+abbrev pub tls_slot : ℕ → ℕ → ℕ
+tls_slot gs raw = gs + 5248 + 8 * normalized raw
+
+-- State at the next instruction after JAE and the two conditional stores.
+-- On the taken branch, stop before the failure handler calls ExitProcess.
+abbrev pub tls_next : ℕ → ℕ → ℕ → ℕ
+tls_next entry jump raw = cond (ltb (normalized raw) 64) (entry + 81) (entry + 68 + jump)
+
+abbrev pub tls_mem : (ℕ → ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+tls_mem encode mem iat gs raw rbx =
+    cond (ltb (normalized raw) 64)
+        (put8 (put8 mem (iat - 8) (encode (normalized raw))) (tls_slot gs raw) (encode rbx))
+        mem
+
+pub tls_reject : (encode : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) (entry jump iat gs raw rbx : ℕ)
+    → 64 ≤ normalized raw
+    → (tls_next entry jump raw ≡ entry + 68 + jump)
+      × (tls_mem encode mem iat gs raw rbx ≡ mem)
+tls_reject encode mem entry jump iat gs raw rbx large =
+    rw ((ltb-eq-false_iff (normalized raw) 64).1 large) (refl, refl)
+
+pub tls_commit : (encode : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) (entry jump iat gs raw rbx : ℕ)
+    → normalized raw < 64
+    → (k : ℕ) → k < 8
+    → outside8 (iat - 8 + k) (tls_slot gs raw)
+    → let after = tls_mem encode mem iat gs raw rbx in
+      (tls_next entry jump raw ≡ entry + 81)
+      × (after (iat - 8 + k) ≡ encode (normalized raw) k)
+      × (after (tls_slot gs raw + k) ≡ encode rbx k)
+tls_commit encode mem entry jump iat gs raw rbx small k valid apart =
+    let first = put8 mem (iat - 8) (encode (normalized raw)) in
+    rw ((ltb-eq-true_iff (normalized raw) 64).1 small)
+       (refl,
+        rw (put8_outside first (tls_slot gs raw) (encode rbx) (iat - 8 + k) apart)
+            (put8_inside mem (iat - 8) (encode (normalized raw)) k valid),
+        put8_inside first (tls_slot gs raw) (encode rbx) k valid)
+
+pub tls_frame : (encode : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) (iat gs raw rbx i : ℕ)
+    → normalized raw < 64
+    → outside8 i (iat - 8) → outside8 i (tls_slot gs raw)
+    → tls_mem encode mem iat gs raw rbx i ≡ mem i
+tls_frame encode mem iat gs raw rbx i small a b =
+    let first = put8 mem (iat - 8) (encode (normalized raw)) in
+    rw ((ltb-eq-true_iff (normalized raw) 64).1 small,
+        put8_outside first (tls_slot gs raw) (encode rbx) i b)
+        (put8_outside mem (iat - 8) (encode (normalized raw)) i a)
+
+abbrev pub little : ℕ → ℕ → ℕ
+little word k = (word / (256 ^ k)) % 256
+
+-- The GS slot range may lie on either side of the loaded image.
+abbrev pub separate_teb : Layout → ℕ → ℕ → Type 0
+separate_teb s base gs = (gs + 5760 ≤ base) ⊎ (base + s.size ≤ gs + 5248)
+
+pub outside_teb : (s : Layout) (base gs raw i : ℕ)
+    → separate_teb s base gs → normalized raw < 64
+    → base ≤ i → i < base + s.size → outside8 i (tls_slot gs raw)
+outside_teb s base gs raw i (inl before) small lo hi = inr omega
+outside_teb s base gs raw i (inr after) small lo hi = inl omega
+
+-- Preserve every byte of the mapped image except the index word. In
+-- particular this includes all text and the entire resolved IAT.
+pub tls_image_frame : (s : Layout) (mem : ℕ → ℕ) (base gs raw rbx i : ℕ)
+    → separate_teb s base gs → normalized raw < 64
+    → i < s.size → (i < s.imports + 8) ⊎ (s.imports + 16 ≤ i)
+    → tls_mem little mem (base + s.imports + 16) gs raw rbx (base + i) ≡ mem (base + i)
+tls_image_frame s mem base gs raw rbx i sep small hi (inl before) =
+    tls_frame little mem (base + s.imports + 16) gs raw rbx (base + i) small
+      (inl omega) (outside_teb s base gs raw (base + i) sep small omega omega)
+tls_image_frame s mem base gs raw rbx i sep small hi (inr after) =
+    tls_frame little mem (base + s.imports + 16) gs raw rbx (base + i) small
+      (inr omega) (outside_teb s base gs raw (base + i) sep small omega omega)
+
+-- Inputs are the observed CPUID.0:EAX, CPUID.1:ECX, XGETBV(0):EAX,
+-- CPUID.7.0:EBX and CPUID.80000001H:ECX. Assume each reached query
+-- completes. No claim about support for an unavailable extended leaf.
+abbrev pub feature1 : ℕ
+feature1 = 952111104
+
+abbrev pub feature7 : ℕ
+feature7 = 296
+
+abbrev pub cpu_ok : ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+cpu_ok top one state seven ext =
+    leb 7 top && (eqb (bit_and one feature1) feature1 &&
+    (eqb (bit_and state 6) 6 && (eqb (bit_and seven feature7) feature7 &&
+    eqb (bit_and ext 32) 32)))
+
+abbrev pub cpu_pc : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+cpu_pc entry top one state seven ext =
+    cond (cpu_ok top one state seven ext) (entry + 188) (entry + 659)
+
+pub cpu_masks : (top one state seven ext : ℕ) →
+    (cpu_ok top one state seven ext ≡ true) ↔
+    ((7 ≤ top) × (bit_and one feature1 ≡ feature1) × (bit_and state 6 ≡ 6)
+     × (bit_and seven feature7 ≡ feature7) × (bit_and ext 32 ≡ 32))
+cpu_masks top one state seven ext =
+    (λ h.
+      let a = (and-eq-true_iff _ _).0 h in
+      let b = (and-eq-true_iff _ _).0 a.1 in
+      let c = (and-eq-true_iff _ _).0 b.1 in
+      let d = (and-eq-true_iff _ _).0 c.1 in
+      ((leb-eq-true_iff 7 top).0 a.0,
+       (eqb-eq-true_iff _ _).0 b.0, (eqb-eq-true_iff _ _).0 c.0,
+       (eqb-eq-true_iff _ _).0 d.0, (eqb-eq-true_iff _ _).0 d.1),
+     λ h. rw ((leb-eq-true_iff 7 top).1 h.0, h.1, h.2, h.3, h.4) refl)
+
+pub cpu_pass : (entry top one state seven ext : ℕ)
+    → 7 ≤ top → bit_and one feature1 ≡ feature1 → bit_and state 6 ≡ 6
+    → bit_and seven feature7 ≡ feature7 → bit_and ext 32 ≡ 32
+    → cpu_pc entry top one state seven ext ≡ entry + 188
+cpu_pass entry top one state seven ext a b c d e =
+    rw ((cpu_masks top one state seven ext).1 (a, b, c, d, e)) refl
+
+pub cpu_fail : (entry top one state seven ext : ℕ)
+    → cpu_ok top one state seven ext ≡ false
+    → cpu_pc entry top one state seven ext ≡ entry + 659
+cpu_fail entry top one state seven ext failed = rw failed refl
+
+-- Each near conditional branch is relative to the next instruction.
+-- The shared destination is the first instruction of old_processor.
+abbrev pub cpu_word : ℕ → ℕ × ℕ × ℕ × ℕ
+cpu_word n = (little n 0, little n 1, little n 2, little n 3)
+
+abbrev pub cpu_top :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_top =
+    ((72, 137, 221, 49, 192, 15, 162, 131, 248, 7, 15, 130),
+     cpu_word (659 - 97))
+
+abbrev pub cpu_one :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_one =
+    ((184, 1, 0, 0, 0, 15, 162, 129, 225),
+     cpu_word feature1,
+     (129, 249),
+     cpu_word feature1,
+     (15, 133),
+     cpu_word (659 - 122))
+
+abbrev pub cpu_state :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_state =
+    ((49, 201, 15, 1, 208, 131, 224, 6, 131, 248, 6, 15, 133),
+     cpu_word (659 - 139))
+
+abbrev pub cpu_seven :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_seven =
+    ((184, 7, 0, 0, 0, 49, 201, 15, 162, 129, 227),
+     cpu_word feature7,
+     (129, 251),
+     cpu_word feature7,
+     (15, 133),
+     cpu_word (659 - 166))
+
+abbrev pub cpu_ext :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_ext =
+    ((184, 1, 0, 0, 128, 15, 162, 247, 193),
+     cpu_word 32,
+     (15, 132),
+     cpu_word (659 - 185))
+
+abbrev pub cpu_ready :
+    (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+cpu_ready =
+    ((72, 137, 235),
+     (185, 3, 128, 0, 0),
+     (65, 255, 151, 144, 0, 0, 0))
+
+abbrev pub cpu_old :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_old =
+    ((185, 244, 255, 255, 255),
+     (65, 255, 87, 80))
+
+-- After SetErrorMode returns, request a fresh 64 MiB main stack.
+-- Model the return value of VirtualAlloc as an input, and memory
+-- immediately after the call, including any effects of the import.
+abbrev pub stack_size : ℕ
+stack_size = 67108864
+
+abbrev pub string_start : ℕ
+string_start = stack_size - 1048576
+
+abbrev pub string_limit : ℕ
+string_limit = stack_size - 17408
+
+abbrev pub cpu_allocate :
+    (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_allocate =
+    ((49, 201, 186), cpu_word stack_size,
+     (65, 184, 0, 48, 0, 0), (65, 185, 4, 0, 0, 0), (65, 255, 87, 8))
+
+abbrev pub cpu_allocated :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+cpu_allocated = ((72, 133, 192, 15, 132), cpu_word (936 - 232))
+
+abbrev pub cpu_limits :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ)
+cpu_limits =
+    ((73, 137, 196, 76, 141, 168), cpu_word string_start,
+     (73, 141, 132, 36), cpu_word string_limit, (72, 137, 68, 36, 88))
+
+abbrev pub stack_next : ℕ → ℕ → ℕ
+stack_next entry ptr = cond (eqb ptr 0) (entry + 936) (entry + 255)
+
+abbrev pub stack_mem : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+stack_mem mem sp ptr =
+    cond (eqb ptr 0) mem (put8 mem (sp + 88) (little (ptr + string_limit)))
+
+pub stack_failed : (mem : ℕ → ℕ) (entry sp : ℕ)
+    → (stack_next entry 0 ≡ entry + 936) × (stack_mem mem sp 0 ≡ mem)
+stack_failed mem entry sp = (refl, refl)
+
+pub stack_bounds : (ptr sp : ℕ)
+    → ptr + stack_size ≤ 18446744073709551616
+    → sp + 128 ≤ 18446744073709551616
+    → (ptr < ptr + string_start)
+      × (ptr + string_start + 1031168 ≡ ptr + string_limit)
+      × (ptr + string_limit + 17408 ≡ ptr + stack_size)
+      × (ptr + string_limit < 18446744073709551616)
+      × (sp + 32 ≤ sp + 88) × (sp + 88 + 8 ≤ sp + 128)
+      × (sp + 95 < 18446744073709551616)
+stack_bounds ptr sp fits frame = (omega, omega, omega, omega, omega, omega, omega)
+
+pub stack_commit : (mem : ℕ → ℕ) (entry sp ptr k : ℕ) → 0 < ptr → k < 8
+    → (stack_next entry ptr ≡ entry + 255)
+      × (stack_mem mem sp ptr (sp + 88 + k) ≡ little (ptr + string_limit) k)
+stack_commit mem entry sp ptr k ok byte =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega))
+       (refl, put8_inside mem (sp + 88) (little (ptr + string_limit)) k byte)
+
+pub stack_frame : (mem : ℕ → ℕ) (sp ptr i : ℕ) → 0 < ptr → outside8 i (sp + 88)
+    → stack_mem mem sp ptr i ≡ mem i
+stack_frame mem sp ptr i ok outside =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega))
+       (put8_outside mem (sp + 88) (little (ptr + string_limit)) i outside)
+
+-- Conditional model of sys_mmap's flag selector. For a 64-bit length,
+-- lea computes a wrapping difference and jae uses an unsigned comparison.
+-- This does not assume that VirtualAlloc succeeds or chooses any address.
+abbrev pub heap_extent : ℕ
+heap_extent = 2097136
+
+abbrev pub heap_width : ℕ
+heap_width = 4194304 - heap_extent
+
+abbrev pub heap_base : ℕ
+heap_base = 12288
+
+abbrev pub heap_top : ℕ
+heap_top = 1048576
+
+-- Offsets relative to sys_mmap. Both short branches skip to mov r9d,4.
+abbrev pub heap_encoding :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+heap_encoding =
+    ((49, 201, 72, 137, 242, 65, 184), cpu_word heap_base,
+     (73, 131, 250, 34, 117, 39 - 17), (72, 141, 134), cpu_word (4294967296 - heap_extent),
+     (72, 61), cpu_word heap_width, (115, 39 - 32, 65, 129, 200),
+     cpu_word heap_top, (65, 185, 4, 0, 0, 0), (65, 255, 87, 8))
+
+abbrev pub heap_delta : ℕ → ℕ
+heap_delta n = cond (ltb n heap_extent)
+    (n + 18446744073709551616 - heap_extent) (n - heap_extent)
+
+abbrev pub heap_request : ℕ → ℕ → ℕ
+heap_request flags n = cond (eqb flags 34)
+    (cond (ltb (heap_delta n) heap_width) (heap_base + heap_top) heap_base) heap_base
+
+pub heap_small : (n : ℕ) → n < 2097136 → heap_request 34 n ≡ 12288
+heap_small n low =
+    rw ((ltb-eq-true_iff n 2097136).1 low,
+        (ltb-eq-false_iff (n + 18446744073709551616 - 2097136) 2097168).1 omega) refl
+
+pub heap_segment : (n : ℕ) → 2097136 ≤ n → n < 4194304 → heap_request 34 n ≡ 1060864
+heap_segment n lo hi =
+    rw ((ltb-eq-false_iff n 2097136).1 lo,
+        (ltb-eq-true_iff (n - 2097136) 2097168).1 omega) refl
+
+pub heap_large : (n : ℕ) → 4194304 ≤ n → heap_request 34 n ≡ 12288
+heap_large n high =
+    rw ((ltb-eq-false_iff n 2097136).1 omega,
+        (ltb-eq-false_iff (n - 2097136) 2097168).1 omega) refl
+
+pub heap_other : (flags n : ℕ) → (flags < 34 ⊎ 34 < flags) → heap_request flags n ≡ 12288
+heap_other flags n (inl lo) = rw ((eqb-eq-false_iff flags 34).1 (λ h. omega)) refl
+heap_other flags n (inr hi) = rw ((eqb-eq-false_iff flags 34).1 (λ h. omega)) refl
+
+-- Dispatch-relative x64 control flow. Offsets are from the start of
+-- system_call. Assume RCX names the runtime cell, EAX carries the syscall
+-- number, and VirtualAlloc returns in RAX to the instruction at 613.
+abbrev pub mmap_forward : ℕ
+mmap_forward = 564 - 188
+
+abbrev pub mmap_to_error : ℕ
+mmap_to_error = 4294967296 + 408 - 622
+
+abbrev pub mmap_to_done : ℕ
+mmap_to_done = 4294967296 + 417 - 627
+
+abbrev pub mmap_errno : ℕ
+mmap_errno = 4294967296 - 12
+
+abbrev pub mmap_entry : ℕ → ℕ
+mmap_entry raw = cond (eqb (normalized raw) 9) (188 + mmap_forward) 188
+
+pub mmap_select : (high : ℕ) → high < 4294967296
+    → mmap_entry (4294967296 * high + 9) ≡ 564
+mmap_select high fits = rw (tls_dword high 9 fits omega) refl
+
+abbrev pub mmap_next : ℕ → ℕ
+mmap_next ptr = cond (eqb ptr 0) (622 + mmap_to_error - 4294967296)
+    (627 + mmap_to_done - 4294967296)
+
+-- mov rax, imm32 sign-extends the negative immediate.
+abbrev pub mmap_extend : ℕ → ℕ
+mmap_extend imm = cond (ltb imm 2147483648) imm (18446744073709551616 - 4294967296 + imm)
+
+abbrev pub mmap_result : ℕ → ℕ
+mmap_result ptr = cond (eqb (mmap_next ptr) 408) (mmap_extend mmap_errno) ptr
+
+pub mmap_null : (mmap_next 0 ≡ 408) × (mmap_result 0 ≡ 18446744073709551616 - 12)
+mmap_null = (refl, refl)
+
+pub mmap_success : (ptr : ℕ) → 0 < ptr → ptr < 18446744073709551616
+    → (mmap_next ptr ≡ 417) × (mmap_result ptr ≡ ptr)
+mmap_success ptr lo hi =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega)) (refl, refl)
+
+abbrev pub mmap_gate :
+    (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ)
+mmap_gate = ((76, 141, 121, 16), (131, 248, 9, 15, 132), cpu_word mmap_forward)
+
+abbrev pub mmap_branches :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × ℕ × (ℕ × ℕ × ℕ × ℕ)
+mmap_branches =
+    ((72, 133, 192, 15, 132), cpu_word mmap_to_error,
+     233, cpu_word mmap_to_done)
+
+abbrev pub mmap_failure : (ℕ × ℕ × ℕ) × (ℕ × ℕ × ℕ × ℕ) × (ℕ × ℕ)
+mmap_failure = ((72, 199, 192), cpu_word mmap_errno, (235, 0))
+
+-- Given room for at least one page, no successful base can be mistaken
+-- for a Linux-style error in the final 4095 values of the result word.
+pub mmap_not_error : (ptr : ℕ) → 0 < ptr → ptr + 4096 ≤ 18446744073709551616
+    → mmap_result ptr < 18446744073709551616 - 4095
+mmap_not_error ptr positive fits =
+    rw ((mmap_success ptr positive omega).1) omega
+
+-- sys_munmap in the linked x64 dispatch. The saved stack pointer and
+-- all addresses are unsigned. The caller supplies a nonempty range
+-- whose end and end + 4095 fit in a word. Query answers are inputs.
+abbrev pub release_entry : ℕ → ℕ
+release_entry raw = cond (eqb (normalized raw) 11) (197 + (627 - 197)) 197
+
+pub release_select : (high : ℕ) → high < 4294967296
+    → release_entry (4294967296 * high + 11) ≡ 627
+release_select high fits = rw (tls_dword high 11 fits omega) refl
+
+-- Deferred stack release starts at 646. Other requests reach the
+-- allocation checks at 666. The decommit fallback starts at 747.
+abbrev pub release_stack : ℕ → ℕ → ℕ → ℕ
+release_stack sp base n =
+    cond (ltb sp base) 666 (cond (ltb sp (base + n)) 646 666)
+
+pub release_deferred : (sp base n : ℕ) → base ≤ sp → sp < base + n
+    → release_stack sp base n ≡ 646
+release_deferred sp base n lo hi =
+    rw ((ltb-eq-false_iff sp base).1 lo, (ltb-eq-true_iff sp (base + n)).1 hi) refl
+
+pub release_outside : (sp base n : ℕ) → (sp < base ⊎ base + n ≤ sp)
+    → release_stack sp base n ≡ 666
+release_outside sp base n (inl lo) = rw ((ltb-eq-true_iff sp base).1 lo) refl
+release_outside sp base n (inr hi) =
+    rw ((ltb-eq-false_iff sp base).1 omega, (ltb-eq-false_iff sp (base + n)).1 hi) refl
+
+-- allocation_of reads AllocationBase only for a successful non-free query.
+abbrev pub release_owner : ℕ → ℕ → ℕ → ℕ
+release_owner written state allocation =
+    cond (eqb written 0) 0 (cond (eqb state 65536) 0 allocation)
+
+pub release_unknown : (state allocation written : ℕ) → 0 < written
+    → (release_owner 0 state allocation ≡ 0)
+      × (release_owner written 65536 allocation ≡ 0)
+release_unknown state allocation written pos =
+    (refl, rw ((eqb-eq-false_iff written 0).1 (λ h. omega)) refl)
+
+abbrev pub release_end : ℕ → ℕ → ℕ
+release_end base n = (base + n + 4095) / 4096 * 4096
+
+abbrev pub release_path : ℕ → ℕ → ℕ → ℕ → ℕ
+release_path base first last beyond =
+    cond (eqb first base)
+        (cond (eqb last base) (cond (eqb beyond base) 747 724) 747) 747
+
+abbrev pub release_query : (ℕ → ℕ) → ℕ → ℕ → ℕ
+release_query owner base n =
+    release_path base (owner base) (owner (base + n - 1)) (owner (release_end base n))
+
+pub release_whole : (owner : ℕ → ℕ) (base n : ℕ)
+    → 0 < n → base + n + 4095 < 18446744073709551616
+    → owner base ≡ base → owner (base + n - 1) ≡ base
+    → eqb (owner (release_end base n)) base ≡ false
+    → release_query owner base n ≡ 724
+release_whole owner base n pos fits first last outside =
+    rw ((eqb-eq-true_iff (owner base) base).1 first,
+        (eqb-eq-true_iff (owner (base + n - 1)) base).1 last,
+        outside) refl
+
+abbrev pub release_return : ℕ → ℕ
+release_return raw = cond (eqb (normalized raw) 0) 747 404
+
+pub release_same : (b : Bool) → cond {A = ℕ} b 747 747 ≡ 747
+release_same true = refl
+release_same false = refl
+
+pub release_partial : (base first last beyond : ℕ)
+    → (eqb first base ≡ false ⊎ eqb last base ≡ false ⊎ beyond ≡ base)
+    → release_path base first last beyond ≡ 747
+release_partial base first last beyond (inl miss) = rw (miss) refl
+release_partial base first last beyond (inr (inl miss)) =
+    rw (miss) (release_same (eqb first base))
+release_partial base first last beyond (inr (inr same)) =
+    rw ((eqb-eq-true_iff beyond base).1 same, release_same (eqb last base))
+      (release_same (eqb first base))
+
+pub release_success : (high low : ℕ) → high < 4294967296 → low < 4294967296 → 0 < low
+    → release_return (4294967296 * high + low) ≡ 404
+release_success high low top fits pos =
+    rw (tls_dword high low top fits, (eqb-eq-false_iff low 0).1 (λ h. omega)) refl
+
+abbrev pub release_code_gate :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_gate =
+    ((131, 248, 11, 15, 132),
+     cpu_word (627 - 197))
+
+abbrev pub release_code_zero :
+    (ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_zero =
+    ((49, 192),
+     (235, 417 - 408))
+
+abbrev pub release_code_stack :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_stack =
+    ((72, 139, 76, 36, 96),
+     (72, 57, 249, 114, 666 - 637),
+     (72, 141, 20, 55),
+     (72, 57, 209, 115, 666 - 646))
+
+abbrev pub release_code_defer :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_defer =
+    ((72, 141, 132, 36, 192, 1, 0, 0),
+     (72, 137, 56, 72, 137, 112, 8, 233),
+     cpu_word (4294967296 + 404 - 666))
+
+abbrev pub release_code_first :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_first =
+    ((73, 137, 252, 76, 141, 44, 55),
+     (76, 137, 225, 232),
+     cpu_word (769 - 681),
+     (76, 57, 224, 117, 747 - 686))
+
+abbrev pub release_code_last :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_last =
+    ((73, 141, 77, 255, 232),
+     cpu_word (769 - 695),
+     (76, 57, 224, 117, 747 - 700))
+
+abbrev pub release_code_end :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_end =
+    ((73, 141, 141),
+     cpu_word (4095),
+     (72, 129, 225),
+     cpu_word (4294967296 - 4096),
+     232,
+     cpu_word (769 - 719),
+     (76, 57, 224, 116, 747 - 724))
+
+abbrev pub release_code_free :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_free =
+    ((76, 137, 225, 49, 210, 65, 184),
+     cpu_word (32768),
+     (65, 255, 87, 16),
+     (133, 192, 15, 133),
+     cpu_word (4294967296 + 404 - 747))
+
+abbrev pub release_code_query :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_query =
+    ((72, 131, 236, 40, 72, 141, 148, 36),
+     cpu_word (352),
+     (65, 184),
+     cpu_word (48),
+     (65, 255, 87, 24))
+
+abbrev pub release_code_owner :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_owner =
+    ((72, 133, 192, 116, 818 - 796),
+     (49, 192),
+     (129, 188, 36),
+     cpu_word (352 + 32),
+     cpu_word (65536),
+     (72, 15, 69, 132, 36),
+     cpu_word (352 + 8),
+     (72, 131, 196, 40, 195))
+
+-- decommit walks [cursor, stop) using BaseAddress + RegionSize.
+-- Each successful query must cover cursor without wrapping, including
+-- for reserved regions. A failed query exits without processing the tail.
+abbrev pub region_clip : ℕ → ℕ → ℕ
+region_clip stop limit = cond (ltb stop limit) stop limit
+
+pub region_bounds : (cursor stop limit : ℕ) (b : Bool)
+    → cursor < stop → cursor < limit → ltb stop limit ≡ b
+    → (cursor < cond b stop limit) × (cond b stop limit ≤ stop)
+      × (cond b stop limit ≤ limit)
+region_bounds cursor stop limit true active inside test =
+    let h = (ltb-eq-true_iff stop limit).0 test in
+    (active, omega, omega)
+region_bounds cursor stop limit false active inside test =
+    let h = (ltb-eq-false_iff stop limit).0 test in
+    (inside, omega, omega)
+
+pub region_progress : (cursor stop base size : ℕ)
+    → cursor < stop → base ≤ cursor → cursor < base + size
+    → base + size < 18446744073709551616 → stop < 18446744073709551616
+    → let next = region_clip stop (base + size) in
+      (0 < next - cursor) × (cursor + (next - cursor) ≡ next)
+      × (next ≤ stop) × (next ≤ base + size)
+      × (stop - next < stop - cursor)
+region_progress cursor stop base size active lower inside fits high =
+    let h = region_bounds cursor stop (base + size) _ active inside refl in
+    let lt = h.0 in
+    let le = h.1 in
+    (omega, omega, le, h.2, omega)
+
+abbrev pub region_query : ℕ → ℕ → ℕ → ℕ
+region_query cursor stop written =
+    cond (ltb cursor stop) (cond (eqb written 0) 978 889) 978
+
+abbrev pub region_action : ℕ → ℕ
+region_action state = cond (eqb state 4096) 925 973
+
+abbrev pub region_after : ℕ → ℕ
+region_after raw = cond (eqb (normalized raw) 0) 973 948
+
+pub region_finished : (cursor stop written : ℕ) → stop ≤ cursor
+    → region_query cursor stop written ≡ 978
+region_finished cursor stop written done =
+    rw ((ltb-eq-false_iff cursor stop).1 done) refl
+
+pub region_refused : (cursor stop : ℕ) → cursor < stop
+    → region_query cursor stop 0 ≡ 978
+region_refused cursor stop active =
+    rw ((ltb-eq-true_iff cursor stop).1 active) refl
+
+pub region_reserved : (state : ℕ) → eqb state 4096 ≡ false
+    → region_action state ≡ 973
+region_reserved state other = rw (other) refl
+
+pub region_unmap : (region_action 4096 ≡ 925) × (region_after 0 ≡ 973)
+    × (region_after 1 ≡ 948)
+region_unmap = (refl, refl, refl)
+
+abbrev pub release_code_fallback :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_fallback =
+    ((72, 139, 124, 36, 104),
+     (72, 139, 116, 36, 112),
+     (49, 219, 232),
+     cpu_word (847 - 764),
+     233,
+     cpu_word (4294967296 + 404 - 769))
+
+abbrev pub release_code_advice :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    ℕ ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_advice =
+    ((131, 250, 4, 15, 133),
+     cpu_word (4294967296 + 404 - 832),
+     187,
+     cpu_word (1),
+     232,
+     cpu_word (847 - 842),
+     233,
+     cpu_word (4294967296 + 404 - 847))
+
+abbrev pub release_code_walk :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_walk =
+    ((72, 131, 236, 40),
+     (73, 137, 252, 76, 141, 44, 55),
+     (77, 57, 236, 115, 978 - 863))
+
+abbrev pub release_code_lookup :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_lookup =
+    ((76, 137, 225, 72, 141, 148, 36),
+     cpu_word (352),
+     (65, 184),
+     cpu_word (48),
+     (65, 255, 87, 24),
+     (72, 133, 192, 116, 978 - 889))
+
+abbrev pub release_code_clip :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_clip =
+    ((76, 139, 180, 36),
+     cpu_word (352),
+     (76, 3, 180, 36),
+     cpu_word (352 + 24),
+     (77, 57, 238),
+     (77, 15, 71, 245))
+
+abbrev pub release_code_state :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_state =
+    ((129, 188, 36),
+     cpu_word (352 + 32),
+     cpu_word (4096),
+     (117, 973 - 925))
+
+abbrev pub release_code_drop :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_drop =
+    ((76, 137, 225, 76, 137, 242, 76, 41, 226),
+     (65, 184),
+     cpu_word (16384),
+     (65, 255, 87, 16),
+     (133, 219, 116, 973 - 948))
+
+abbrev pub release_code_commit :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_commit =
+    ((76, 137, 225, 76, 137, 242, 76, 41, 226),
+     (65, 184),
+     cpu_word (4096),
+     (65, 185),
+     cpu_word (4),
+     (65, 255, 87, 8))
+
+abbrev pub release_code_advance :
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_advance =
+    ((77, 137, 244),
+     (235, 256 + 858 - 978),
+     (72, 131, 196, 40, 195))
+
+-- A deferred stack unmap writes the first two words of the Windows
+-- thread block W. The rest, including W+16, retains its previous bytes.
+abbrev pub pending_words : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ
+pending_words mem w base n =
+    put8 (put8 mem w (little base)) (w + 8) (little n)
+
+pub pending_read : (mem : ℕ → ℕ) (w base n k : ℕ) → k < 8
+    → let after = pending_words mem w base n in
+      (after (w + k) ≡ little base k)
+      × (after (w + 8 + k) ≡ little n k)
+pending_read mem w base n k small =
+    let first = put8 mem w (little base) in
+    (rw (put8_outside first (w + 8) (little n) (w + k) (inl omega))
+        (put8_inside mem w (little base) k small),
+     put8_inside first (w + 8) (little n) k small)
+
+pub pending_frame : (mem : ℕ → ℕ) (w base n i : ℕ) → (i < w ⊎ w + 16 ≤ i)
+    → pending_words mem w base n i ≡ mem i
+pending_frame mem w base n i (inl lo) =
+    rw (put8_outside (put8 mem w (little base)) (w + 8) (little n) i (inl omega))
+        (put8_outside mem w (little base) i (inl lo))
+pending_frame mem w base n i (inr hi) =
+    rw (put8_outside (put8 mem w (little base)) (w + 8) (little n) i (inr omega))
+        (put8_outside mem w (little base) i (inr omega))
+
+-- W is the value loaded from TLS. F_RDI holds the caller's status
+-- at exit, below the 16-byte pair. The helper's query buffer ends
+-- before W, even with the call return address and its own shadow area.
+pub pending_offsets : (w : ℕ) → 496 ≤ w → w + 64 ≤ 18446744073709551616
+    → let frame = w - 448 in
+      (frame + 448 ≡ w) × (frame + 104 + 8 ≤ w)
+      × (frame - 48 + 352 + 48 ≤ w) × (w + 16 ≤ 18446744073709551616)
+pending_offsets w room fits = (omega, omega, omega, omega)
+
+-- At the comparison with syscall 60, branch to sys_exit. A null
+-- pending pointer skips VirtualFree. Otherwise the low DWORD of the
+-- result decides between decommit and loading the saved exit status.
+abbrev pub thread_exit_entry : ℕ → ℕ
+thread_exit_entry raw = cond (eqb (normalized raw) 60) (269 + (1530 - 269)) 269
+
+abbrev pub thread_exit_path : ℕ → ℕ → ℕ
+thread_exit_path ptr raw =
+    cond (eqb ptr 0) 1584 (cond (eqb (normalized raw) 0) 1562 1584)
+
+pub thread_exit_select : (high : ℕ) → high < 4294967296
+    → thread_exit_entry (4294967296 * high + 60) ≡ 1530
+thread_exit_select high fits = rw (tls_dword high 60 fits omega) refl
+
+pub thread_exit_empty : (raw : ℕ) → thread_exit_path 0 raw ≡ 1584
+thread_exit_empty raw = refl
+
+pub thread_exit_fallback : (ptr high : ℕ) → 0 < ptr → high < 4294967296
+    → thread_exit_path ptr (4294967296 * high + 0) ≡ 1562
+thread_exit_fallback ptr high valid fits =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega), tls_dword high 0 fits omega) refl
+
+pub thread_exit_freed : (ptr high low : ℕ)
+    → 0 < ptr → high < 4294967296 → low < 4294967296 → 0 < low
+    → thread_exit_path ptr (4294967296 * high + low) ≡ 1584
+thread_exit_freed ptr high low valid top fits ok =
+    rw ((eqb-eq-false_iff ptr 0).1 (λ h. omega), tls_dword high low top fits,
+        (eqb-eq-false_iff low 0).1 (λ h. omega)) refl
+
+abbrev pub release_code_switch :
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_switch =
+    ((73, 137, 227, 72, 137, 204),
+     (72, 139, 73, 8),
+     (101, 72, 139, 12, 205),
+     cpu_word (5248),
+     (72, 135, 225, 72, 129, 236),
+     cpu_word (448),
+     (76, 137, 92, 36, 96),
+     (72, 137, 124, 36, 104),
+     (72, 137, 116, 36, 112))
+
+abbrev pub release_code_exit_gate :
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_exit_gate =
+    ((131, 248, 60, 15, 132),
+     cpu_word (1530 - 269))
+
+abbrev pub release_code_child :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_child =
+    ((72, 131, 228, 240),
+     (72, 131, 236, 64),
+     (49, 192, 72, 137, 4, 36),
+     (72, 137, 68, 36, 8),
+     (72, 137, 68, 36, 16),
+     (72, 139, 65, 112, 72, 139, 64, 248),
+     (101, 72, 137, 36, 197),
+     cpu_word (5248))
+
+abbrev pub release_code_pending :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ)
+release_code_pending =
+    ((72, 141, 132, 36),
+     cpu_word (448),
+     (72, 139, 8),
+     (72, 133, 201, 116, 1584 - 1546))
+
+abbrev pub release_code_dispose :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_dispose =
+    ((49, 210, 65, 184),
+     cpu_word (32768),
+     (65, 255, 87, 16),
+     (133, 192, 117, 1584 - 1562))
+
+abbrev pub release_code_retry :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ)
+release_code_retry =
+    ((72, 141, 132, 36),
+     cpu_word (448),
+     (72, 139, 56, 72, 139, 112, 8),
+     (49, 219, 232),
+     cpu_word (4294967296 + 847 - 1584))
+
+abbrev pub release_code_terminate :
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ × ℕ × ℕ) ×
+    (ℕ × ℕ)
+release_code_terminate =
+    ((139, 76, 36, 104),
+     (65, 255, 87, 40),
+     (15, 11))
+
+probe0 : heap_request 34 2097135 ≡ 12288
+probe0 = refl
+
+probe1 : heap_request 34 2097136 ≡ 1060864
+probe1 = refl
+
+probe2 : heap_request 34 4194303 ≡ 1060864
+probe2 = refl
+
+probe3 : heap_request 34 4194304 ≡ 12288
+probe3 = refl
+
+probe4 : heap_request 131106 2097136 ≡ 12288
+probe4 = refl
+
+abbrev sample0 : Layout
+sample0 = record {
+  text = 12288;
+  writable = 94208;
+  zeros = 98304;
+  imports = 16887808;
+  size = 16896000;
+  entry = 12304;
+  headers = omega;
+  start = omega;
+  limit = omega;
+  initialized = omega;
+  ordered = omega;
+  present = omega;
+  fits = omega }
+
+length0 : file_size sample0 ≡ 106496
+length0 = refl
+
+slot0 : (12304 < 16887824) × (16887824 + 512 ≤ 16896000)
+  × (98304 + 16 + 512 ≤ 106496)
+slot0 = import_slot sample0 16 512 omega omega
+
+cell0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → ((j : ℕ) → j < 16 → file (98304 + j) ≡ blank)
+  → (i : ℕ) → i < 16
+  → bind_iat 16887824 512 (load sample0 file blank) replacement (16887808 + i) ≡ blank
+cell0 file blank replacement =
+  runtime_cell_zero sample0 file blank replacement 16887824 512 refl omega
+
+first0 : {A : Type 0} (file : ℕ → A) (blank : A)
+  → (5368709120 + 12304 < 18446744073709551616)
+    × (12304 < 106496)
+    × (load sample0 file blank ((5368709120 + 12304) - 5368709120) ≡ file 12304)
+first0 file blank = entry_at_base sample0 file blank 5368709120 omega
+
+encoding0 : entry_bytes 16875497 omega ≡ (72, 141, 13, 233, 127, 1, 1, 76, 141, 121, 16)
+encoding0 = refl
+
+address0 : (b : ℕ) → b + 16896000 ≤ 18446744073709551616
+  → (b + 12304 + 7 + 16875497 ≡ b + 16887808)
+    × (b + 12304 + 7 + 16875497 + 16 ≡ b + 16887824)
+    × (b + 16887824 < 18446744073709551616)
+    × (b + 16887824 + 512 ≤ 18446744073709551616)
+address0 = entry_imports sample0 16875497 16887824 512
+    omega omega refl refl omega omega
+
+prefix0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → i < 11
+  → resolve sample0 (load sample0 file blank) replacement (12304 + i) ≡ file (12304 + i)
+prefix0 file blank replacement =
+  prefix_preserved sample0 file blank replacement omega
+
+setup0 : tls_setup ≡ ((72, 131, 228, 240), (72, 131, 236, 64), (49, 192), (72, 137, 4, 36), (72, 137, 68, 36, 8), (72, 137, 68, 36, 16), (72, 137, 68, 36, 24), (72, 137, 227), (72, 129, 236, 128, 0, 0, 0))
+setup0 = refl
+
+call0 : tls_call ≡ (65, 255, 151, 160, 0, 0, 0)
+call0 = refl
+
+startup0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → i < 57
+  → resolve sample0 (load sample0 file blank) replacement (12304 + i) ≡ file (12304 + i)
+startup0 file blank replacement i small =
+  resolved_text sample0 file blank replacement (12304 + i) omega omega
+
+target0 : {A : Type 0} (image replacement : ℕ → A)
+  → (b : ℕ) → b + 16896000 ≤ 18446744073709551616
+  → (i : ℕ) → i < 8
+  → (b + 16887824 + 160 + i ≡ b + 16887984 + i)
+    × (b + 16887984 + i < 18446744073709551616)
+    × (resolve sample0 image replacement (16887984 + i) ≡ replacement (176 + i))
+target0 image replacement =
+  tls_target sample0 image replacement 16887824 512 16887984 refl refl omega omega
+
+after0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → resolve sample0 (load sample0 file blank) replacement 12304 ≡ file 12304
+after0 file blank replacement =
+  resolved_text sample0 file blank replacement 12304 omega omega
+
+resource0 : {A : Type 0} (file : ℕ → A) (blank : A)
+  → (i : ℕ) → i < 4096
+  → (102400 + i < 106496) × (load sample0 file blank (16891904 + i) ≡ file (102400 + i))
+resource0 file blank i small =
+    let copy = import_copy sample0 file blank (16891904 + i) omega omega in
+    let offset : 102400 + i ≡ 98304 + (16891904 + i - 16887808) = omega in
+    (omega, rw offset copy.1)
+
+boundResource0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → i < 4096
+  → bind_imports sample0 (load sample0 file blank) replacement 16891904 (16891904 + i)
+      ≡ file (102400 + i)
+boundResource0 file blank replacement i small =
+    let offset : 102400 + i ≡ 98304 + (16891904 + i - 16887808) = omega in
+    rw offset (bound_resource sample0 file blank replacement 16891904 (16891904 + i) omega omega omega)
+
+returnBytes0 : tls_return 868 omega ≡ ((137, 192), (131, 248, 64), (15, 131, 100, 3, 0, 0), (73, 137, 71, 248), (101, 72, 137, 28, 197, 128, 20, 0, 0))
+returnBytes0 = refl
+
+failureBytes0 : tls_failure ≡ (185, 1, 0, 0, 0, 65, 255, 23, 15, 11)
+failureBytes0 = refl
+
+exitSlot0 : ◌≡◌ {A = ℕ} 16887824 16887824
+exitSlot0 = refl
+
+preservedReturn0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    → (i : ℕ) → i < 24
+    → resolve sample0 (load sample0 file blank) replacement (12361 + i) ≡ file (12361 + i)
+preservedReturn0 file blank replacement i small =
+    resolved_text sample0 file blank replacement (12361 + i) omega omega
+
+preservedFailure0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    → (i : ℕ) → i < 10
+    → resolve sample0 (load sample0 file blank) replacement (13240 + i) ≡ file (13240 + i)
+preservedFailure0 file blank replacement i small =
+    resolved_text sample0 file blank replacement (13240 + i) omega omega
+
+failureTarget0 : (base : ℕ) → base + 16896000 ≤ 18446744073709551616
+    → (base + 12304 + 68 + 868 ≡ base + 13240)
+      × (base + 12304 + 81 ≤ base + 13240)
+      × (base + 13240 + 9 < 18446744073709551616)
+failureTarget0 = tls_branch sample0 868 13240 refl omega omega
+
+stores0 : (base gs raw : ℕ)
+    → base + 16896000 ≤ 18446744073709551616
+    → gs + 5760 ≤ 18446744073709551616
+    → normalized raw < 64
+    → let slot = gs + 5248 + 8 * normalized raw in
+      (base + 16887824 - 8 ≡ base + 16887808 + 8)
+      × (base + 16887824 - 8 + 8 ≡ base + 16887824)
+      × (base + 16887824 < 18446744073709551616)
+      × (gs + 5248 ≤ slot)
+      × (slot + 8 ≤ gs + 5760)
+      × (slot + 7 < 18446744073709551616)
+stores0 base gs raw fits mapped small =
+    tls_writes sample0 16887824 base gs raw refl fits omega mapped small
+
+commit0 : (mem : ℕ → ℕ) (base gs raw rbx : ℕ)
+    → base + 16896000 ≤ 18446744073709551616
+    → gs + 5760 ≤ 18446744073709551616
+    → separate_teb sample0 base gs → normalized raw < 64
+    → (k : ℕ) → k < 8
+    → let after = tls_mem little mem (base + 16887824) gs raw rbx in
+      (tls_next (base + 12304) 868 raw ≡ base + 12304 + 81)
+      × (after (base + 16887824 - 8 + k) ≡ little (normalized raw) k)
+      × (after (tls_slot gs raw + k) ≡ little rbx k)
+commit0 mem base gs raw rbx fits mapped sep small k valid =
+    tls_commit little mem (base + 12304) 868 (base + 16887824) gs raw rbx small k valid
+      (outside_teb sample0 base gs raw (base + 16887824 - 8 + k) sep small omega omega)
+
+reject0 : (mem : ℕ → ℕ) (base gs raw rbx : ℕ)
+    → base + 16896000 ≤ 18446744073709551616 → 64 ≤ normalized raw
+    → (tls_next (base + 12304) 868 raw ≡ base + 13240)
+      × (tls_mem little mem (base + 16887824) gs raw rbx ≡ mem)
+reject0 mem base gs raw rbx fits large =
+    let result = tls_reject little mem (base + 12304) 868 (base + 16887824) gs raw rbx large in
+    (rw result.0 (failureTarget0 base fits).0, result.1)
+
+frame0 : (mem : ℕ → ℕ) (base gs raw rbx i : ℕ)
+    → separate_teb sample0 base gs → normalized raw < 64
+    → i < 16896000 → (i < 16887816) ⊎ (16887824 ≤ i)
+    → tls_mem little mem (base + 16887824) gs raw rbx (base + i) ≡ mem (base + i)
+frame0 mem base gs raw rbx i sep small hi apart =
+    let addr : base + 16887824 ≡ base + 16887808 + 16 = omega in
+    rw addr (tls_image_frame sample0 mem base gs raw rbx i sep small hi apart)
+
+stackFailure0 : tls_failure ≡ (185, 1, 0, 0, 0, 65, 255, 23, 15, 11)
+stackFailure0 = refl
+
+cpuBytes_top0 : cpu_top ≡ ((72, 137, 221, 49, 192, 15, 162, 131, 248, 7, 15, 130), (50, 2, 0, 0))
+cpuBytes_top0 = refl
+
+cpuBytes_one0 : cpu_one ≡ ((184, 1, 0, 0, 0, 15, 162, 129, 225), (0, 16, 192, 56), (129, 249), (0, 16, 192, 56), (15, 133), (25, 2, 0, 0))
+cpuBytes_one0 = refl
+
+cpuBytes_state0 : cpu_state ≡ ((49, 201, 15, 1, 208, 131, 224, 6, 131, 248, 6, 15, 133), (8, 2, 0, 0))
+cpuBytes_state0 = refl
+
+cpuBytes_seven0 : cpu_seven ≡ ((184, 7, 0, 0, 0, 49, 201, 15, 162, 129, 227), (40, 1, 0, 0), (129, 251), (40, 1, 0, 0), (15, 133), (237, 1, 0, 0))
+cpuBytes_seven0 = refl
+
+cpuBytes_ext0 : cpu_ext ≡ ((184, 1, 0, 0, 128, 15, 162, 247, 193), (32, 0, 0, 0), (15, 132), (218, 1, 0, 0))
+cpuBytes_ext0 = refl
+
+cpuBytes_ready0 : cpu_ready ≡ ((72, 137, 235), (185, 3, 128, 0, 0), (65, 255, 151, 144, 0, 0, 0))
+cpuBytes_ready0 = refl
+
+cpuBytes_allocate0 : cpu_allocate ≡ ((49, 201, 186), (0, 0, 0, 4), (65, 184, 0, 48, 0, 0), (65, 185, 4, 0, 0, 0), (65, 255, 87, 8))
+cpuBytes_allocate0 = refl
+
+cpuBytes_allocated0 : cpu_allocated ≡ ((72, 133, 192, 15, 132), (192, 2, 0, 0))
+cpuBytes_allocated0 = refl
+
+cpuBytes_limits0 : cpu_limits ≡ ((73, 137, 196, 76, 141, 168), (0, 0, 240, 3), (73, 141, 132, 36), (0, 188, 255, 3), (72, 137, 68, 36, 88))
+cpuBytes_limits0 = refl
+
+cpuBytes_old0 : cpu_old ≡ ((185, 244, 255, 255, 255), (65, 255, 87, 80))
+cpuBytes_old0 = refl
+
+cpuSlotSetErrorMode0 : ◌≡◌ {A = ℕ} 16887968 (16887824 + 144)
+cpuSlotSetErrorMode0 = refl
+
+cpuImportSetErrorMode0 : (mem : ℕ → ℕ) (base gs raw rbx k : ℕ)
+    → separate_teb sample0 base gs → normalized raw < 64 → k < 8
+    → tls_mem little mem (base + 16887824) gs raw rbx (base + (16887968 + k))
+      ≡ mem (base + (16887968 + k))
+cpuImportSetErrorMode0 mem base gs raw rbx k sep small byte =
+    frame0 mem base gs raw rbx (16887968 + k) sep small omega (inr omega)
+
+cpuSlotGetStdHandle0 : ◌≡◌ {A = ℕ} 16887904 (16887824 + 80)
+cpuSlotGetStdHandle0 = refl
+
+cpuImportGetStdHandle0 : (mem : ℕ → ℕ) (base gs raw rbx k : ℕ)
+    → separate_teb sample0 base gs → normalized raw < 64 → k < 8
+    → tls_mem little mem (base + 16887824) gs raw rbx (base + (16887904 + k))
+      ≡ mem (base + (16887904 + k))
+cpuImportGetStdHandle0 mem base gs raw rbx k sep small byte =
+    frame0 mem base gs raw rbx (16887904 + k) sep small omega (inr omega)
+
+cpuSlotVirtualAlloc0 : ◌≡◌ {A = ℕ} 16887832 (16887824 + 8)
+cpuSlotVirtualAlloc0 = refl
+
+cpuImportVirtualAlloc0 : (mem : ℕ → ℕ) (base gs raw rbx k : ℕ)
+    → separate_teb sample0 base gs → normalized raw < 64 → k < 8
+    → tls_mem little mem (base + 16887824) gs raw rbx (base + (16887832 + k))
+      ≡ mem (base + (16887832 + k))
+cpuImportVirtualAlloc0 mem base gs raw rbx k sep small byte =
+    frame0 mem base gs raw rbx (16887832 + k) sep small omega (inr omega)
+
+cpuText0 : (file replacement : ℕ → ℕ) (blank base gs raw rbx i : ℕ)
+    → separate_teb sample0 base gs → normalized raw < 64
+    → 81 ≤ i → i < 946
+    → let mem = λ (addr : ℕ). resolve sample0 (load sample0 file blank) replacement (addr - base) in
+      tls_mem little mem (base + 16887824) gs raw rbx (base + (12304 + i)) ≡ file (12304 + i)
+cpuText0 file replacement blank base gs raw rbx i sep small lo hi =
+    let mem = λ (addr : ℕ). resolve sample0 (load sample0 file blank) replacement (addr - base) in
+    let rel : base + (12304 + i) - base ≡ 12304 + i = omega in
+    rw (frame0 mem base gs raw rbx (12304 + i) sep small omega (inl omega), rel)
+      (resolved_text sample0 file blank replacement (12304 + i) omega omega)
+
+cpuBounds0 : (base : ℕ) → base + 16896000 ≤ 18446744073709551616
+    → base + 12304 + 945 < 18446744073709551616
+cpuBounds0 base fits = omega
+
+releaseBytes_switch0 : release_code_switch ≡ ((73, 137, 227, 72, 137, 204), (72, 139, 73, 8), (101, 72, 139, 12, 205), (128, 20, 0, 0), (72, 135, 225, 72, 129, 236), (192, 1, 0, 0), (76, 137, 92, 36, 96), (72, 137, 124, 36, 104), (72, 137, 116, 36, 112))
+releaseBytes_switch0 = refl
+
+releaseBytes_exit_gate0 : release_code_exit_gate ≡ ((131, 248, 60, 15, 132), (237, 4, 0, 0))
+releaseBytes_exit_gate0 = refl
+
+releaseBytes_gate0 : release_code_gate ≡ ((131, 248, 11, 15, 132), (174, 1, 0, 0))
+releaseBytes_gate0 = refl
+
+releaseBytes_zero0 : release_code_zero ≡ ((49, 192), (235, 9))
+releaseBytes_zero0 = refl
+
+releaseBytes_stack0 : release_code_stack ≡ ((72, 139, 76, 36, 96), (72, 57, 249, 114, 29), (72, 141, 20, 55), (72, 57, 209, 115, 20))
+releaseBytes_stack0 = refl
+
+releaseBytes_defer0 : release_code_defer ≡ ((72, 141, 132, 36, 192, 1, 0, 0), (72, 137, 56, 72, 137, 112, 8, 233), (250, 254, 255, 255))
+releaseBytes_defer0 = refl
+
+releaseBytes_first0 : release_code_first ≡ ((73, 137, 252, 76, 141, 44, 55), (76, 137, 225, 232), (88, 0, 0, 0), (76, 57, 224, 117, 61))
+releaseBytes_first0 = refl
+
+releaseBytes_last0 : release_code_last ≡ ((73, 141, 77, 255, 232), (74, 0, 0, 0), (76, 57, 224, 117, 47))
+releaseBytes_last0 = refl
+
+releaseBytes_end0 : release_code_end ≡ ((73, 141, 141), (255, 15, 0, 0), (72, 129, 225), (0, 240, 255, 255), 232, (50, 0, 0, 0), (76, 57, 224, 116, 23))
+releaseBytes_end0 = refl
+
+releaseBytes_free0 : release_code_free ≡ ((76, 137, 225, 49, 210, 65, 184), (0, 128, 0, 0), (65, 255, 87, 16), (133, 192, 15, 133), (169, 254, 255, 255))
+releaseBytes_free0 = refl
+
+releaseBytes_fallback0 : release_code_fallback ≡ ((72, 139, 124, 36, 104), (72, 139, 116, 36, 112), (49, 219, 232), (83, 0, 0, 0), 233, (147, 254, 255, 255))
+releaseBytes_fallback0 = refl
+
+releaseBytes_query0 : release_code_query ≡ ((72, 131, 236, 40, 72, 141, 148, 36), (96, 1, 0, 0), (65, 184), (48, 0, 0, 0), (65, 255, 87, 24))
+releaseBytes_query0 = refl
+
+releaseBytes_owner0 : release_code_owner ≡ ((72, 133, 192, 116, 22), (49, 192), (129, 188, 36), (128, 1, 0, 0), (0, 0, 1, 0), (72, 15, 69, 132, 36), (104, 1, 0, 0), (72, 131, 196, 40, 195))
+releaseBytes_owner0 = refl
+
+releaseBytes_advice0 : release_code_advice ≡ ((131, 250, 4, 15, 133), (84, 254, 255, 255), 187, (1, 0, 0, 0), 232, (5, 0, 0, 0), 233, (69, 254, 255, 255))
+releaseBytes_advice0 = refl
+
+releaseBytes_walk0 : release_code_walk ≡ ((72, 131, 236, 40), (73, 137, 252, 76, 141, 44, 55), (77, 57, 236, 115, 115))
+releaseBytes_walk0 = refl
+
+releaseBytes_lookup0 : release_code_lookup ≡ ((76, 137, 225, 72, 141, 148, 36), (96, 1, 0, 0), (65, 184), (48, 0, 0, 0), (65, 255, 87, 24), (72, 133, 192, 116, 89))
+releaseBytes_lookup0 = refl
+
+releaseBytes_clip0 : release_code_clip ≡ ((76, 139, 180, 36), (96, 1, 0, 0), (76, 3, 180, 36), (120, 1, 0, 0), (77, 57, 238), (77, 15, 71, 245))
+releaseBytes_clip0 = refl
+
+releaseBytes_state0 : release_code_state ≡ ((129, 188, 36), (128, 1, 0, 0), (0, 16, 0, 0), (117, 48))
+releaseBytes_state0 = refl
+
+releaseBytes_drop0 : release_code_drop ≡ ((76, 137, 225, 76, 137, 242, 76, 41, 226), (65, 184), (0, 64, 0, 0), (65, 255, 87, 16), (133, 219, 116, 25))
+releaseBytes_drop0 = refl
+
+releaseBytes_commit0 : release_code_commit ≡ ((76, 137, 225, 76, 137, 242, 76, 41, 226), (65, 184), (0, 16, 0, 0), (65, 185), (4, 0, 0, 0), (65, 255, 87, 8))
+releaseBytes_commit0 = refl
+
+releaseBytes_advance0 : release_code_advance ≡ ((77, 137, 244), (235, 136), (72, 131, 196, 40, 195))
+releaseBytes_advance0 = refl
+
+releaseBytes_child0 : release_code_child ≡ ((72, 131, 228, 240), (72, 131, 236, 64), (49, 192, 72, 137, 4, 36), (72, 137, 68, 36, 8), (72, 137, 68, 36, 16), (72, 139, 65, 112, 72, 139, 64, 248), (101, 72, 137, 36, 197), (128, 20, 0, 0))
+releaseBytes_child0 = refl
+
+releaseBytes_pending0 : release_code_pending ≡ ((72, 141, 132, 36), (192, 1, 0, 0), (72, 139, 8), (72, 133, 201, 116, 38))
+releaseBytes_pending0 = refl
+
+releaseBytes_dispose0 : release_code_dispose ≡ ((49, 210, 65, 184), (0, 128, 0, 0), (65, 255, 87, 16), (133, 192, 117, 22))
+releaseBytes_dispose0 = refl
+
+releaseBytes_retry0 : release_code_retry ≡ ((72, 141, 132, 36), (192, 1, 0, 0), (72, 139, 56, 72, 139, 112, 8), (49, 219, 232), (31, 253, 255, 255))
+releaseBytes_retry0 = refl
+
+releaseBytes_terminate0 : release_code_terminate ≡ ((139, 76, 36, 104), (65, 255, 87, 40), (15, 11))
+releaseBytes_terminate0 = refl
+
+mmapTargets0 : (b : ℕ) → b + sample0.size ≤ 18446744073709551616
+    → let pc = b + 15767 in
+       (pc + 1594 < 18446744073709551616)
+       × (pc + 188 + mmap_forward ≡ pc + 564)
+       × (pc + 622 + mmap_to_error - 4294967296 ≡ pc + 408)
+       × (pc + 627 + mmap_to_done - 4294967296 ≡ pc + 417)
+mmapTargets0 b fits = (omega, omega, omega, omega)
+
+mmapGate0 : mmap_gate ≡ ((76, 141, 121, 16), (131, 248, 9, 15, 132), (120, 1, 0, 0))
+mmapGate0 = refl
+
+mmapBranches0 : mmap_branches ≡ ((72, 133, 192, 15, 132), (42, 255, 255, 255), 233, (46, 255, 255, 255))
+mmapBranches0 = refl
+
+mmapFailure0 : mmap_failure ≡ ((72, 199, 192), (244, 255, 255, 255), (235, 0))
+mmapFailure0 = refl
+
+heapBytes0 : heap_encoding ≡ ((49, 201, 72, 137, 242, 65, 184), (0, 48, 0, 0), (73, 131, 250, 34, 117, 22), (72, 141, 134), (16, 0, 224, 255), (72, 61), (16, 0, 32, 0), (115, 7, 65, 129, 200), (0, 0, 16, 0), (65, 185, 4, 0, 0, 0), (65, 255, 87, 8))
+heapBytes0 = refl
+
+heapText0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+    → (i : ℕ) → i < 1594
+    → resolve sample0 (load sample0 file blank) replacement (15767 + i)
+      ≡ file (15767 + i)
+heapText0 file blank replacement i bound =
+    resolved_text sample0 file blank replacement (15767 + i) omega omega
+
+abbrev contractLeafBytes0 : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+contractLeafBytes0 = (184, 3, 0, 0, 0, 195)
+
+returnBody0 : contractLeafBytes0 ≡ (184, 3, 0, 0, 0, 195)
+returnBody0 = refl
+
+leafExecution0 : (s : Core) (b : ℕ) → 8 ≤ s.register Rsp
+  → b + sample0.size ≤ 140737488355328
+  → LeafResult s (b + 13852) 4294965732 (b + 12288) 3
+unfolding WindowsMapping.Leaf.sign_extend
+leafExecution0 s b room fits =
+  leaf_run s (b + 13852) 4294965732 (b + 12288) 3
+    room omega omega omega refl
+
+
+leafFetch0 : (s : Core) (b : ℕ) (file replacement : ℕ → ℕ)
+  → 8 ≤ s.register Rsp → b + sample0.size ≤ 140737488355328
+  → (b + sample0.size ≤ s.register Rsp - 8) ⊎ (s.register Rsp ≤ b)
+  → ((i : ℕ) → sample0.text ≤ i → i < sample0.writable
+     → s.bytes (b + i) ≡ resolve sample0 (load sample0 file 0) replacement i)
+  → file 13847 ≡ 232
+  → file 13848 ≡ 228
+  → file 13849 ≡ 249
+  → file 13850 ≡ 255
+  → file 13851 ≡ 255
+  → file 12288 ≡ 184
+  → file 12289 ≡ 3
+  → file 12290 ≡ 0
+  → file 12291 ≡ 0
+  → file 12292 ≡ 0
+  → file 12293 ≡ 195
+  → Fetched s b 13847 4294965732 12288 3
+leafFetch0 s b file replacement room fits separate mapped h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =
+  (before 13847 omega omega ∙ h0,
+   (before 13848 omega omega ∙ h1,
+     before 13849 omega omega ∙ h2,
+     before 13850 omega omega ∙ h3,
+     before 13851 omega omega ∙ h4, omega),
+   after 12288 omega omega ∙ h5,
+   (after 12289 omega omega ∙ h6,
+     after 12290 omega omega ∙ h7,
+     after 12291 omega omega ∙ h8,
+     after 12292 omega omega ∙ h9, omega),
+   after 12293 omega omega ∙ h10,
+   leafExecution0 s b room fits)
+  where
+    before : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+      → s.bytes (b + i) ≡ file i
+    before i lo hi = mapped i lo hi ∙ resolved_text sample0 file 0 replacement i lo hi
+
+    after : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+      → (pushed s b 13847 4294965732).bytes (b + i) ≡ file i
+    after i lo hi =
+      push_keeps s b 13847 4294965732 i omega room ∙ before i lo hi
+
+
+abbrev dispatchSetup0 : (ℕ → ℕ) → ℕ → Bool × ℕ
+dispatchSetup0 mem b =
+  let disp = mem (b + 15763) + 256 * (mem (b + 15764)
+    + 256 * (mem (b + 15765) + 256 * mem (b + 15766))) in
+  let valid = ltb disp 2147483648 &&
+    eqb (mem (b + 15760)) 72 &&
+    eqb (mem (b + 15761)) 141 &&
+    eqb (mem (b + 15762)) 13 &&
+    eqb (mem (b + 15767)) 73 &&
+    eqb (mem (b + 15768)) 137 &&
+    eqb (mem (b + 15769)) 227 &&
+    eqb (mem (b + 15770)) 72 &&
+    eqb (mem (b + 15771)) 137 &&
+    eqb (mem (b + 15772)) 204 &&
+    eqb (mem (b + 15773)) 72 &&
+    eqb (mem (b + 15774)) 139 &&
+    eqb (mem (b + 15775)) 73 &&
+    eqb (mem (b + 15776)) 8 &&
+    eqb (mem (b + 15777)) 101 &&
+    eqb (mem (b + 15778)) 72 &&
+    eqb (mem (b + 15779)) 139 &&
+    eqb (mem (b + 15780)) 12 &&
+    eqb (mem (b + 15781)) 205 &&
+    eqb (mem (b + 15782)) 128 &&
+    eqb (mem (b + 15783)) 20 &&
+    eqb (mem (b + 15784)) 0 &&
+    eqb (mem (b + 15785)) 0 &&
+    eqb (mem (b + 15786)) 72 &&
+    eqb (mem (b + 15787)) 135 &&
+    eqb (mem (b + 15788)) 225 &&
+    eqb (mem (b + 15789)) 72 &&
+    eqb (mem (b + 15790)) 129 &&
+    eqb (mem (b + 15791)) 236 &&
+    eqb (mem (b + 15792)) 192 &&
+    eqb (mem (b + 15793)) 1 &&
+    eqb (mem (b + 15794)) 0 &&
+    eqb (mem (b + 15795)) 0 &&
+    eqb (mem (b + 15942)) 76 &&
+    eqb (mem (b + 15943)) 141 &&
+    eqb (mem (b + 15944)) 121 &&
+    eqb (mem (b + 15945)) 16 in
+  let cell = b + (15767 + disp) in
+  (valid, cell)
+
+abbrev dispatchFrame0 : (ℕ → ℕ) → ℕ → ℕ → ℕ × ℕ
+dispatchFrame0 mem gs cell =
+  let tls = readWord 8 (cell + 8) mem in
+  let top = readWord 8 (gs + 5248 + 8 * tls) mem in
+  let before : ℕ × ℕ = (cell, top) in
+  let swapped : ℕ × ℕ = (before.1, before.0) in
+  (swapped.0 - 448, swapped.1 + 16)
+
+dispatchStack0 : (mem : ℕ → ℕ) (gs cell : ℕ)
+  → (tls top : ℕ) → tls < 64 → gs + 5760 ≤ 18446744073709551616
+  → 448 ≤ top → readWord 8 (cell + 8) mem ≡ tls
+  → readWord 8 (gs + 5248 + 8 * tls) mem ≡ top
+  → (gs + 5248 + 8 * tls + 8 ≤ 18446744073709551616)
+    × ((dispatchFrame0 mem gs cell).0 + 448 ≡ top)
+dispatchStack0 mem gs cell tls top small fits room slot stack =
+  let addr = ap (λ i. gs + 5248 + 8 * i) slot in
+  let loaded = ap (λ a. readWord 8 a mem) addr ∙ stack in
+  let enough : top - 448 + 448 ≡ top = omega in
+  (omega, ap (λ w. (w - 448) + 448) loaded ∙ enough)
+
+
+abbrev spillFile0 : (ℕ → ℕ) → Type 0
+spillFile0 file = (file 15796 ≡ 76)
+    × (file 15797 ≡ 137)
+    × (file 15798 ≡ 92)
+    × (file 15799 ≡ 36)
+    × (file 15800 ≡ 96)
+    × (file 15801 ≡ 72)
+    × (file 15802 ≡ 137)
+    × (file 15803 ≡ 124)
+    × (file 15804 ≡ 36)
+    × (file 15805 ≡ 104)
+    × (file 15806 ≡ 72)
+    × (file 15807 ≡ 137)
+    × (file 15808 ≡ 116)
+    × (file 15809 ≡ 36)
+    × (file 15810 ≡ 112)
+    × (file 15811 ≡ 72)
+    × (file 15812 ≡ 137)
+    × (file 15813 ≡ 84)
+    × (file 15814 ≡ 36)
+    × (file 15815 ≡ 120)
+    × (file 15816 ≡ 76)
+    × (file 15817 ≡ 137)
+    × (file 15818 ≡ 132)
+    × (file 15819 ≡ 36)
+    × (file 15820 ≡ 128)
+    × (file 15821 ≡ 0)
+    × (file 15822 ≡ 0)
+    × (file 15823 ≡ 0)
+    × (file 15824 ≡ 76)
+    × (file 15825 ≡ 137)
+    × (file 15826 ≡ 140)
+    × (file 15827 ≡ 36)
+    × (file 15828 ≡ 136)
+    × (file 15829 ≡ 0)
+    × (file 15830 ≡ 0)
+    × (file 15831 ≡ 0)
+    × (file 15832 ≡ 76)
+    × (file 15833 ≡ 137)
+    × (file 15834 ≡ 148)
+    × (file 15835 ≡ 36)
+    × (file 15836 ≡ 144)
+    × (file 15837 ≡ 0)
+    × (file 15838 ≡ 0)
+    × (file 15839 ≡ 0)
+    × (file 15840 ≡ 72)
+    × (file 15841 ≡ 137)
+    × (file 15842 ≡ 156)
+    × (file 15843 ≡ 36)
+    × (file 15844 ≡ 152)
+    × (file 15845 ≡ 0)
+    × (file 15846 ≡ 0)
+    × (file 15847 ≡ 0)
+    × (file 15848 ≡ 72)
+    × (file 15849 ≡ 137)
+    × (file 15850 ≡ 172)
+    × (file 15851 ≡ 36)
+    × (file 15852 ≡ 160)
+    × (file 15853 ≡ 0)
+    × (file 15854 ≡ 0)
+    × (file 15855 ≡ 0)
+    × (file 15856 ≡ 76)
+    × (file 15857 ≡ 137)
+    × (file 15858 ≡ 164)
+    × (file 15859 ≡ 36)
+    × (file 15860 ≡ 168)
+    × (file 15861 ≡ 0)
+    × (file 15862 ≡ 0)
+    × (file 15863 ≡ 0)
+    × (file 15864 ≡ 76)
+    × (file 15865 ≡ 137)
+    × (file 15866 ≡ 172)
+    × (file 15867 ≡ 36)
+    × (file 15868 ≡ 176)
+    × (file 15869 ≡ 0)
+    × (file 15870 ≡ 0)
+    × (file 15871 ≡ 0)
+    × (file 15872 ≡ 76)
+    × (file 15873 ≡ 137)
+    × (file 15874 ≡ 180)
+    × (file 15875 ≡ 36)
+    × (file 15876 ≡ 184)
+    × (file 15877 ≡ 0)
+    × (file 15878 ≡ 0)
+    × (file 15879 ≡ 0)
+    × (file 15880 ≡ 76)
+    × (file 15881 ≡ 137)
+    × (file 15882 ≡ 188)
+    × (file 15883 ≡ 36)
+    × (file 15884 ≡ 192)
+    × (file 15885 ≡ 0)
+    × (file 15886 ≡ 0)
+    × (file 15887 ≡ 0)
+    × (file 15888 ≡ 243)
+    × (file 15889 ≡ 15)
+    × (file 15890 ≡ 127)
+    × (file 15891 ≡ 132)
+    × (file 15892 ≡ 36)
+    × (file 15893 ≡ 208)
+    × (file 15894 ≡ 0)
+    × (file 15895 ≡ 0)
+    × (file 15896 ≡ 0)
+    × (file 15897 ≡ 243)
+    × (file 15898 ≡ 15)
+    × (file 15899 ≡ 127)
+    × (file 15900 ≡ 140)
+    × (file 15901 ≡ 36)
+    × (file 15902 ≡ 224)
+    × (file 15903 ≡ 0)
+    × (file 15904 ≡ 0)
+    × (file 15905 ≡ 0)
+    × (file 15906 ≡ 243)
+    × (file 15907 ≡ 15)
+    × (file 15908 ≡ 127)
+    × (file 15909 ≡ 148)
+    × (file 15910 ≡ 36)
+    × (file 15911 ≡ 240)
+    × (file 15912 ≡ 0)
+    × (file 15913 ≡ 0)
+    × (file 15914 ≡ 0)
+    × (file 15915 ≡ 243)
+    × (file 15916 ≡ 15)
+    × (file 15917 ≡ 127)
+    × (file 15918 ≡ 156)
+    × (file 15919 ≡ 36)
+    × (file 15920 ≡ 0)
+    × (file 15921 ≡ 1)
+    × (file 15922 ≡ 0)
+    × (file 15923 ≡ 0)
+    × (file 15924 ≡ 243)
+    × (file 15925 ≡ 15)
+    × (file 15926 ≡ 127)
+    × (file 15927 ≡ 164)
+    × (file 15928 ≡ 36)
+    × (file 15929 ≡ 16)
+    × (file 15930 ≡ 1)
+    × (file 15931 ≡ 0)
+    × (file 15932 ≡ 0)
+    × (file 15933 ≡ 243)
+    × (file 15934 ≡ 15)
+    × (file 15935 ≡ 127)
+    × (file 15936 ≡ 172)
+    × (file 15937 ≡ 36)
+    × (file 15938 ≡ 32)
+    × (file 15939 ≡ 1)
+    × (file 15940 ≡ 0)
+    × (file 15941 ≡ 0)
+
+abbrev afterSaves0 : (ℕ → ℕ) → ℕ → (ℕ → ℕ) → ℕ → ℕ
+afterSaves0 m0 sp regs =
+  let m1 = stored 8 (sp + 96) (regs 11) m0 in
+  let m2 = stored 8 (sp + 104) (regs 7) m1 in
+  let m3 = stored 8 (sp + 112) (regs 6) m2 in
+  let m4 = stored 8 (sp + 120) (regs 2) m3 in
+  let m5 = stored 8 (sp + 128) (regs 8) m4 in
+  let m6 = stored 8 (sp + 136) (regs 9) m5 in
+  let m7 = stored 8 (sp + 144) (regs 10) m6 in
+  let m8 = stored 8 (sp + 152) (regs 3) m7 in
+  let m9 = stored 8 (sp + 160) (regs 5) m8 in
+  let m10 = stored 8 (sp + 168) (regs 12) m9 in
+  let m11 = stored 8 (sp + 176) (regs 13) m10 in
+  let m12 = stored 8 (sp + 184) (regs 14) m11 in
+  let m13 = stored 8 (sp + 192) (regs 15) m12 in
+  let m14 = stored 16 (sp + 208) (regs 16) m13 in
+  let m15 = stored 16 (sp + 224) (regs 17) m14 in
+  let m16 = stored 16 (sp + 240) (regs 18) m15 in
+  let m17 = stored 16 (sp + 256) (regs 19) m16 in
+  let m18 = stored 16 (sp + 272) (regs 20) m17 in
+  let m19 = stored 16 (sp + 288) (regs 21) m18 in
+  m19
+
+abbrev spillTrace0 : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → (ℕ → ℕ) → Type 0
+spillTrace0 m0 file b sp regs =
+  let m1 = stored 8 (sp + 96) (regs 11) m0 in
+  let m2 = stored 8 (sp + 104) (regs 7) m1 in
+  let m3 = stored 8 (sp + 112) (regs 6) m2 in
+  let m4 = stored 8 (sp + 120) (regs 2) m3 in
+  let m5 = stored 8 (sp + 128) (regs 8) m4 in
+  let m6 = stored 8 (sp + 136) (regs 9) m5 in
+  let m7 = stored 8 (sp + 144) (regs 10) m6 in
+  let m8 = stored 8 (sp + 152) (regs 3) m7 in
+  let m9 = stored 8 (sp + 160) (regs 5) m8 in
+  let m10 = stored 8 (sp + 168) (regs 12) m9 in
+  let m11 = stored 8 (sp + 176) (regs 13) m10 in
+  let m12 = stored 8 (sp + 184) (regs 14) m11 in
+  let m13 = stored 8 (sp + 192) (regs 15) m12 in
+  let m14 = stored 16 (sp + 208) (regs 16) m13 in
+  let m15 = stored 16 (sp + 224) (regs 17) m14 in
+  let m16 = stored 16 (sp + 240) (regs 18) m15 in
+  let m17 = stored 16 (sp + 256) (regs 19) m16 in
+  let m18 = stored 16 (sp + 272) (regs 20) m17 in
+  let m19 = stored 16 (sp + 288) (regs 21) m18 in
+    ((p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m19 p ≡ m0 p)
+    × ((i : ℕ) → sample0.text ≤ i → i < sample0.writable → m19 (b + i) ≡ file i)
+    × (readWord 8 (b + 16888256) m19 ≡ readWord 8 (b + 16888256) m0)
+    × (m0 (b + 15796) ≡ 76)
+    × (m0 (b + 15797) ≡ 137)
+    × (m0 (b + 15798) ≡ 92)
+    × (m0 (b + 15799) ≡ 36)
+    × (m0 (b + 15800) ≡ 96)
+    × (m1 (b + 15801) ≡ 72)
+    × (m1 (b + 15802) ≡ 137)
+    × (m1 (b + 15803) ≡ 124)
+    × (m1 (b + 15804) ≡ 36)
+    × (m1 (b + 15805) ≡ 104)
+    × (m2 (b + 15806) ≡ 72)
+    × (m2 (b + 15807) ≡ 137)
+    × (m2 (b + 15808) ≡ 116)
+    × (m2 (b + 15809) ≡ 36)
+    × (m2 (b + 15810) ≡ 112)
+    × (m3 (b + 15811) ≡ 72)
+    × (m3 (b + 15812) ≡ 137)
+    × (m3 (b + 15813) ≡ 84)
+    × (m3 (b + 15814) ≡ 36)
+    × (m3 (b + 15815) ≡ 120)
+    × (m4 (b + 15816) ≡ 76)
+    × (m4 (b + 15817) ≡ 137)
+    × (m4 (b + 15818) ≡ 132)
+    × (m4 (b + 15819) ≡ 36)
+    × (m4 (b + 15820) ≡ 128)
+    × (m4 (b + 15821) ≡ 0)
+    × (m4 (b + 15822) ≡ 0)
+    × (m4 (b + 15823) ≡ 0)
+    × (m5 (b + 15824) ≡ 76)
+    × (m5 (b + 15825) ≡ 137)
+    × (m5 (b + 15826) ≡ 140)
+    × (m5 (b + 15827) ≡ 36)
+    × (m5 (b + 15828) ≡ 136)
+    × (m5 (b + 15829) ≡ 0)
+    × (m5 (b + 15830) ≡ 0)
+    × (m5 (b + 15831) ≡ 0)
+    × (m6 (b + 15832) ≡ 76)
+    × (m6 (b + 15833) ≡ 137)
+    × (m6 (b + 15834) ≡ 148)
+    × (m6 (b + 15835) ≡ 36)
+    × (m6 (b + 15836) ≡ 144)
+    × (m6 (b + 15837) ≡ 0)
+    × (m6 (b + 15838) ≡ 0)
+    × (m6 (b + 15839) ≡ 0)
+    × (m7 (b + 15840) ≡ 72)
+    × (m7 (b + 15841) ≡ 137)
+    × (m7 (b + 15842) ≡ 156)
+    × (m7 (b + 15843) ≡ 36)
+    × (m7 (b + 15844) ≡ 152)
+    × (m7 (b + 15845) ≡ 0)
+    × (m7 (b + 15846) ≡ 0)
+    × (m7 (b + 15847) ≡ 0)
+    × (m8 (b + 15848) ≡ 72)
+    × (m8 (b + 15849) ≡ 137)
+    × (m8 (b + 15850) ≡ 172)
+    × (m8 (b + 15851) ≡ 36)
+    × (m8 (b + 15852) ≡ 160)
+    × (m8 (b + 15853) ≡ 0)
+    × (m8 (b + 15854) ≡ 0)
+    × (m8 (b + 15855) ≡ 0)
+    × (m9 (b + 15856) ≡ 76)
+    × (m9 (b + 15857) ≡ 137)
+    × (m9 (b + 15858) ≡ 164)
+    × (m9 (b + 15859) ≡ 36)
+    × (m9 (b + 15860) ≡ 168)
+    × (m9 (b + 15861) ≡ 0)
+    × (m9 (b + 15862) ≡ 0)
+    × (m9 (b + 15863) ≡ 0)
+    × (m10 (b + 15864) ≡ 76)
+    × (m10 (b + 15865) ≡ 137)
+    × (m10 (b + 15866) ≡ 172)
+    × (m10 (b + 15867) ≡ 36)
+    × (m10 (b + 15868) ≡ 176)
+    × (m10 (b + 15869) ≡ 0)
+    × (m10 (b + 15870) ≡ 0)
+    × (m10 (b + 15871) ≡ 0)
+    × (m11 (b + 15872) ≡ 76)
+    × (m11 (b + 15873) ≡ 137)
+    × (m11 (b + 15874) ≡ 180)
+    × (m11 (b + 15875) ≡ 36)
+    × (m11 (b + 15876) ≡ 184)
+    × (m11 (b + 15877) ≡ 0)
+    × (m11 (b + 15878) ≡ 0)
+    × (m11 (b + 15879) ≡ 0)
+    × (m12 (b + 15880) ≡ 76)
+    × (m12 (b + 15881) ≡ 137)
+    × (m12 (b + 15882) ≡ 188)
+    × (m12 (b + 15883) ≡ 36)
+    × (m12 (b + 15884) ≡ 192)
+    × (m12 (b + 15885) ≡ 0)
+    × (m12 (b + 15886) ≡ 0)
+    × (m12 (b + 15887) ≡ 0)
+    × (m13 (b + 15888) ≡ 243)
+    × (m13 (b + 15889) ≡ 15)
+    × (m13 (b + 15890) ≡ 127)
+    × (m13 (b + 15891) ≡ 132)
+    × (m13 (b + 15892) ≡ 36)
+    × (m13 (b + 15893) ≡ 208)
+    × (m13 (b + 15894) ≡ 0)
+    × (m13 (b + 15895) ≡ 0)
+    × (m13 (b + 15896) ≡ 0)
+    × (m14 (b + 15897) ≡ 243)
+    × (m14 (b + 15898) ≡ 15)
+    × (m14 (b + 15899) ≡ 127)
+    × (m14 (b + 15900) ≡ 140)
+    × (m14 (b + 15901) ≡ 36)
+    × (m14 (b + 15902) ≡ 224)
+    × (m14 (b + 15903) ≡ 0)
+    × (m14 (b + 15904) ≡ 0)
+    × (m14 (b + 15905) ≡ 0)
+    × (m15 (b + 15906) ≡ 243)
+    × (m15 (b + 15907) ≡ 15)
+    × (m15 (b + 15908) ≡ 127)
+    × (m15 (b + 15909) ≡ 148)
+    × (m15 (b + 15910) ≡ 36)
+    × (m15 (b + 15911) ≡ 240)
+    × (m15 (b + 15912) ≡ 0)
+    × (m15 (b + 15913) ≡ 0)
+    × (m15 (b + 15914) ≡ 0)
+    × (m16 (b + 15915) ≡ 243)
+    × (m16 (b + 15916) ≡ 15)
+    × (m16 (b + 15917) ≡ 127)
+    × (m16 (b + 15918) ≡ 156)
+    × (m16 (b + 15919) ≡ 36)
+    × (m16 (b + 15920) ≡ 0)
+    × (m16 (b + 15921) ≡ 1)
+    × (m16 (b + 15922) ≡ 0)
+    × (m16 (b + 15923) ≡ 0)
+    × (m17 (b + 15924) ≡ 243)
+    × (m17 (b + 15925) ≡ 15)
+    × (m17 (b + 15926) ≡ 127)
+    × (m17 (b + 15927) ≡ 164)
+    × (m17 (b + 15928) ≡ 36)
+    × (m17 (b + 15929) ≡ 16)
+    × (m17 (b + 15930) ≡ 1)
+    × (m17 (b + 15931) ≡ 0)
+    × (m17 (b + 15932) ≡ 0)
+    × (m18 (b + 15933) ≡ 243)
+    × (m18 (b + 15934) ≡ 15)
+    × (m18 (b + 15935) ≡ 127)
+    × (m18 (b + 15936) ≡ 172)
+    × (m18 (b + 15937) ≡ 36)
+    × (m18 (b + 15938) ≡ 32)
+    × (m18 (b + 15939) ≡ 1)
+    × (m18 (b + 15940) ≡ 0)
+    × (m18 (b + 15941) ≡ 0)
+
+spillRun0 : (m0 file : ℕ → ℕ) (b sp : ℕ) (regs : ℕ → ℕ)
+  → (b + sample0.size ≤ sp) ⊎ (sp + 448 ≤ b)
+  → ((i : ℕ) → sample0.text ≤ i → i < sample0.writable → m0 (b + i) ≡ file i)
+  → spillFile0 file → spillTrace0 m0 file b sp regs
+spillRun0 m0 file b sp regs separate read0 (h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, h45, h46, h47, h48, h49, h50, h51, h52, h53, h54, h55, h56, h57, h58, h59, h60, h61, h62, h63, h64, h65, h66, h67, h68, h69, h70, h71, h72, h73, h74, h75, h76, h77, h78, h79, h80, h81, h82, h83, h84, h85, h86, h87, h88, h89, h90, h91, h92, h93, h94, h95, h96, h97, h98, h99, h100, h101, h102, h103, h104, h105, h106, h107, h108, h109, h110, h111, h112, h113, h114, h115, h116, h117, h118, h119, h120, h121, h122, h123, h124, h125, h126, h127, h128, h129, h130, h131, h132, h133, h134, h135, h136, h137, h138, h139, h140, h141, h142, h143, h144, h145) =
+  let m1 = stored 8 (sp + 96) (regs 11) m0 in
+  let m2 = stored 8 (sp + 104) (regs 7) m1 in
+  let m3 = stored 8 (sp + 112) (regs 6) m2 in
+  let m4 = stored 8 (sp + 120) (regs 2) m3 in
+  let m5 = stored 8 (sp + 128) (regs 8) m4 in
+  let m6 = stored 8 (sp + 136) (regs 9) m5 in
+  let m7 = stored 8 (sp + 144) (regs 10) m6 in
+  let m8 = stored 8 (sp + 152) (regs 3) m7 in
+  let m9 = stored 8 (sp + 160) (regs 5) m8 in
+  let m10 = stored 8 (sp + 168) (regs 12) m9 in
+  let m11 = stored 8 (sp + 176) (regs 13) m10 in
+  let m12 = stored 8 (sp + 184) (regs 14) m11 in
+  let m13 = stored 8 (sp + 192) (regs 15) m12 in
+  let m14 = stored 16 (sp + 208) (regs 16) m13 in
+  let m15 = stored 16 (sp + 224) (regs 17) m14 in
+  let m16 = stored 16 (sp + 240) (regs 18) m15 in
+  let m17 = stored 16 (sp + 256) (regs 19) m16 in
+  let m18 = stored 16 (sp + 272) (regs 20) m17 in
+  let m19 = stored 16 (sp + 288) (regs 21) m18 in
+  let keep0 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m0 p ≡ m0 p =
+        λ p outside. refl in
+  let keep1 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m1 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 96) (regs 11) m0).keeps p omega ∙ keep0 p outside in
+  let read1 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m1 (b + i) ≡ file i =
+        λ i lo hi. keep1 (b + i) omega ∙ read0 i lo hi in
+  let keep2 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m2 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 104) (regs 7) m1).keeps p omega ∙ keep1 p outside in
+  let read2 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m2 (b + i) ≡ file i =
+        λ i lo hi. keep2 (b + i) omega ∙ read0 i lo hi in
+  let keep3 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m3 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 112) (regs 6) m2).keeps p omega ∙ keep2 p outside in
+  let read3 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m3 (b + i) ≡ file i =
+        λ i lo hi. keep3 (b + i) omega ∙ read0 i lo hi in
+  let keep4 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m4 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 120) (regs 2) m3).keeps p omega ∙ keep3 p outside in
+  let read4 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m4 (b + i) ≡ file i =
+        λ i lo hi. keep4 (b + i) omega ∙ read0 i lo hi in
+  let keep5 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m5 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 128) (regs 8) m4).keeps p omega ∙ keep4 p outside in
+  let read5 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m5 (b + i) ≡ file i =
+        λ i lo hi. keep5 (b + i) omega ∙ read0 i lo hi in
+  let keep6 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m6 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 136) (regs 9) m5).keeps p omega ∙ keep5 p outside in
+  let read6 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m6 (b + i) ≡ file i =
+        λ i lo hi. keep6 (b + i) omega ∙ read0 i lo hi in
+  let keep7 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m7 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 144) (regs 10) m6).keeps p omega ∙ keep6 p outside in
+  let read7 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m7 (b + i) ≡ file i =
+        λ i lo hi. keep7 (b + i) omega ∙ read0 i lo hi in
+  let keep8 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m8 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 152) (regs 3) m7).keeps p omega ∙ keep7 p outside in
+  let read8 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m8 (b + i) ≡ file i =
+        λ i lo hi. keep8 (b + i) omega ∙ read0 i lo hi in
+  let keep9 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m9 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 160) (regs 5) m8).keeps p omega ∙ keep8 p outside in
+  let read9 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m9 (b + i) ≡ file i =
+        λ i lo hi. keep9 (b + i) omega ∙ read0 i lo hi in
+  let keep10 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m10 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 168) (regs 12) m9).keeps p omega ∙ keep9 p outside in
+  let read10 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m10 (b + i) ≡ file i =
+        λ i lo hi. keep10 (b + i) omega ∙ read0 i lo hi in
+  let keep11 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m11 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 176) (regs 13) m10).keeps p omega ∙ keep10 p outside in
+  let read11 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m11 (b + i) ≡ file i =
+        λ i lo hi. keep11 (b + i) omega ∙ read0 i lo hi in
+  let keep12 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m12 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 184) (regs 14) m11).keeps p omega ∙ keep11 p outside in
+  let read12 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m12 (b + i) ≡ file i =
+        λ i lo hi. keep12 (b + i) omega ∙ read0 i lo hi in
+  let keep13 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m13 p ≡ m0 p =
+        λ p outside. (stored_writes 8 (sp + 192) (regs 15) m12).keeps p omega ∙ keep12 p outside in
+  let read13 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m13 (b + i) ≡ file i =
+        λ i lo hi. keep13 (b + i) omega ∙ read0 i lo hi in
+  let keep14 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m14 p ≡ m0 p =
+        λ p outside. (stored_writes 16 (sp + 208) (regs 16) m13).keeps p omega ∙ keep13 p outside in
+  let read14 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m14 (b + i) ≡ file i =
+        λ i lo hi. keep14 (b + i) omega ∙ read0 i lo hi in
+  let keep15 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m15 p ≡ m0 p =
+        λ p outside. (stored_writes 16 (sp + 224) (regs 17) m14).keeps p omega ∙ keep14 p outside in
+  let read15 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m15 (b + i) ≡ file i =
+        λ i lo hi. keep15 (b + i) omega ∙ read0 i lo hi in
+  let keep16 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m16 p ≡ m0 p =
+        λ p outside. (stored_writes 16 (sp + 240) (regs 18) m15).keeps p omega ∙ keep15 p outside in
+  let read16 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m16 (b + i) ≡ file i =
+        λ i lo hi. keep16 (b + i) omega ∙ read0 i lo hi in
+  let keep17 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m17 p ≡ m0 p =
+        λ p outside. (stored_writes 16 (sp + 256) (regs 19) m16).keeps p omega ∙ keep16 p outside in
+  let read17 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m17 (b + i) ≡ file i =
+        λ i lo hi. keep17 (b + i) omega ∙ read0 i lo hi in
+  let keep18 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m18 p ≡ m0 p =
+        λ p outside. (stored_writes 16 (sp + 272) (regs 20) m17).keeps p omega ∙ keep17 p outside in
+  let read18 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m18 (b + i) ≡ file i =
+        λ i lo hi. keep18 (b + i) omega ∙ read0 i lo hi in
+  let keep19 : (p : ℕ) → (p < sp) ⊎ (sp + 448 ≤ p) → m19 p ≡ m0 p =
+        λ p outside. (stored_writes 16 (sp + 288) (regs 21) m18).keeps p omega ∙ keep18 p outside in
+  let read19 : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+        → m19 (b + i) ≡ file i =
+        λ i lo hi. keep19 (b + i) omega ∙ read0 i lo hi in
+  let slot = load_cong 8 (b + 16888256) (b + 16888256) m0 m19
+        (λ i inside. ap (λ v. v % 256) (keep19 (b + 16888256 + i) omega)) in
+  (keep19, read19, slot,
+   read0 15796 omega omega ∙ h0,
+   read0 15797 omega omega ∙ h1,
+   read0 15798 omega omega ∙ h2,
+   read0 15799 omega omega ∙ h3,
+   read0 15800 omega omega ∙ h4,
+   read1 15801 omega omega ∙ h5,
+   read1 15802 omega omega ∙ h6,
+   read1 15803 omega omega ∙ h7,
+   read1 15804 omega omega ∙ h8,
+   read1 15805 omega omega ∙ h9,
+   read2 15806 omega omega ∙ h10,
+   read2 15807 omega omega ∙ h11,
+   read2 15808 omega omega ∙ h12,
+   read2 15809 omega omega ∙ h13,
+   read2 15810 omega omega ∙ h14,
+   read3 15811 omega omega ∙ h15,
+   read3 15812 omega omega ∙ h16,
+   read3 15813 omega omega ∙ h17,
+   read3 15814 omega omega ∙ h18,
+   read3 15815 omega omega ∙ h19,
+   read4 15816 omega omega ∙ h20,
+   read4 15817 omega omega ∙ h21,
+   read4 15818 omega omega ∙ h22,
+   read4 15819 omega omega ∙ h23,
+   read4 15820 omega omega ∙ h24,
+   read4 15821 omega omega ∙ h25,
+   read4 15822 omega omega ∙ h26,
+   read4 15823 omega omega ∙ h27,
+   read5 15824 omega omega ∙ h28,
+   read5 15825 omega omega ∙ h29,
+   read5 15826 omega omega ∙ h30,
+   read5 15827 omega omega ∙ h31,
+   read5 15828 omega omega ∙ h32,
+   read5 15829 omega omega ∙ h33,
+   read5 15830 omega omega ∙ h34,
+   read5 15831 omega omega ∙ h35,
+   read6 15832 omega omega ∙ h36,
+   read6 15833 omega omega ∙ h37,
+   read6 15834 omega omega ∙ h38,
+   read6 15835 omega omega ∙ h39,
+   read6 15836 omega omega ∙ h40,
+   read6 15837 omega omega ∙ h41,
+   read6 15838 omega omega ∙ h42,
+   read6 15839 omega omega ∙ h43,
+   read7 15840 omega omega ∙ h44,
+   read7 15841 omega omega ∙ h45,
+   read7 15842 omega omega ∙ h46,
+   read7 15843 omega omega ∙ h47,
+   read7 15844 omega omega ∙ h48,
+   read7 15845 omega omega ∙ h49,
+   read7 15846 omega omega ∙ h50,
+   read7 15847 omega omega ∙ h51,
+   read8 15848 omega omega ∙ h52,
+   read8 15849 omega omega ∙ h53,
+   read8 15850 omega omega ∙ h54,
+   read8 15851 omega omega ∙ h55,
+   read8 15852 omega omega ∙ h56,
+   read8 15853 omega omega ∙ h57,
+   read8 15854 omega omega ∙ h58,
+   read8 15855 omega omega ∙ h59,
+   read9 15856 omega omega ∙ h60,
+   read9 15857 omega omega ∙ h61,
+   read9 15858 omega omega ∙ h62,
+   read9 15859 omega omega ∙ h63,
+   read9 15860 omega omega ∙ h64,
+   read9 15861 omega omega ∙ h65,
+   read9 15862 omega omega ∙ h66,
+   read9 15863 omega omega ∙ h67,
+   read10 15864 omega omega ∙ h68,
+   read10 15865 omega omega ∙ h69,
+   read10 15866 omega omega ∙ h70,
+   read10 15867 omega omega ∙ h71,
+   read10 15868 omega omega ∙ h72,
+   read10 15869 omega omega ∙ h73,
+   read10 15870 omega omega ∙ h74,
+   read10 15871 omega omega ∙ h75,
+   read11 15872 omega omega ∙ h76,
+   read11 15873 omega omega ∙ h77,
+   read11 15874 omega omega ∙ h78,
+   read11 15875 omega omega ∙ h79,
+   read11 15876 omega omega ∙ h80,
+   read11 15877 omega omega ∙ h81,
+   read11 15878 omega omega ∙ h82,
+   read11 15879 omega omega ∙ h83,
+   read12 15880 omega omega ∙ h84,
+   read12 15881 omega omega ∙ h85,
+   read12 15882 omega omega ∙ h86,
+   read12 15883 omega omega ∙ h87,
+   read12 15884 omega omega ∙ h88,
+   read12 15885 omega omega ∙ h89,
+   read12 15886 omega omega ∙ h90,
+   read12 15887 omega omega ∙ h91,
+   read13 15888 omega omega ∙ h92,
+   read13 15889 omega omega ∙ h93,
+   read13 15890 omega omega ∙ h94,
+   read13 15891 omega omega ∙ h95,
+   read13 15892 omega omega ∙ h96,
+   read13 15893 omega omega ∙ h97,
+   read13 15894 omega omega ∙ h98,
+   read13 15895 omega omega ∙ h99,
+   read13 15896 omega omega ∙ h100,
+   read14 15897 omega omega ∙ h101,
+   read14 15898 omega omega ∙ h102,
+   read14 15899 omega omega ∙ h103,
+   read14 15900 omega omega ∙ h104,
+   read14 15901 omega omega ∙ h105,
+   read14 15902 omega omega ∙ h106,
+   read14 15903 omega omega ∙ h107,
+   read14 15904 omega omega ∙ h108,
+   read14 15905 omega omega ∙ h109,
+   read15 15906 omega omega ∙ h110,
+   read15 15907 omega omega ∙ h111,
+   read15 15908 omega omega ∙ h112,
+   read15 15909 omega omega ∙ h113,
+   read15 15910 omega omega ∙ h114,
+   read15 15911 omega omega ∙ h115,
+   read15 15912 omega omega ∙ h116,
+   read15 15913 omega omega ∙ h117,
+   read15 15914 omega omega ∙ h118,
+   read16 15915 omega omega ∙ h119,
+   read16 15916 omega omega ∙ h120,
+   read16 15917 omega omega ∙ h121,
+   read16 15918 omega omega ∙ h122,
+   read16 15919 omega omega ∙ h123,
+   read16 15920 omega omega ∙ h124,
+   read16 15921 omega omega ∙ h125,
+   read16 15922 omega omega ∙ h126,
+   read16 15923 omega omega ∙ h127,
+   read17 15924 omega omega ∙ h128,
+   read17 15925 omega omega ∙ h129,
+   read17 15926 omega omega ∙ h130,
+   read17 15927 omega omega ∙ h131,
+   read17 15928 omega omega ∙ h132,
+   read17 15929 omega omega ∙ h133,
+   read17 15930 omega omega ∙ h134,
+   read17 15931 omega omega ∙ h135,
+   read17 15932 omega omega ∙ h136,
+   read18 15933 omega omega ∙ h137,
+   read18 15934 omega omega ∙ h138,
+   read18 15935 omega omega ∙ h139,
+   read18 15936 omega omega ∙ h140,
+   read18 15937 omega omega ∙ h141,
+   read18 15938 omega omega ∙ h142,
+   read18 15939 omega omega ∙ h143,
+   read18 15940 omega omega ∙ h144,
+   read18 15941 omega omega ∙ h145)
+
+abbrev exitRegs0 : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
+exitRegs0 mem b rax =
+  let valid = eqb (mem (b + 13852)) 72 && eqb (mem (b + 13853)) 139
+    && eqb (mem (b + 13854)) 248 && eqb (mem (b + 13855)) 184
+    && eqb (mem (b + 17361)) 137 && eqb (mem (b + 17362)) 250 in
+  let rdi = rax in
+  let eax = mem (b + 13856) + 256 * (mem (b + 13857)
+    + 256 * (mem (b + 13858) + 256 * mem (b + 13859))) in
+  let edx = rdi % 4294967296 in
+  (valid, (eax, edx))
+
+abbrev exitCall0 : (ℕ → ℕ) → ℕ → Bool × (ℕ × ℕ)
+exitCall0 mem b =
+  let valid = eqb (mem (b + 17363)) 72 && eqb (mem (b + 17364)) 199
+    && eqb (mem (b + 17365)) 193 && eqb (mem (b + 17370)) 65
+    && eqb (mem (b + 17371)) 255 && eqb (mem (b + 17372)) 151
+    && eqb (mem (b + 17377)) 15 && eqb (mem (b + 17378)) 11 in
+  let extend = λ (v : ℕ). cond (ltb v 2147483648) v (v + 18446744069414584320) in
+  let rcx = mem (b + 17366) + 256 * (mem (b + 17367)
+    + 256 * (mem (b + 17368) + 256 * mem (b + 17369))) in
+  let disp = mem (b + 17373) + 256 * (mem (b + 17374)
+    + 256 * (mem (b + 17375) + 256 * mem (b + 17376))) in
+  (valid, (extend rcx, extend disp))
+
+
+
+abbrev exitStep0At0 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At0 mem b eax =
+  let disp = ((mem (b + 15951)) + 256 * ((mem (b + 15952)) + 256 * ((mem (b + 15953)) + 256 * (mem (b + 15954))))) in
+  let valid = eqb (mem (b + 15946)) 131 && eqb (mem (b + 15947)) 248 &&
+    eqb (mem (b + 15949)) 15 && eqb (mem (b + 15950)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 15948)) 128) (mem (b + 15948)) ((mem (b + 15948)) + 4294967040)) in
+  (valid, taken, cond taken (15955 + disp) 15955)
+
+abbrev exitStep0At1 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At1 mem b eax =
+  let disp = ((mem (b + 15960)) + 256 * ((mem (b + 15961)) + 256 * ((mem (b + 15962)) + 256 * (mem (b + 15963))))) in
+  let valid = eqb (mem (b + 15955)) 131 && eqb (mem (b + 15956)) 248 &&
+    eqb (mem (b + 15958)) 15 && eqb (mem (b + 15959)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 15957)) 128) (mem (b + 15957)) ((mem (b + 15957)) + 4294967040)) in
+  (valid, taken, cond taken (15964 + disp) 15964)
+
+abbrev exitStep0At2 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At2 mem b eax =
+  let disp = ((mem (b + 15969)) + 256 * ((mem (b + 15970)) + 256 * ((mem (b + 15971)) + 256 * (mem (b + 15972))))) in
+  let valid = eqb (mem (b + 15964)) 131 && eqb (mem (b + 15965)) 248 &&
+    eqb (mem (b + 15967)) 15 && eqb (mem (b + 15968)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 15966)) 128) (mem (b + 15966)) ((mem (b + 15966)) + 4294967040)) in
+  (valid, taken, cond taken (15973 + disp) 15973)
+
+abbrev exitStep0At3 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At3 mem b eax =
+  let disp = ((mem (b + 15978)) + 256 * ((mem (b + 15979)) + 256 * ((mem (b + 15980)) + 256 * (mem (b + 15981))))) in
+  let valid = eqb (mem (b + 15973)) 131 && eqb (mem (b + 15974)) 248 &&
+    eqb (mem (b + 15976)) 15 && eqb (mem (b + 15977)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 15975)) 128) (mem (b + 15975)) ((mem (b + 15975)) + 4294967040)) in
+  (valid, taken, cond taken (15982 + disp) 15982)
+
+abbrev exitStep0At4 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At4 mem b eax =
+  let disp = ((mem (b + 15987)) + 256 * ((mem (b + 15988)) + 256 * ((mem (b + 15989)) + 256 * (mem (b + 15990))))) in
+  let valid = eqb (mem (b + 15982)) 131 && eqb (mem (b + 15983)) 248 &&
+    eqb (mem (b + 15985)) 15 && eqb (mem (b + 15986)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 15984)) 128) (mem (b + 15984)) ((mem (b + 15984)) + 4294967040)) in
+  (valid, taken, cond taken (15991 + disp) 15991)
+
+abbrev exitStep0At5 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At5 mem b eax =
+  let disp = ((mem (b + 15996)) + 256 * ((mem (b + 15997)) + 256 * ((mem (b + 15998)) + 256 * (mem (b + 15999))))) in
+  let valid = eqb (mem (b + 15991)) 131 && eqb (mem (b + 15992)) 248 &&
+    eqb (mem (b + 15994)) 15 && eqb (mem (b + 15995)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 15993)) 128) (mem (b + 15993)) ((mem (b + 15993)) + 4294967040)) in
+  (valid, taken, cond taken (16000 + disp) 16000)
+
+abbrev exitStep0At6 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At6 mem b eax =
+  let disp = ((mem (b + 16005)) + 256 * ((mem (b + 16006)) + 256 * ((mem (b + 16007)) + 256 * (mem (b + 16008))))) in
+  let valid = eqb (mem (b + 16000)) 131 && eqb (mem (b + 16001)) 248 &&
+    eqb (mem (b + 16003)) 15 && eqb (mem (b + 16004)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 16002)) 128) (mem (b + 16002)) ((mem (b + 16002)) + 4294967040)) in
+  (valid, taken, cond taken (16009 + disp) 16009)
+
+abbrev exitStep0At7 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At7 mem b eax =
+  let disp = ((mem (b + 16014)) + 256 * ((mem (b + 16015)) + 256 * ((mem (b + 16016)) + 256 * (mem (b + 16017))))) in
+  let valid = eqb (mem (b + 16009)) 131 && eqb (mem (b + 16010)) 248 &&
+    eqb (mem (b + 16012)) 15 && eqb (mem (b + 16013)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 16011)) 128) (mem (b + 16011)) ((mem (b + 16011)) + 4294967040)) in
+  (valid, taken, cond taken (16018 + disp) 16018)
+
+abbrev exitStep0At8 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At8 mem b eax =
+  let disp = ((mem (b + 16023)) + 256 * ((mem (b + 16024)) + 256 * ((mem (b + 16025)) + 256 * (mem (b + 16026))))) in
+  let valid = eqb (mem (b + 16018)) 131 && eqb (mem (b + 16019)) 248 &&
+    eqb (mem (b + 16021)) 15 && eqb (mem (b + 16022)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 16020)) 128) (mem (b + 16020)) ((mem (b + 16020)) + 4294967040)) in
+  (valid, taken, cond taken (16027 + disp) 16027)
+
+abbrev exitStep0At9 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At9 mem b eax =
+  let disp = ((mem (b + 16032)) + 256 * ((mem (b + 16033)) + 256 * ((mem (b + 16034)) + 256 * (mem (b + 16035))))) in
+  let valid = eqb (mem (b + 16027)) 131 && eqb (mem (b + 16028)) 248 &&
+    eqb (mem (b + 16030)) 15 && eqb (mem (b + 16031)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 16029)) 128) (mem (b + 16029)) ((mem (b + 16029)) + 4294967040)) in
+  (valid, taken, cond taken (16036 + disp) 16036)
+
+abbrev exitStep0At10 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At10 mem b eax =
+  let disp = ((mem (b + 16041)) + 256 * ((mem (b + 16042)) + 256 * ((mem (b + 16043)) + 256 * (mem (b + 16044))))) in
+  let valid = eqb (mem (b + 16036)) 131 && eqb (mem (b + 16037)) 248 &&
+    eqb (mem (b + 16039)) 15 && eqb (mem (b + 16040)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 16038)) 128) (mem (b + 16038)) ((mem (b + 16038)) + 4294967040)) in
+  (valid, taken, cond taken (16045 + disp) 16045)
+
+abbrev exitStep0At11 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At11 mem b eax =
+  let disp = ((mem (b + 16050)) + 256 * ((mem (b + 16051)) + 256 * ((mem (b + 16052)) + 256 * (mem (b + 16053))))) in
+  let valid = eqb (mem (b + 16045)) 131 && eqb (mem (b + 16046)) 248 &&
+    eqb (mem (b + 16048)) 15 && eqb (mem (b + 16049)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (cond (ltb (mem (b + 16047)) 128) (mem (b + 16047)) ((mem (b + 16047)) + 4294967040)) in
+  (valid, taken, cond taken (16054 + disp) 16054)
+
+abbrev exitStep0At12 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At12 mem b eax =
+  let disp = ((mem (b + 16061)) + 256 * ((mem (b + 16062)) + 256 * ((mem (b + 16063)) + 256 * (mem (b + 16064))))) in
+  let valid = eqb (mem (b + 16054)) 61 &&
+    eqb (mem (b + 16059)) 15 && eqb (mem (b + 16060)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (((mem (b + 16055)) + 256 * ((mem (b + 16056)) + 256 * ((mem (b + 16057)) + 256 * (mem (b + 16058)))))) in
+  (valid, taken, cond taken (16065 + disp) 16065)
+
+abbrev exitStep0At13 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At13 mem b eax =
+  let disp = ((mem (b + 16072)) + 256 * ((mem (b + 16073)) + 256 * ((mem (b + 16074)) + 256 * (mem (b + 16075))))) in
+  let valid = eqb (mem (b + 16065)) 61 &&
+    eqb (mem (b + 16070)) 15 && eqb (mem (b + 16071)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (((mem (b + 16066)) + 256 * ((mem (b + 16067)) + 256 * ((mem (b + 16068)) + 256 * (mem (b + 16069)))))) in
+  (valid, taken, cond taken (16076 + disp) 16076)
+
+abbrev exitStep0At14 : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
+exitStep0At14 mem b eax =
+  let disp = ((mem (b + 16083)) + 256 * ((mem (b + 16084)) + 256 * ((mem (b + 16085)) + 256 * (mem (b + 16086))))) in
+  let valid = eqb (mem (b + 16076)) 61 &&
+    eqb (mem (b + 16081)) 15 && eqb (mem (b + 16082)) 132 && ltb disp 2147483648 in
+  let taken = eqb eax (((mem (b + 16077)) + 256 * ((mem (b + 16078)) + 256 * ((mem (b + 16079)) + 256 * (mem (b + 16080)))))) in
+  (valid, taken, cond taken (16087 + disp) 16087)
+
+abbrev branchFile0 : (ℕ → ℕ) → Type 0
+branchFile0 file = (file 15946 ≡ 131)
+    × (file 15947 ≡ 248)
+    × (file 15948 ≡ 9)
+    × (file 15949 ≡ 15)
+    × (file 15950 ≡ 132)
+    × (file 15951 ≡ 120)
+    × (file 15952 ≡ 1)
+    × (file 15953 ≡ 0)
+    × (file 15954 ≡ 0)
+    × (file 15955 ≡ 131)
+    × (file 15956 ≡ 248)
+    × (file 15957 ≡ 11)
+    × (file 15958 ≡ 15)
+    × (file 15959 ≡ 132)
+    × (file 15960 ≡ 174)
+    × (file 15961 ≡ 1)
+    × (file 15962 ≡ 0)
+    × (file 15963 ≡ 0)
+    × (file 15964 ≡ 131)
+    × (file 15965 ≡ 248)
+    × (file 15966 ≡ 13)
+    × (file 15967 ≡ 15)
+    × (file 15968 ≡ 132)
+    × (file 15969 ≡ 198)
+    × (file 15970 ≡ 0)
+    × (file 15971 ≡ 0)
+    × (file 15972 ≡ 0)
+    × (file 15973 ≡ 131)
+    × (file 15974 ≡ 248)
+    × (file 15975 ≡ 14)
+    × (file 15976 ≡ 15)
+    × (file 15977 ≡ 132)
+    × (file 15978 ≡ 0)
+    × (file 15979 ≡ 6)
+    × (file 15980 ≡ 0)
+    × (file 15981 ≡ 0)
+    × (file 15982 ≡ 131)
+    × (file 15983 ≡ 248)
+    × (file 15984 ≡ 24)
+    × (file 15985 ≡ 15)
+    × (file 15986 ≡ 132)
+    × (file 15987 ≡ 247)
+    × (file 15988 ≡ 2)
+    × (file 15989 ≡ 0)
+    × (file 15990 ≡ 0)
+    × (file 15991 ≡ 131)
+    × (file 15992 ≡ 248)
+    × (file 15993 ≡ 25)
+    × (file 15994 ≡ 15)
+    × (file 15995 ≡ 132)
+    × (file 15996 ≡ 175)
+    × (file 15997 ≡ 0)
+    × (file 15998 ≡ 0)
+    × (file 15999 ≡ 0)
+    × (file 16000 ≡ 131)
+    × (file 16001 ≡ 248)
+    × (file 16002 ≡ 28)
+    × (file 16003 ≡ 15)
+    × (file 16004 ≡ 132)
+    × (file 16005 ≡ 69)
+    × (file 16006 ≡ 2)
+    × (file 16007 ≡ 0)
+    × (file 16008 ≡ 0)
+    × (file 16009 ≡ 131)
+    × (file 16010 ≡ 248)
+    × (file 16011 ≡ 35)
+    × (file 16012 ≡ 15)
+    × (file 16013 ≡ 132)
+    × (file 16014 ≡ 123)
+    × (file 16015 ≡ 6)
+    × (file 16016 ≡ 0)
+    × (file 16017 ≡ 0)
+    × (file 16018 ≡ 131)
+    × (file 16019 ≡ 248)
+    × (file 16020 ≡ 56)
+    × (file 16021 ≡ 15)
+    × (file 16022 ≡ 132)
+    × (file 16023 ≡ 146)
+    × (file 16024 ≡ 3)
+    × (file 16025 ≡ 0)
+    × (file 16026 ≡ 0)
+    × (file 16027 ≡ 131)
+    × (file 16028 ≡ 248)
+    × (file 16029 ≡ 60)
+    × (file 16030 ≡ 15)
+    × (file 16031 ≡ 132)
+    × (file 16032 ≡ 237)
+    × (file 16033 ≡ 4)
+    × (file 16034 ≡ 0)
+    × (file 16035 ≡ 0)
+    × (file 16036 ≡ 131)
+    × (file 16037 ≡ 248)
+    × (file 16038 ≡ 97)
+    × (file 16039 ≡ 15)
+    × (file 16040 ≡ 132)
+    × (file 16041 ≡ 54)
+    × (file 16042 ≡ 5)
+    × (file 16043 ≡ 0)
+    × (file 16044 ≡ 0)
+    × (file 16045 ≡ 131)
+    × (file 16046 ≡ 248)
+    × (file 16047 ≡ 99)
+    × (file 16048 ≡ 15)
+    × (file 16049 ≡ 132)
+    × (file 16050 ≡ 81)
+    × (file 16051 ≡ 5)
+    × (file 16052 ≡ 0)
+    × (file 16053 ≡ 0)
+    × (file 16054 ≡ 61)
+    × (file 16055 ≡ 202)
+    × (file 16056 ≡ 0)
+    × (file 16057 ≡ 0)
+    × (file 16058 ≡ 0)
+    × (file 16059 ≡ 15)
+    × (file 16060 ≡ 132)
+    × (file 16061 ≡ 182)
+    × (file 16062 ≡ 2)
+    × (file 16063 ≡ 0)
+    × (file 16064 ≡ 0)
+    × (file 16065 ≡ 61)
+    × (file 16066 ≡ 228)
+    × (file 16067 ≡ 0)
+    × (file 16068 ≡ 0)
+    × (file 16069 ≡ 0)
+    × (file 16070 ≡ 15)
+    × (file 16071 ≡ 132)
+    × (file 16072 ≡ 183)
+    × (file 16073 ≡ 5)
+    × (file 16074 ≡ 0)
+    × (file 16075 ≡ 0)
+    × (file 16076 ≡ 61)
+    × (file 16077 ≡ 231)
+    × (file 16078 ≡ 0)
+    × (file 16079 ≡ 0)
+    × (file 16080 ≡ 0)
+    × (file 16081 ≡ 15)
+    × (file 16082 ≡ 132)
+    × (file 16083 ≡ 250)
+    × (file 16084 ≡ 4)
+    × (file 16085 ≡ 0)
+    × (file 16086 ≡ 0)
+
+abbrev branchTrace0 : (ℕ → ℕ) → ℕ → ℕ → Type 0
+branchTrace0 mem b eax = (exitStep0At0 mem b eax ≡ (true, false, 15955))
+    × (exitStep0At1 mem b eax ≡ (true, false, 15964))
+    × (exitStep0At2 mem b eax ≡ (true, false, 15973))
+    × (exitStep0At3 mem b eax ≡ (true, false, 15982))
+    × (exitStep0At4 mem b eax ≡ (true, false, 15991))
+    × (exitStep0At5 mem b eax ≡ (true, false, 16000))
+    × (exitStep0At6 mem b eax ≡ (true, false, 16009))
+    × (exitStep0At7 mem b eax ≡ (true, false, 16018))
+    × (exitStep0At8 mem b eax ≡ (true, false, 16027))
+    × (exitStep0At9 mem b eax ≡ (true, false, 16036))
+    × (exitStep0At10 mem b eax ≡ (true, false, 16045))
+    × (exitStep0At11 mem b eax ≡ (true, false, 16054))
+    × (exitStep0At12 mem b eax ≡ (true, false, 16065))
+    × (exitStep0At13 mem b eax ≡ (true, false, 16076))
+    × (exitStep0At14 mem b eax ≡ (true, true, 17361))
+
+exitChoice0 : (mem file : ℕ → ℕ) (b eax : ℕ)
+  → ((i : ℕ) → sample0.text ≤ i → i < sample0.writable → mem (b + i) ≡ file i)
+  → branchFile0 file → eax ≡ 231 → branchTrace0 mem b eax
+exitChoice0 mem file b eax read (h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, h45, h46, h47, h48, h49, h50, h51, h52, h53, h54, h55, h56, h57, h58, h59, h60, h61, h62, h63, h64, h65, h66, h67, h68, h69, h70, h71, h72, h73, h74, h75, h76, h77, h78, h79, h80, h81, h82, h83, h84, h85, h86, h87, h88, h89, h90, h91, h92, h93, h94, h95, h96, h97, h98, h99, h100, h101, h102, h103, h104, h105, h106, h107, h108, h109, h110, h111, h112, h113, h114, h115, h116, h117, h118, h119, h120, h121, h122, h123, h124, h125, h126, h127, h128, h129, h130, h131, h132, h133, h134, h135, h136, h137, h138, h139, h140) selector =
+  (rw (read 15946 omega omega ∙ h0, read 15947 omega omega ∙ h1, read 15948 omega omega ∙ h2, read 15949 omega omega ∙ h3, read 15950 omega omega ∙ h4, read 15951 omega omega ∙ h5, read 15952 omega omega ∙ h6, read 15953 omega omega ∙ h7, read 15954 omega omega ∙ h8, selector) refl,
+   rw (read 15955 omega omega ∙ h9, read 15956 omega omega ∙ h10, read 15957 omega omega ∙ h11, read 15958 omega omega ∙ h12, read 15959 omega omega ∙ h13, read 15960 omega omega ∙ h14, read 15961 omega omega ∙ h15, read 15962 omega omega ∙ h16, read 15963 omega omega ∙ h17, selector) refl,
+   rw (read 15964 omega omega ∙ h18, read 15965 omega omega ∙ h19, read 15966 omega omega ∙ h20, read 15967 omega omega ∙ h21, read 15968 omega omega ∙ h22, read 15969 omega omega ∙ h23, read 15970 omega omega ∙ h24, read 15971 omega omega ∙ h25, read 15972 omega omega ∙ h26, selector) refl,
+   rw (read 15973 omega omega ∙ h27, read 15974 omega omega ∙ h28, read 15975 omega omega ∙ h29, read 15976 omega omega ∙ h30, read 15977 omega omega ∙ h31, read 15978 omega omega ∙ h32, read 15979 omega omega ∙ h33, read 15980 omega omega ∙ h34, read 15981 omega omega ∙ h35, selector) refl,
+   rw (read 15982 omega omega ∙ h36, read 15983 omega omega ∙ h37, read 15984 omega omega ∙ h38, read 15985 omega omega ∙ h39, read 15986 omega omega ∙ h40, read 15987 omega omega ∙ h41, read 15988 omega omega ∙ h42, read 15989 omega omega ∙ h43, read 15990 omega omega ∙ h44, selector) refl,
+   rw (read 15991 omega omega ∙ h45, read 15992 omega omega ∙ h46, read 15993 omega omega ∙ h47, read 15994 omega omega ∙ h48, read 15995 omega omega ∙ h49, read 15996 omega omega ∙ h50, read 15997 omega omega ∙ h51, read 15998 omega omega ∙ h52, read 15999 omega omega ∙ h53, selector) refl,
+   rw (read 16000 omega omega ∙ h54, read 16001 omega omega ∙ h55, read 16002 omega omega ∙ h56, read 16003 omega omega ∙ h57, read 16004 omega omega ∙ h58, read 16005 omega omega ∙ h59, read 16006 omega omega ∙ h60, read 16007 omega omega ∙ h61, read 16008 omega omega ∙ h62, selector) refl,
+   rw (read 16009 omega omega ∙ h63, read 16010 omega omega ∙ h64, read 16011 omega omega ∙ h65, read 16012 omega omega ∙ h66, read 16013 omega omega ∙ h67, read 16014 omega omega ∙ h68, read 16015 omega omega ∙ h69, read 16016 omega omega ∙ h70, read 16017 omega omega ∙ h71, selector) refl,
+   rw (read 16018 omega omega ∙ h72, read 16019 omega omega ∙ h73, read 16020 omega omega ∙ h74, read 16021 omega omega ∙ h75, read 16022 omega omega ∙ h76, read 16023 omega omega ∙ h77, read 16024 omega omega ∙ h78, read 16025 omega omega ∙ h79, read 16026 omega omega ∙ h80, selector) refl,
+   rw (read 16027 omega omega ∙ h81, read 16028 omega omega ∙ h82, read 16029 omega omega ∙ h83, read 16030 omega omega ∙ h84, read 16031 omega omega ∙ h85, read 16032 omega omega ∙ h86, read 16033 omega omega ∙ h87, read 16034 omega omega ∙ h88, read 16035 omega omega ∙ h89, selector) refl,
+   rw (read 16036 omega omega ∙ h90, read 16037 omega omega ∙ h91, read 16038 omega omega ∙ h92, read 16039 omega omega ∙ h93, read 16040 omega omega ∙ h94, read 16041 omega omega ∙ h95, read 16042 omega omega ∙ h96, read 16043 omega omega ∙ h97, read 16044 omega omega ∙ h98, selector) refl,
+   rw (read 16045 omega omega ∙ h99, read 16046 omega omega ∙ h100, read 16047 omega omega ∙ h101, read 16048 omega omega ∙ h102, read 16049 omega omega ∙ h103, read 16050 omega omega ∙ h104, read 16051 omega omega ∙ h105, read 16052 omega omega ∙ h106, read 16053 omega omega ∙ h107, selector) refl,
+   rw (read 16054 omega omega ∙ h108, read 16055 omega omega ∙ h109, read 16056 omega omega ∙ h110, read 16057 omega omega ∙ h111, read 16058 omega omega ∙ h112, read 16059 omega omega ∙ h113, read 16060 omega omega ∙ h114, read 16061 omega omega ∙ h115, read 16062 omega omega ∙ h116, read 16063 omega omega ∙ h117, read 16064 omega omega ∙ h118, selector) refl,
+   rw (read 16065 omega omega ∙ h119, read 16066 omega omega ∙ h120, read 16067 omega omega ∙ h121, read 16068 omega omega ∙ h122, read 16069 omega omega ∙ h123, read 16070 omega omega ∙ h124, read 16071 omega omega ∙ h125, read 16072 omega omega ∙ h126, read 16073 omega omega ∙ h127, read 16074 omega omega ∙ h128, read 16075 omega omega ∙ h129, selector) refl,
+   rw (read 16076 omega omega ∙ h130, read 16077 omega omega ∙ h131, read 16078 omega omega ∙ h132, read 16079 omega omega ∙ h133, read 16080 omega omega ∙ h134, read 16081 omega omega ∙ h135, read 16082 omega omega ∙ h136, read 16083 omega omega ∙ h137, read 16084 omega omega ∙ h138, read 16085 omega omega ∙ h139, read 16086 omega omega ∙ h140, selector) refl)
+
+exitWord0 : (image replacement : ℕ → ℕ)
+  → readWord 8 16888256 (resolve sample0 image replacement) ≡ readWord 8 448 replacement
+unfolding resolve
+exitWord0 image replacement =
+  load_cong 8 448 16888256 replacement (resolve sample0 image replacement) same
+  where
+    same : (i : ℕ) → i < 8
+      → resolve sample0 image replacement (16888256 + i) % 256 ≡ replacement (448 + i) % 256
+    same i bound =
+      let off : 16888256 + i - sample0.imports ≡ 448 + i = omega in
+      rw ((ltb-eq-false_iff (16888256 + i) sample0.imports).1 omega, off) refl
+
+exitRequest0 : (b : ℕ) (s : Core) (file replacement : ℕ → ℕ)
+  → 8 ≤ s.register Rsp → b + sample0.size ≤ 140737488355328
+  → (b + sample0.size ≤ s.register Rsp - 8) ⊎ (s.register Rsp ≤ b)
+  → ((i : ℕ) → sample0.text ≤ i → i < sample0.writable
+     → s.bytes (b + i) ≡ resolve sample0 (load sample0 file 0) replacement i)
+  → file 13847 ≡ 232
+  → file 13848 ≡ 228
+  → file 13849 ≡ 249
+  → file 13850 ≡ 255
+  → file 13851 ≡ 255
+  → file 12288 ≡ 184
+  → file 12289 ≡ 3
+  → file 12290 ≡ 0
+  → file 12291 ≡ 0
+  → file 12292 ≡ 0
+  → file 12293 ≡ 195
+  → ((i : ℕ) → i < 8 → s.bytes (b + (16888256 + i)) ≡ (resolve sample0 (load sample0 file 0) replacement) (16888256 + i))
+  → file 13852 ≡ 72
+  → file 13853 ≡ 139
+  → file 13854 ≡ 248
+  → file 13855 ≡ 184
+  → file 13856 ≡ 231
+  → file 13857 ≡ 0
+  → file 13858 ≡ 0
+  → file 13859 ≡ 0
+  → file 17361 ≡ 137
+  → file 17362 ≡ 250
+  → file 17363 ≡ 72
+  → file 17364 ≡ 199
+  → file 17365 ≡ 193
+  → file 17366 ≡ 255
+  → file 17367 ≡ 255
+  → file 17368 ≡ 255
+  → file 17369 ≡ 255
+  → file 17370 ≡ 65
+  → file 17371 ≡ 255
+  → file 17372 ≡ 151
+  → file 17373 ≡ 176
+  → file 17374 ≡ 1
+  → file 17375 ≡ 0
+  → file 17376 ≡ 0
+  → file 17377 ≡ 15
+  → file 17378 ≡ 11
+  → file 15760 ≡ 72
+  → file 15761 ≡ 141
+  → file 15762 ≡ 13
+  → file 15763 ≡ 105
+  → file 15764 ≡ 114
+  → file 15765 ≡ 1
+  → file 15766 ≡ 1
+  → file 15767 ≡ 73
+  → file 15768 ≡ 137
+  → file 15769 ≡ 227
+  → file 15770 ≡ 72
+  → file 15771 ≡ 137
+  → file 15772 ≡ 204
+  → file 15773 ≡ 72
+  → file 15774 ≡ 139
+  → file 15775 ≡ 73
+  → file 15776 ≡ 8
+  → file 15777 ≡ 101
+  → file 15778 ≡ 72
+  → file 15779 ≡ 139
+  → file 15780 ≡ 12
+  → file 15781 ≡ 205
+  → file 15782 ≡ 128
+  → file 15783 ≡ 20
+  → file 15784 ≡ 0
+  → file 15785 ≡ 0
+  → file 15786 ≡ 72
+  → file 15787 ≡ 135
+  → file 15788 ≡ 225
+  → file 15789 ≡ 72
+  → file 15790 ≡ 129
+  → file 15791 ≡ 236
+  → file 15792 ≡ 192
+  → file 15793 ≡ 1
+  → file 15794 ≡ 0
+  → file 15795 ≡ 0
+  → file 15942 ≡ 76
+  → file 15943 ≡ 141
+  → file 15944 ≡ 121
+  → file 15945 ≡ 16
+  → spillFile0 file → branchFile0 file
+  → ((exitRegs0 (pushed s b 13847 4294965732).bytes b (leaf_output s b 13847 4294965732 12288 3)).0 ≡ true)
+    × branchTrace0 (pushed s b 13847 4294965732).bytes b (exitRegs0 (pushed s b 13847 4294965732).bytes b (leaf_output s b 13847 4294965732 12288 3)).1.0
+    × ((exitRegs0 (pushed s b 13847 4294965732).bytes b (leaf_output s b 13847 4294965732 12288 3)).1.1 ≡ contractExpected)
+    × (dispatchSetup0 (pushed s b 13847 4294965732).bytes b ≡ (true, b + sample0.imports))
+    × ((gs tls top : ℕ) → tls < 64 → gs + 5760 ≤ 18446744073709551616
+      → 448 ≤ top → readWord 8 (b + sample0.imports + 8) (pushed s b 13847 4294965732).bytes ≡ tls
+      → readWord 8 (gs + 5248 + 8 * tls) (pushed s b 13847 4294965732).bytes ≡ top
+      → (gs + 5248 + 8 * tls + 8 ≤ 18446744073709551616)
+        × ((dispatchFrame0 (pushed s b 13847 4294965732).bytes gs (dispatchSetup0 (pushed s b 13847 4294965732).bytes b).1).0 + 448 ≡ top))
+    × ((gs : ℕ) (regs : ℕ → ℕ) →
+       let sp = (dispatchFrame0 (pushed s b 13847 4294965732).bytes gs (dispatchSetup0 (pushed s b 13847 4294965732).bytes b).1).0 in
+       (b + sample0.size ≤ sp) ⊎ (sp + 448 ≤ b)
+       → spillTrace0 (pushed s b 13847 4294965732).bytes file b sp regs
+         × branchTrace0 (afterSaves0 (pushed s b 13847 4294965732).bytes sp regs) b (exitRegs0 (pushed s b 13847 4294965732).bytes b (leaf_output s b 13847 4294965732 12288 3)).1.0)
+    × ((gs : ℕ) → (dispatchFrame0 (pushed s b 13847 4294965732).bytes gs (dispatchSetup0 (pushed s b 13847 4294965732).bytes b).1).1 + (exitCall0 (pushed s b 13847 4294965732).bytes b).1.1 ≡ b + 16888256)
+    × (b + 16888264 ≤ 18446744073709551616)
+    × (readWord 8 (b + 16888256) (pushed s b 13847 4294965732).bytes ≡ readWord 8 448 replacement)
+    × (exitCall0 (pushed s b 13847 4294965732).bytes b ≡ (true, (18446744073709551615, 432)))
+    × ((leaf_output s b 13847 4294965732 12288 3) % 4294967296 ≡ contractExpected)
+exitRequest0 b s file replacement room fits separate mapped h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 bound x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 x31 x32 x33 x34 x35 x36 x37 x38 x39 x40 x41 x42 x43 x44 x45 x46 x47 x48 x49 x50 x51 x52 x53 x54 x55 x56 x57 x58 x59 x60 x61 x62 x63 x64 x65 spills branches =
+  let code : leaf_output s b 13847 4294965732 12288 3 ≡ 3 = fetched_output s b 13847 4294965732 12288 3 (leafFetch0 s b file replacement room fits separate mapped h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10) in
+  let returned : leaf_output s b 13847 4294965732 12288 3 ≡ 3 = code in
+  let transfer : exitRegs0 (pushed s b 13847 4294965732).bytes b (leaf_output s b 13847 4294965732 12288 3) ≡ (true, (231, 3)) =
+    rw (readExit 13852 omega omega ∙ x0,
+        readExit 13853 omega omega ∙ x1,
+        readExit 13854 omega omega ∙ x2,
+        readExit 13855 omega omega ∙ x3,
+        readExit 13856 omega omega ∙ x4,
+        readExit 13857 omega omega ∙ x5,
+        readExit 13858 omega omega ∙ x6,
+        readExit 13859 omega omega ∙ x7,
+        readExit 17361 omega omega ∙ x8,
+        readExit 17362 omega omega ∙ x9, returned) refl in
+  let decoded : exitCall0 (pushed s b 13847 4294965732).bytes b ≡ (true, (18446744073709551615, 432)) =
+    rw (readExit 17363 omega omega ∙ x10,
+        readExit 17364 omega omega ∙ x11,
+        readExit 17365 omega omega ∙ x12,
+        readExit 17366 omega omega ∙ x13,
+        readExit 17367 omega omega ∙ x14,
+        readExit 17368 omega omega ∙ x15,
+        readExit 17369 omega omega ∙ x16,
+        readExit 17370 omega omega ∙ x17,
+        readExit 17371 omega omega ∙ x18,
+        readExit 17372 omega omega ∙ x19,
+        readExit 17373 omega omega ∙ x20,
+        readExit 17374 omega omega ∙ x21,
+        readExit 17375 omega omega ∙ x22,
+        readExit 17376 omega omega ∙ x23,
+        readExit 17377 omega omega ∙ x24,
+        readExit 17378 omega omega ∙ x25) refl in
+  let base : dispatchSetup0 (pushed s b 13847 4294965732).bytes b ≡ (true, b + sample0.imports) =
+    rw (readExit 15760 omega omega ∙ x26,
+        readExit 15761 omega omega ∙ x27,
+        readExit 15762 omega omega ∙ x28,
+        readExit 15763 omega omega ∙ x29,
+        readExit 15764 omega omega ∙ x30,
+        readExit 15765 omega omega ∙ x31,
+        readExit 15766 omega omega ∙ x32,
+        readExit 15767 omega omega ∙ x33,
+        readExit 15768 omega omega ∙ x34,
+        readExit 15769 omega omega ∙ x35,
+        readExit 15770 omega omega ∙ x36,
+        readExit 15771 omega omega ∙ x37,
+        readExit 15772 omega omega ∙ x38,
+        readExit 15773 omega omega ∙ x39,
+        readExit 15774 omega omega ∙ x40,
+        readExit 15775 omega omega ∙ x41,
+        readExit 15776 omega omega ∙ x42,
+        readExit 15777 omega omega ∙ x43,
+        readExit 15778 omega omega ∙ x44,
+        readExit 15779 omega omega ∙ x45,
+        readExit 15780 omega omega ∙ x46,
+        readExit 15781 omega omega ∙ x47,
+        readExit 15782 omega omega ∙ x48,
+        readExit 15783 omega omega ∙ x49,
+        readExit 15784 omega omega ∙ x50,
+        readExit 15785 omega omega ∙ x51,
+        readExit 15786 omega omega ∙ x52,
+        readExit 15787 omega omega ∙ x53,
+        readExit 15788 omega omega ∙ x54,
+        readExit 15789 omega omega ∙ x55,
+        readExit 15790 omega omega ∙ x56,
+        readExit 15791 omega omega ∙ x57,
+        readExit 15792 omega omega ∙ x58,
+        readExit 15793 omega omega ∙ x59,
+        readExit 15794 omega omega ∙ x60,
+        readExit 15795 omega omega ∙ x61,
+        readExit 15942 omega omega ∙ x62,
+        readExit 15943 omega omega ∙ x63,
+        readExit 15944 omega omega ∙ x64,
+        readExit 15945 omega omega ∙ x65) refl in
+  let address : b + sample0.imports + 16 + 432 ≡ b + 16888256 = omega in
+  (ap (λ r. r.0) transfer,
+   exitChoice0 (pushed s b 13847 4294965732).bytes file b (exitRegs0 (pushed s b 13847 4294965732).bytes b (leaf_output s b 13847 4294965732 12288 3)).1.0 readExit branches (ap (λ r. r.1.0) transfer),
+   ap (λ r. r.1.1) transfer,
+   base,
+   (λ gs tls top small fits space slot stack.
+     let frame = dispatchStack0 (pushed s b 13847 4294965732).bytes gs (b + sample0.imports) tls top small fits space slot stack in
+     (frame.0, ap (λ p. (dispatchFrame0 (pushed s b 13847 4294965732).bytes gs p.1).0 + 448) base ∙ frame.1)),
+   (λ gs regs separate.
+     let sp = (dispatchFrame0 (pushed s b 13847 4294965732).bytes gs (dispatchSetup0 (pushed s b 13847 4294965732).bytes b).1).0 in
+     let saved = spillRun0 (pushed s b 13847 4294965732).bytes file b sp regs separate readExit spills in
+     (saved, exitChoice0 (afterSaves0 (pushed s b 13847 4294965732).bytes sp regs) file b
+       (exitRegs0 (pushed s b 13847 4294965732).bytes b (leaf_output s b 13847 4294965732 12288 3)).1.0 saved.1 branches (ap (λ r. r.1.0) transfer))),
+   (λ gs. ap (λ p. (dispatchFrame0 (pushed s b 13847 4294965732).bytes gs (dispatchSetup0 (pushed s b 13847 4294965732).bytes b).1).1 + p.1.1) decoded
+     ∙ ap (λ p. (dispatchFrame0 (pushed s b 13847 4294965732).bytes gs p.1).1 + 432) base ∙ address),
+   omega, load_cong 8 16888256 (b + 16888256) (resolve sample0 (load sample0 file 0) replacement) (pushed s b 13847 4294965732).bytes same ∙ exitWord0 (load sample0 file 0) replacement, decoded, rw code refl)
+  where
+    same : (i : ℕ) → i < 8
+      → (pushed s b 13847 4294965732).bytes (b + 16888256 + i) % 256 ≡ (resolve sample0 (load sample0 file 0) replacement) (16888256 + i) % 256
+    same i inside =
+      let addr : b + 16888256 + i ≡ b + (16888256 + i) = omega in
+      let kept = push_keeps s b 13847 4294965732 (16888256 + i) omega room in
+      rw (addr, kept, bound i inside) refl
+
+    readExit : (i : ℕ) → sample0.text ≤ i → i < sample0.writable
+      → (pushed s b 13847 4294965732).bytes (b + i) ≡ file i
+    readExit i lo hi =
+      push_keeps s b 13847 4294965732 i omega room ∙ mapped i lo hi ∙ resolved_text sample0 file 0 replacement i lo hi
+
+returnCalls0 : (b : ℕ) → b + sample0.size ≤ 18446744073709551616
+  → (2147483648 ≤ 4294965732)
+    × (b + 13847 + 5 + 4294965732 ≡ b + 12288 + 4294967296)
+    × (1890 < 2147483648)
+    × (b + 13847 + 23 + 1890 ≡ b + 15760)
+    × (16872041 < 2147483648)
+    × (b + 15767 + 16872041 ≡ b + sample0.imports)
+    × (b + 15767 + 320 + 1274 ≡ b + 15767 + 1594)
+    × (b + sample0.imports + 16 + 432 ≡ b + 16888256)
+    × (16888264 ≤ 16888336)
+    × (b + 16888336 ≤ 18446744073709551616)
+returnCalls0 b fits = (omega, omega, omega, omega, omega, omega, omega, omega, omega, omega)
+
+returnText0 : {A : Type 0} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
+  → (i : ℕ) → 12288 ≤ i → i < 17379
+  → resolve sample0 (load sample0 file blank) replacement i ≡ file i
+returnText0 file blank replacement i lo hi =
+  resolved_text sample0 file blank replacement i omega omega
