@@ -781,3 +781,26 @@ suffix, R13 holds the destination, RAX matches the capacity model's
 count, the stack increment fits and the code bytes are preserved.
 It does not execute the encoder loop, establish stack access permissions,
 prove other flags or model the subsequent diagnostic calls.
+
+### Count and memory in encoder write mode
+
+[EncodeLoop.antt](EncodeLoop.antt) models the write-mode loop over
+decoded UTF-16 points. Its count starts at zero independently of the
+destination. Both cursor and count use the assembler's 64-bit wrap.
+The limit leaves room to compute a candidate address for four bytes.
+Each capacity check precedes a character write, including the final NUL.
+
+With sufficient space the loop produces the measured byte count and
+the complete byte image from argWrite. On overflow it returns zero and
+retains the completed prefix. In either case it preserves bytes outside
+the output range. Concrete checks exercise an exact fit, a missing NUL
+slot and an incomplete second character after an isolated surrogate.
+
+The linked argLoop claim takes a terminated UTF-16 span, a nonzero
+destination at or below the limit and a projected caller state. It
+computes the post-call RAX and output memory, then uses the convert
+suffix proof. It requires that the output range miss the input span,
+saved return address and suffix code. A successful RET still requires a
+valid saved user address. This summary abstracts the inner instructions,
+scratch stack and volatile registers of encode. The correspondence of
+the linked encoder loop to the summary remains to be proved.

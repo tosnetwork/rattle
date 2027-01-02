@@ -452,4 +452,32 @@ argConvert{index} room source p d a enough calls s stable {params} cs limit coun
   let loaded = argFetch{index} room source p d a enough calls in
   (rw ({proofs}) argConvert{index}Code,
     convertRun cs s limit (p.base + {pc}) (p.base + {entry + 1198}) count fits stack omega user)
+
+argLoop{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → i < 18 → s.bytes (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → (span : ArgSpan s.bytes) (limit : ℕ)
+  → 0 < s.register Store13 → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → s.register StoreSp + 8 < 2 ^ 64 → p.base + {entry + 1198} < 2 ^ 47
+  → (p.base + {pc + 18} ≤ s.register Store13) ⊎ (limit ≤ p.base + {pc})
+  → (s.register StoreSp + 8 ≤ s.register Store13) ⊎ (limit ≤ s.register StoreSp)
+  → (span.end ≤ s.register Store13) ⊎ (limit ≤ span.start)
+  → let cs = argDecode span.units in
+    let after = encodeState cs s limit in
+    (◌≡◌ {{A = List ℕ}} [ {reads.replace("s.bytes", "after.bytes")} ] [ {", ".join(signature)} ])
+    × (readWord 8 (s.register StoreSp) after.bytes ≡ readWord 8 (s.register StoreSp) s.bytes)
+    × (s.register Store13 + argMeasure cs ≤ limit → argSpells cs (s.register Store13) after.bytes)
+    × argReads cs after.bytes span.start span.end
+    × convertOutcome cs after limit (p.base + {pc}) (p.base + {entry + 1198})
+argLoop{index} room source p d a enough calls s stable {params} span limit pos lo high stack user code saved input =
+  let cs = argDecode span.units in
+  let after = encodeState cs s limit in
+  let kept = encodeOutside cs (s.register Store13) limit 0 s.bytes in
+  let run = argConvert{index} room source p d a enough calls after
+    (λ i valid. kept (p.base + ({pc} + i)) lo high omega ∙ stable i valid)
+    {params} cs limit (encodeCount cs (s.register Store13) limit s.bytes lo high) omega stack user in
+  (run.0, encodeSaved cs s limit lo high saved, encodeSuccessBytes cs s limit high,
+    encodeReads s span limit lo high input, run.1)
 """
