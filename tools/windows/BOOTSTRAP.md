@@ -130,8 +130,9 @@ The exported Windows CLI compares protected filename suffixes without
 ASCII case distinctions, ignoring trailing spaces and dots for this check.
 This covers implicit modules and secondary import outputs. The shims step
 reads an existing Rust source before removal and permits regeneration only
-when it recognizes generated shims. Diagnostics and file operations use the
-original spelling. The normal Linux build retains its own path rules.
+when it recognizes generated shims. Before creating an exact name ending
+in dots or spaces, it also checks the ordinary Win32 spelling for a source
+file. Diagnostics, removal and writes use the original spelling. The normal Linux build retains its own path rules.
 
 The final compiler must reject unsupported proof commands, omitted
 `--unproved`, a Linux-only input and a type error. The experiment does

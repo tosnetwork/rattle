@@ -94,11 +94,21 @@ def check_output_names(compiler, folder):
     )
     if helper.read_bytes() != original:
         raise ValueError("imports output changed an implicit module")
-    for suffix in ("RS", "rS. "):
+    for suffix in ("RS", "rS. ", "Rs . ."):
         output = folder / f"source.{suffix}"
-        source = folder / "source.rs" if os.name == "nt" else output
+        source = folder / ("source.rs" if os.name == "nt" else output.name.rstrip(". "))
         source.write_bytes(b"fn original() {}\n")
         protect(shims, output, source, "a source file")
+        if output.name.endswith((".", " ")):
+            literal = (
+                Path("\\\\?\\" + str(output.absolute())) if os.name == "nt" else output
+            )
+            if literal.exists():
+                raise ValueError("rejected shims left an exact output")
+            source.unlink()
+            literal.write_bytes(b"fn exact() {}\n")
+            protect(shims, output, literal, "a source file")
+            literal.unlink()
     generated = folder / "generated.RS"
     for _ in range(2):
         subprocess.run(
