@@ -1273,3 +1273,19 @@ All five traces permit status 1. The replay rejects a reported count of
 write. These closed examples exercise the pinned model separately from
 the allocation traces. They assume the request arguments and replies,
 including a writable four-byte count buffer.
+
+### Growth failure through exit
+
+The growthExit examples also run allocation, release, optional replacement,
+standard error lookup, optional write and the ExitProcess request in a
+single WinUser state history. The decoded EAX test controls whether the
+trace requests a replacement. The computed branch must select entry +1198
+before the diagnostic can justify status 1.
+
+The fixtures cover release failure with nonzero upper bits, allocation
+failure, absent standard error and a partial write. The combined check
+rejects an interior release even with a valid diagnostic, a wrong observed
+status and a successful replacement followed by the failure path. This
+connects the two event sequences for the synthetic allocation example.
+It still assumes the call arguments and return values and does not model
+the intervening machine memory as WinUser events.

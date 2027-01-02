@@ -221,3 +221,26 @@ diagnosticExamples :
     × (diagnosticReplay 84 1 66 0 ≡ false)
 unfolding readWord
 diagnosticExamples = (diagnosticAbsent, diagnosticInvalid, diagnosticFull, diagnosticPartial, diagnosticFailed, diagnosticExcess, diagnosticWrongExit)
+
+-- The status is checked only when the actual growth branch selects the
+-- diagnostic. A successful allocation cannot justify an error exit.
+abbrev growthExit : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+growthExit target reply new h result used observed =
+  cond (eqb (growNext reply new) 1198)
+    (failedGrowth stack_size 65536 target (growImmediate growFreeCode 15)
+      (reply % 2 ^ 32) (growAgain reply) growExample
+      (growImmediate growAllocCode 7) (growImmediate growAllocCode 13) new
+      (growImmediate failRequest 1) h (eqb (failTarget h) 1226)
+      failText (growImmediate failSetup 12) result used (growImmediate failExit 1) observed)
+    false
+
+growthExitExamples :
+  (growthExit 65536 4294967296 0 84 1 66 1 ≡ true)
+    × (growthExit 65536 1 0 84 1 66 1 ≡ true)
+    × (growthExit 65536 1 0 0 0 0 1 ≡ true)
+    × (growthExit 65536 1 0 84 1 10 1 ≡ true)
+    × (growthExit 69632 1 0 84 1 66 1 ≡ false)
+    × (growthExit 65536 1 0 84 1 66 0 ≡ false)
+    × (growthExit 65536 1 65536 84 1 66 1 ≡ false)
+unfolding readWord
+growthExitExamples = (releaseDiagnostic, allocationDiagnostic, missingDiagnostic, partialDiagnostic, interiorDiagnostic, wrongDiagnostic, refl)

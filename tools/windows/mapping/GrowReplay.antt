@@ -12,12 +12,15 @@ abbrev growVerdict : Verdict → Bool
 growVerdict Verdict.allowed = true
 growVerdict _ = false
 
+abbrev growthEvents : ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → List (List Event)
+growthEvents initialSize old target release result again size flags prot new =
+  alloc initialSize old ∷
+    call Api.VirtualFree [ a target, a 0, a release ] (gives result []) ∷
+    growFinish again size flags prot new
+
 pub growAllowed : ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → Bool
 growAllowed initialSize old target release result again size flags prot new =
-  growVerdict (verdict (go
-    (alloc initialSize old ∷
-      call Api.VirtualFree [ a target, a 0, a release ] (gives result []) ∷
-      growFinish again size flags prot new)))
+  growVerdict (verdict (go (growthEvents initialSize old target release result again size flags prot new)))
 
 -- Two bytes beyond the last fitting string budget rounds to 0x110000.
 -- One argument needs 48 bytes of table space. The same address can
@@ -49,12 +52,15 @@ diagnosticWrite true h text count result used =
   [ call Api.WriteFile [ a h, Arg.bytes text, a count, Arg.room 4, Arg.null ]
       (gives result [ put 3 (dword used) ]) ]
 
+abbrev diagnosticEvents : ℕ → ℕ → Bool → List ℕ → ℕ → ℕ → ℕ → ℕ → List (List Event)
+diagnosticEvents selector h write text count result used status =
+  call Api.GetStdHandle [ a selector ] (gives h []) ∷
+    (diagnosticWrite write h text count result used ++
+      [ [ Event.start 0 Api.ExitProcess [ a status ] ] ])
+
 pub diagnosticAllowed : ℕ → ℕ → Bool → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
 diagnosticAllowed selector h write text count result used status observed =
-  endsWith (go
-    (call Api.GetStdHandle [ a selector ] (gives h []) ∷
-      (diagnosticWrite write h text count result used ++
-        [ [ Event.start 0 Api.ExitProcess [ a status ] ] ]))) observed
+  endsWith (go (diagnosticEvents selector h write text count result used status)) observed
 
 abbrev pub diagnosticText : List ℕ
 diagnosticText = [ 84, 104, 105, 115, 32, 112, 114, 111, 103, 114, 97, 109, 32,
@@ -97,3 +103,49 @@ pub diagnosticWrongExit :
   diagnosticAllowed 0xFFFFFFF4 84 true diagnosticText 66 1 66 1 0 ≡ false
 unfolding diagnosticAllowed endsWith model
 diagnosticWrongExit = refl
+
+-- Run both fragments with one initial state. The caller supplies the
+-- growth branch and the request fields projected from the linked image.
+pub failedGrowth : ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ
+  → ℕ → ℕ → Bool → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+failedGrowth initialSize old target release reply again size flags prot new
+    selector h write text count result used status observed =
+  endsWith (go
+    (growthEvents initialSize old target release reply again size flags prot new ++
+      diagnosticEvents selector h write text count result used status)) observed
+
+pub releaseDiagnostic :
+  failedGrowth 67108864 65536 65536 32768 0 false 67174448 12288 4 0
+    0xFFFFFFF4 84 true diagnosticText 66 1 66 1 1 ≡ true
+unfolding failedGrowth endsWith model
+releaseDiagnostic = refl
+
+pub allocationDiagnostic :
+  failedGrowth 67108864 65536 65536 32768 1 true 67174448 12288 4 0
+    0xFFFFFFF4 84 true diagnosticText 66 1 66 1 1 ≡ true
+unfolding failedGrowth endsWith model
+allocationDiagnostic = refl
+
+pub missingDiagnostic :
+  failedGrowth 67108864 65536 65536 32768 1 true 67174448 12288 4 0
+    0xFFFFFFF4 0 false diagnosticText 66 0 0 1 1 ≡ true
+unfolding failedGrowth endsWith model
+missingDiagnostic = refl
+
+pub partialDiagnostic :
+  failedGrowth 67108864 65536 65536 32768 1 true 67174448 12288 4 0
+    0xFFFFFFF4 84 true diagnosticText 66 1 10 1 1 ≡ true
+unfolding failedGrowth endsWith model
+partialDiagnostic = refl
+
+pub interiorDiagnostic :
+  failedGrowth 67108864 65536 69632 32768 1 true 67174448 12288 4 0
+    0xFFFFFFF4 84 true diagnosticText 66 1 66 1 1 ≡ false
+unfolding failedGrowth endsWith model
+interiorDiagnostic = refl
+
+pub wrongDiagnostic :
+  failedGrowth 67108864 65536 65536 32768 1 true 67174448 12288 4 0
+    0xFFFFFFF4 84 true diagnosticText 66 1 66 1 0 ≡ false
+unfolding failedGrowth endsWith model
+wrongDiagnostic = refl
