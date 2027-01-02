@@ -41,6 +41,7 @@ int main(int argc, char **argv) {
   IMPORT(ReleaseSRWLockShared);
   IMPORT(GetLastError);
   IMPORT(GetCurrentDirectoryW);
+  IMPORT(SetCurrentDirectoryW);
   IMPORT(MultiByteToWideChar);
   IMPORT(WideCharToMultiByte);
   IMPORT(CreateFileW);
@@ -171,6 +172,54 @@ int main(int argc, char **argv) {
   if (!set(key, 0))
     return 43;
   printf("Windows temporary directory mapping and relative open passed\n");
+  /* Adapt vromanov ac1b43c499 test/faults.h:82-131. */
+  const char *literal_names[] = {"keep", "keep.", "keep ", "..."};
+  for (int i = 0; i < 4; i++) {
+    EXPECT(3, REQUEST(2, (i64)literal_names[i], O_CREAT | O_EXCL | O_RDWR));
+    EXPECT(1, REQUEST(1, 3, (i64) & "abcd"[i], 1));
+    EXPECT(0, REQUEST(3, 3));
+  }
+  for (int i = 3; i >= 0; i--) {
+    EXPECT(3, REQUEST(2, (i64)literal_names[i], 0));
+    EXPECT(1, REQUEST(0, 3, (i64)buf, 1));
+    EXPECT('a' + i, buf[0]);
+    EXPECT(0, REQUEST(3, 3));
+    EXPECT(0, REQUEST(87, (i64)literal_names[i]));
+    if (i == 1)
+      EXPECT(-ENOENT, REQUEST(87, (i64) "keep."));
+  }
+  EXPECT(0, REQUEST(83, (i64) "dot."));
+  EXPECT(0, REQUEST(83, (i64) "dot"));
+  EXPECT(-EINVAL, REQUEST(80, (i64) "dot."));
+  EXPECT(3, REQUEST(2, (i64) "dot.", O_DIRECTORY));
+  EXPECT(4, REQUEST(257, 3, (i64) "sub/../child ", O_CREAT | O_EXCL | O_RDWR));
+  EXPECT(0, REQUEST(3, 4));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(-ENOENT, REQUEST(21, (i64) "dot/child", 0));
+  EXPECT(0, REQUEST(82, (i64) "dot./child ", (i64) "dot./moved."));
+  EXPECT(0, REQUEST(87, (i64) "dot./moved."));
+  EXPECT(0, REQUEST(84, (i64) "dot."));
+  EXPECT(0, REQUEST(84, (i64) "dot"));
+  char deep[304];
+  for (int i = 0; i < 302; i++)
+    deep[i] = (i == 100 || i == 201) ? '/' : 'q';
+  deep[302] = 0;
+  deep[100] = 0;
+  EXPECT(0, REQUEST(83, (i64)deep));
+  deep[100] = '/';
+  deep[201] = 0;
+  EXPECT(0, REQUEST(83, (i64)deep));
+  deep[201] = '/';
+  EXPECT(3, REQUEST(2, (i64)deep, O_CREAT | O_EXCL | O_RDWR));
+  EXPECT(1, REQUEST(1, 3, (i64) "x", 1));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(4, (i64)deep, (i64)buf));
+  EXPECT(0, REQUEST(87, (i64)deep));
+  deep[201] = 0;
+  EXPECT(0, REQUEST(84, (i64)deep));
+  deep[100] = 0;
+  EXPECT(0, REQUEST(84, (i64)deep));
+  printf("Windows exact names and long path passed\n");
   /* Adapt vromanov ac1b43c499 test/faults.h:133-143. */
   const char *devices[] = {"nul", "con", "COM1", "Prn", "aUx", "LPT1"};
   for (int i = 0; i < 6; i++) {

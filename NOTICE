@@ -27,3 +27,6 @@ that revision's emu.c and test/faults.h. TOS Network accepts exact-fit
 UTF-16 output and tests malformed input and link target conversion.
 The DOS device-name probe and reserved-name tests adapt the same
 revision's emu.c and test/faults.h to TOS Network's lookup paths.
+Verbatim paths, directory changes and literal-name regressions adapt
+that revision's emu.c and test/faults.h with shared rename scratch space
+and the TOS Network UNC format.

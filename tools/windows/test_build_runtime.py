@@ -24,6 +24,12 @@ class RuntimeTests(unittest.TestCase):
     @unittest.skipUnless(
         os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
     )
+    def test_exact_paths(self):
+        self.run_mock("test_exact_paths")
+
+    @unittest.skipUnless(
+        os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
+    )
     def test_reserved_names(self):
         self.run_mock("test_reserved_names")
 

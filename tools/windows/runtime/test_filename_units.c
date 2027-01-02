@@ -11,7 +11,17 @@ static i32 API strict(u32 cp, u32 flags, const char *s, i32 count, wchar *out,
                       i32 room) {
   return 0; /* Old MB_ERR_INVALID_CHARS conversion rejects isolated halves. */
 }
+static u32 API cwd(u32 room, wchar *out) {
+  if (room < 4)
+    return 4;
+  out[0] = 'C';
+  out[1] = ':';
+  out[2] = 92;
+  out[3] = 0;
+  return 3;
+}
 int main(void) {
+  iat[SLOT_GetCurrentDirectoryW] = cwd;
   iat[SLOT_MultiByteToWideChar] = strict;
   char bytes[32];
   const char *name = "h\xed\xa0\x80z\xed\xb0\x80\xf0\x9d\x84\x9e";
@@ -50,8 +60,10 @@ int main(void) {
     if (c == 92 || c == '/' || c == ':')
       continue;
     unit[0] = (wchar)c;
+    i64 len = c == ' ' ? 8 : 1; /* A trailing space needs a verbatim path. */
     if (linux_path(iat, unit, bytes, sizeof bytes) < 1 ||
-        win_path(iat, &st, bytes, 0, st.path_a) != 1 || st.path_a[0] != c)
+        win_path(iat, &st, bytes, 0, st.path_a) != len ||
+        st.path_a[len - 1] != c)
       return 6;
   }
   return 0;

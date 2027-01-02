@@ -245,7 +245,11 @@ struct state {
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
   wchar path_b[PATH_UNITS];
-  u64 rename_info[PATH_UNITS / 4 + 4]; /* aligned FILE_RENAME_INFO */
+  /* Both paths are converted before assembling FILE_RENAME_INFO. */
+  union {
+    u64 rename_info[PATH_UNITS / 4 + 4];
+    wchar path_input[PATH_UNITS];
+  };
 };
 
 #define O_ACCMODE 3
@@ -559,6 +563,167 @@ static int is_device(void **iat, struct state *st, const wchar *name, u64 len) {
          full[2] == '.' && full[3] == '\\';
 }
 
+/* Adapt vromanov/rattle-windows ac1b43c499 emu.c:240-275,429-483.
+ * Resolve components ourselves before adding a verbatim prefix. The normal
+ * Win32 conversion would strip trailing dots and spaces first. */
+static int literal_tail(const wchar *w) {
+  u64 part = 0;
+  for (u64 i = 0;; ++i) {
+    if (w[i] && w[i] != '\\' && w[i] != ':')
+      continue;
+    u64 n = i - part;
+    if (n && (w[i - 1] == ' ' ||
+              (w[i - 1] == '.' && n != 1 && !(n == 2 && w[part] == '.'))))
+      return 1;
+    if (!w[i])
+      return 0;
+    part = i + 1;
+  }
+}
+
+static int explicit_namespace(const wchar *w) {
+  return w[0] == '\\' && w[1] == '\\' && (w[2] == '.' || w[2] == '?') &&
+         w[3] == '\\';
+}
+
+/* A verbatim drive/share root ends before its last separator. */
+static u64 extended_root(const wchar *w) {
+  if (w[4] && w[5] == ':')
+    return 6;
+  if (w[4] != 'U' || w[5] != 'N' || w[6] != 'C' || w[7] != '\\')
+    return 0;
+  u64 at = 8;
+  for (int part = 0; part < 2; part++) {
+    if (part) {
+      if (w[at] != '\\')
+        return 0;
+      ++at;
+    }
+    u64 start = at;
+    while (w[at] && w[at] != '\\')
+      ++at;
+    if (at == start ||
+        (w[start] == '.' &&
+         (at == start + 1 || (at == start + 2 && w[start + 1] == '.'))))
+      return 0;
+  }
+  return at;
+}
+
+static i64 exact_path(void **iat, struct state *st, wchar *w, u64 len) {
+  wchar *p = st->path_input;
+  for (u64 i = 0; i <= len; ++i)
+    p[i] = w[i];
+  int unc = p[0] == '\\' && p[1] == '\\';
+  int drive = p[0] && p[1] == ':';
+  int rooted = p[0] == '\\';
+  u64 at = 4;
+  if (unc) {
+    p += 2;
+    w[4] = 'U';
+    w[5] = 'N';
+    w[6] = 'C';
+    w[7] = '\\';
+    at = 8;
+    for (int part = 0; part < 2; part++) {
+      if (part) {
+        if (*p != '\\' || at >= PATH_UNITS - 2)
+          return -EINVAL;
+        w[at++] = *p++;
+      }
+      while (*p && *p != '\\') {
+        if (at >= PATH_UNITS - 2)
+          return -ENAMETOOLONG;
+        w[at++] = *p++;
+      }
+    }
+  } else if (drive && p[2] == '\\') {
+    w[at++] = *p++;
+    w[at++] = *p++;
+  } else {
+    /* Leave eight leading units so either prefix fits. */
+    wchar *from = w + 8;
+    u32 n;
+    if (drive) {
+      wchar letter[] = {p[0], ':', 0};
+      fn_GetFullPathNameW get =
+          (fn_GetFullPathNameW)file_api(iat, st, "GetFullPathNameW");
+      n = get ? get(letter, PATH_UNITS - 8, from, 0) : 0;
+      p += 2;
+    } else
+      n = CALL(fn_GetCurrentDirectoryW, GetCurrentDirectoryW)(PATH_UNITS - 8,
+                                                              from);
+    if (!n || n >= PATH_UNITS - 8)
+      return -ENAMETOOLONG;
+    if (from[0] == '\\' && from[1] == '\\') {
+      if (from[2] == '?' && from[3] == '\\')
+        from += 4;
+      else {
+        from += 2;
+        w[4] = 'U';
+        w[5] = 'N';
+        w[6] = 'C';
+        w[7] = '\\';
+        at = 8;
+      }
+    }
+    while (*from)
+      w[at++] = *from++;
+    while (at > 4 && w[at - 1] == '\\')
+      --at;
+  }
+  w[0] = w[1] = w[3] = '\\';
+  w[2] = '?';
+  w[at] = 0;
+  u64 root = extended_root(w);
+  if (!root)
+    return -EINVAL;
+  if (rooted)
+    at = root;
+  while (*p) {
+    while (*p == '\\')
+      ++p;
+    if (!*p)
+      break;
+    wchar *part = p;
+    while (*p && *p != '\\')
+      ++p;
+    u64 n = (u64)(p - part);
+    if (n == 1 && part[0] == '.')
+      continue;
+    if (n == 2 && part[0] == '.' && part[1] == '.') {
+      while (at > root && w[at - 1] != '\\')
+        --at;
+      if (at > root)
+        --at;
+      continue;
+    }
+    if (n > 255 || at + n + 2 > PATH_UNITS)
+      return -ENAMETOOLONG;
+    w[at++] = '\\';
+    for (u64 i = 0; i < n; i++)
+      w[at++] = part[i];
+  }
+  if (at == root)
+    w[at++] = '\\';
+  w[at] = 0;
+  return (i64)at;
+}
+
+/* SetCurrentDirectoryW and a later openat need an ordinary drive or UNC
+ * spelling. Replace the prefix in place only after using the exact path. */
+static wchar *plain_path(wchar *w) {
+  if (!explicit_namespace(w) || w[2] != '?')
+    return w;
+  if (w[4] && w[5] == ':')
+    return w + 4;
+  if (w[4] == 'U' && w[5] == 'N' && w[6] == 'C' && w[7] == '\\') {
+    w[6] = '\\';
+    return w + 6;
+  }
+  return w;
+}
+
 /* Normalize lookup paths only. The spelling of a symlink target is data. */
 static i64 win_path(void **iat, struct state *st, const char *path,
                     const wchar *base, wchar *out) {
@@ -567,6 +732,19 @@ static i64 win_path(void **iat, struct state *st, const char *path,
     out[--at] = 0;
   if (at >= 3 && is_device(iat, st, out, (u64)at))
     return -EACCES;
+  if (at <= 0 || explicit_namespace(out))
+    return at;
+  /* Leave room for the legacy directory-creation limit. Count the
+   * implicit current folder too, including its separator. */
+  if (at >= 248 || literal_tail(out) || (out[1] == ':' && out[2] != '\\'))
+    return exact_path(iat, st, out, (u64)at);
+  if (out[1] != ':' && !(out[0] == '\\' && out[1] == '\\')) {
+    fn_GetCurrentDirectoryW cwd =
+        CALL(fn_GetCurrentDirectoryW, GetCurrentDirectoryW);
+    wchar small[1];
+    if (cwd && at + cwd(1, small) >= 248)
+      return exact_path(iat, st, out, (u64)at);
+  }
   return at;
 }
 
@@ -670,9 +848,10 @@ static i64 path_errno(void **iat, wchar *w, u32 e) {
   if (e != 3)
     return errno_of(e);
   u32 root = 0;
-  if (w[0] == '\\' && w[1] == '\\') {
-    if ((w[2] == '.' || w[2] == '?') && w[3] == '\\')
+  if (explicit_namespace(w)) {
+    if (w[2] != '?' || !(root = (u32)extended_root(w)))
       return -ENOENT;
+  } else if (w[0] == '\\' && w[1] == '\\') {
     root = 2;
     for (u32 i = 0; i < 2; i++) {
       while (w[root] && w[root] != '\\')
@@ -848,8 +1027,9 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
       return -ENOMEM;
     }
     wchar *keep = (wchar *)(d->data + DIR_BUFFER);
-    for (i64 i = 0; i <= len; i++)
-      keep[i] = w[i];
+    wchar *plain = plain_path(w);
+    for (i64 i = 0; i <= len - (plain - w); i++)
+      keep[i] = plain[i];
     st->fds[fd].buffer = d;
   }
   return fd;
@@ -3415,12 +3595,17 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     r = linux_path(iat, st->path_a, (char *)A0, (u64)A1);
     return r < 0 ? r : r + 1;
   }
-  case 80: /* chdir */
+  case 80: { /* chdir */
     if ((r = win_path(iat, st, (const char *)A0, 0, st->path_a)) < 0)
       return r;
-    if (!CALL(fn_SetCurrentDirectoryW, SetCurrentDirectoryW)(st->path_a))
-      return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
+    /* Adapt ac1b43c499 change_folder. Avoid selecting a trimmed sibling. */
+    if (literal_tail(st->path_a))
+      return -EINVAL;
+    wchar *cwd = plain_path(st->path_a);
+    if (!CALL(fn_SetCurrentDirectoryW, SetCurrentDirectoryW)(cwd))
+      return path_errno(iat, cwd, CALL(fn_GetLastError, GetLastError)());
     return 0;
+  }
   case 83:
   case 258: { /* mkdir, mkdirat */
     const wchar *base = nr == 83 ? 0 : dir_base(st, A0, &error);
