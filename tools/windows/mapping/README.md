@@ -624,3 +624,26 @@ stable decoded input and counts in the range of argArithmetic. It omits
 the Windows scratch pointer, helper call frames, the separate stack-limit
 store and the effects of external APIs. It does not interpret the x64
 instructions or establish the nonzero payload values.
+
+### UTF-16 input spans
+
+[Utf16.antt](Utf16.antt) supplies decoded lists to the vector model.
+It adapts the [core decoder](../../../rattle/library/core/specs/Text/Utf16.antt)
+by keeping the raw value of an unmatched surrogate. A high surrogate
+consumes the next unit only for a matching low half. A regression
+combines two consecutive high halves, the maximum pair, an isolated low
+half and a trailing high half.
+
+Each input span specifies bytes in a memory snapshot, nonzero UTF-16
+units, a final zero word and a representable exclusive end. The proof
+checks the little-endian reads, including the final possible lookahead.
+It relates the high block to rounding down by 1024 and the low block
+to the 32-bit unsigned difference used by the encoder. The linked
+comparison uses the decoder's constants for both surrogate thresholds.
+
+argFromMemory combines the reads with preservation of disjoint image
+and TLS cells. argReadAfterFill proves the same decoding remains valid
+after the modeled allocation writes for any disjoint source span.
+These claims assume the API-supplied span lists and a stable snapshot.
+They do not derive the lists from Windows pointers, guarantee stability
+across external calls or interpret the x64 loads, mask and branches.
