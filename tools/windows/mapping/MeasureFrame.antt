@@ -1,6 +1,42 @@
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 
+-- R8 is zero throughout this projection. The width guard jumps over
+-- every store, including the terminating NUL. The accumulator still
+-- includes that NUL. The bound applies to the actual widths.
+abbrev measureAx : List ArgPoint → ℕ → ℕ
+measureAx [] acc = (widthResult widthCode 0 acc).2
+measureAx (c ∷ cs) acc = measureAx cs (widthResult widthCode c.value acc).2
+
+abbrev measureTrace : List ArgPoint → ℕ → ℕ → Type 0
+measureTrace [] acc limit =
+  (widthResult widthCode 0 acc ≡ (42, 1, acc + 1))
+    × (widthGuard widthCode 0 limit 1 ≡ 107)
+    × (encodeNext encodeEndCode 0 ≡ 1529)
+measureTrace (c ∷ cs) acc limit =
+  let step = widthResult widthCode c.value acc in
+  (step ≡ (42, argWidth c.value, acc + argWidth c.value))
+    × (widthGuard widthCode 0 limit step.1 ≡ 107)
+    × (encodeNext encodeEndCode c.value ≡ 1347)
+    × measureTrace cs step.2 limit
+
+measureAxRun : (cs : List ArgPoint) (acc limit : ℕ)
+  → acc + argMeasure cs < 2 ^ 64
+  → (measureAx cs acc ≡ acc + argMeasure cs) × measureTrace cs acc limit
+unfolding readWord
+measureAxRun [] acc limit room =
+  let last : encodeWrap (acc + 1) ≡ acc + 1 = omega in
+  (last, (rw last refl, widthCountOnly widthCode limit 1 refl, refl))
+measureAxRun (c ∷ cs) acc limit room =
+  let sum : encodeWrap (acc + argWidth c.value) ≡ acc + argWidth c.value = omega in
+  let step : widthResult widthCode c.value acc ≡ (42, argWidth c.value, acc + argWidth c.value) =
+    rw (widthJoin c.value c.bounded, sum) refl in
+  let tail = measureAxRun cs (acc + argWidth c.value) limit omega in
+  let total : measureAx cs (acc + argWidth c.value) ≡ acc + argMeasure (c ∷ cs) = omega only tail.0 in
+  let added = ap (λ (r : ℕ × ℕ × ℕ). r.2) step in
+  (ap (measureAx cs) added ∙ total, (step, widthCountOnly widthCode limit (widthResult widthCode c.value acc).1 refl,
+    encodeNextPoint encodeEndCode c.value refl c.nonzero (omega only c.bounded), rw added tail.1))
+
 -- Per-call memory projection. The environment pass saves its cursor
 -- before CALL. All three sites enter measure, which calls encode with
 -- R8 zero. Neither RET clears the eight bytes it popped.
@@ -36,17 +72,18 @@ abbrev measureOne : MeasureSite → ℕ → ℕ → ℕ → List ArgPoint → (�
 measureOne site entry sp cursor cs mem =
   let pushed = measurePush site entry sp cursor mem in
   let addr = encodeWrap (sp - 8 + 112) in
-  stored 8 addr (encodeWrap (readWord 8 addr pushed + argMeasure cs)) pushed
+  stored 8 addr (encodeWrap (readWord 8 addr pushed + measureAx cs 0)) pushed
 
 measureOneRun : (site : MeasureSite) (entry sp cursor : ℕ) (cs : List ArgPoint) (mem : ℕ → ℕ)
   → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47 → measureBack site ≤ 1021
+  → argMeasure cs < 2 ^ 64
   → let pushed = measurePush site entry sp cursor mem in
     let done = measureOne site entry sp cursor cs mem in
     (readWord 8 (sp - 16) pushed ≡ entry + 1339)
       × (readWord 8 (sp - 8) done ≡ entry + measureBack site)
       × (readWord 8 (sp + 104) done ≡ encodeWrap (readWord 8 (sp + 104) mem + argMeasure cs))
       × argSameSpan mem done (sp + 72) (sp + 88)
-measureOneRun site entry sp cursor cs mem room high user back =
+measureOneRun site entry sp cursor cs mem room high user back small =
   let saved = measureSave site sp cursor mem in
   let outer = stored 8 (sp - 8) (entry + measureBack site) saved in
   let pushed = measurePush site entry sp cursor mem in
@@ -60,7 +97,8 @@ measureOneRun site entry sp cursor cs mem room high user back =
   let total = encodeWrap (readWord 8 (sp + 104) mem + argMeasure cs) in
   let added = stored 8 (sp + 104) total pushed in
   let write = stored_writes 8 (sp + 104) total pushed in
-  let effect : measureOne site entry sp cursor cs mem ≡ added = rw (addr, original) refl in
+  let size : measureAx cs 0 ≡ argMeasure cs = omega only (measureAxRun cs 0 0 omega).0 in
+  let effect : measureOne site entry sp cursor cs mem ≡ added = rw (addr, original, size) refl in
   (read_back (sp - 16) (entry + 1339) outer omega,
     rw effect (load_cong 8 (sp - 8) (sp - 8) outer added
       (λ i ok. ap (◌% 256) (write.keeps (sp - 8 + i) omega ∙ second.keeps (sp - 8 + i) omega))
@@ -86,7 +124,7 @@ measureManyRun site entry sp cursors [] mem room high user back bound =
 measureManyRun site entry sp cursors (cs ∷ rest) mem room high user back bound =
   let cursor = cursors (argEntries rest) in
   let after = measureOne site entry sp cursor cs mem in
-  let one = measureOneRun site entry sp cursor cs mem room high user back in
+  let one = measureOneRun site entry sp cursor cs mem room high user back omega in
   let count : readWord 8 (sp + 104) after ≡ readWord 8 (sp + 104) mem + argMeasure cs =
     omega only (one.2, bound) in
   let tail = measureManyRun site entry sp cursors rest after room high user back omega in

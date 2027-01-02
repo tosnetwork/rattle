@@ -1075,7 +1075,13 @@ and count survive. With a representable total, the final word equals
 argBudget. The measuredHandoff claim consequently only requires
 preservation from the measured state through allocation and conversion.
 
-This projection assumes the decoded strings, the visits in the stated
-order, and a count-only encoder that returns argMeasure without writing
-output. Its results cover memory effects. Establishing the full control
-flow and the API effects on the growing allocation path remains open.
+The count-only accumulator uses the projected width instructions
+at each character. With R8 zero the guard branches over the stores
+regardless of R9. Nonzero points return to the reader. The final zero
+adds one to RAX and reaches RET. The proof bounds the actual sum of
+the widths and includes the terminator in the returned size.
+
+This projection takes decoded strings in the stated visit order and
+uses the fixed width and return templates. Binding each visit to the
+live machine state, including initialization of R8, and verifying
+the API effects on the growing allocation path remain open.

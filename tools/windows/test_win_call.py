@@ -704,6 +704,24 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
+    def test_measure_missing_nul(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "measureAx [] acc = (widthResult widthCode 0 acc).2",
+            "measureAx [] acc = acc",
+            b"`measureAxRun`",
+            b"TypeMismatch",
+        )
+
+    def test_measure_write_guard(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "widthGuard widthCode 0 limit step.1",
+            "widthGuard widthCode 1 limit step.1",
+            b"`measureAxRun`",
+            b"TypeMismatch",
+        )
+
     def test_measure_total_slot(self):
         self.reject_fragment(
             "MeasureFrame.antt",
