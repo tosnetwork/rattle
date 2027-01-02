@@ -723,6 +723,22 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Current executable on x64
+
+The standard library reads `/proc/self/exe`. The x64 runtime implements
+this exact virtual link for readlink and readlinkat with
+[the community GetModuleFileNameW approach](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L2214-L2229).
+The result uses the same drive and UNC root conversion as getcwd.
+A network path uses `/unc:/server/share/file` so the standard library
+recognizes it as absolute. This prefix was previously invalid on Windows.
+A double leading slash retains its existing local drive meaning.
+The runtime converts the full name to UTF-8 before copying a caller-sized
+prefix without a terminator. It rejects names of 4096 bytes or more,
+matching the existing limit for filesystem link targets.
+This does not provide a general proc filesystem. The native check
+reopens the returned path from another directory and reads the MZ signature
+at the start of the DOS header.
+
 ### Temporary files on x64
 
 When `TMPDIR` is unset, the standard library returns `/tmp`. Following

@@ -363,12 +363,34 @@ static i64 convert_path(void **iat, struct state *st, const char *path,
     return -ENAMETOOLONG;
   u64 at = 0;
   const char *p = path;
+  /* /unc:/ is absolute to std and cannot collide with a legal local
+   * directory. Keep //name local as before. Require server and share. */
+  int share = n >= 6 && p[0] == '/' && p[1] == 'u' && p[2] == 'n' &&
+              p[3] == 'c' && p[4] == ':' && p[5] == '/';
+  if (share) {
+    u64 begin = 6;
+    for (u32 k = 0; k < 2; k++) {
+      u64 end = begin;
+      while (end < n && p[end] != '/') {
+        if (p[end] == '\\' || p[end] == '?')
+          return -EINVAL;
+        ++end;
+      }
+      if (end == begin ||
+          (p[begin] == '.' &&
+           (end == begin + 1 || (end == begin + 2 && p[begin + 1] == '.'))))
+        return -EINVAL;
+      if (!k && end == n)
+        return -EINVAL;
+      begin = end + 1;
+    }
+  }
   /* std takes a path apart at '/' alone. So a program that refuses ".." in a
      name that it was given wouldn't see one next to a '\\', which Windows takes
      for a separator too. Nor would it see a colon, which on Windows names a
      hidden stream of a file. Neither gets through here. */
   for (u64 i = 0; i < n; i++) {
-    if (p[i] == ':' &&
+    if (p[i] == ':' && !(share && i == 4) &&
         !(i == 1 && ((p[0] | 0x20) >= 'a' && (p[0] | 0x20) <= 'z')))
       return -EINVAL;
     if (p[i] == '.' && p[i + 1] == '.') {
@@ -378,7 +400,11 @@ static i64 convert_path(void **iat, struct state *st, const char *path,
         return -EINVAL;
     }
   }
-  if (p[0] == '/') {
+  if (share) {
+    out[at++] = '\\';
+    out[at++] = '\\';
+    p += 6;
+  } else if (p[0] == '/') {
     /* On Linux "//x" is "/x", and on Windows another computer's share. */
     while (p[1] == '/' || p[1] == '\\')
       p++;
@@ -462,21 +488,45 @@ static const wchar *dir_base(struct state *st, i64 dirfd, i64 *error) {
  * or -ERANGE. */
 static i64 linux_path(void **iat, const wchar *w, char *buf, u64 size) {
   u64 at = 0;
-  if (w[0] && w[1] == ':') {
+  /* Preserve a UNC root through the return trip to win_path. A leading
+   * pair of forward slashes would select the current drive instead.
+   * Adapted from vromanov/rattle-windows ac1b43c499. */
+  int share = w[0] == '\\' && w[1] == '\\';
+  if (share) {
+    w += 2;
+    if (w[0] == '?' && w[1] == '\\') {
+      w += 2;
+      share = w[0] == 'U' && w[1] == 'N' && w[2] == 'C' && w[3] == '\\';
+      if (share)
+        w += 4;
+      else if (!w[0] || w[1] != ':')
+        return -EINVAL;
+    }
+  }
+  if (share) {
+    if (size < 7)
+      return -ERANGE;
+    const char *prefix = "/unc:/";
+    while (*prefix)
+      buf[at++] = *prefix++;
+  } else if (w[0] && w[1] == ':') {
     if (size < 4)
       return -ERANGE;
     buf[at++] = '/';
     buf[at++] = (char)(w[0] | 0x20);
     w += 2;
   }
+  u64 from = at;
   i32 n = CALL(fn_WideCharToMultiByte, WideCharToMultiByte)(
       65001, 0, w, -1, buf + at, (i32)(size - at), 0, 0);
   if (n <= 0)
     return -ERANGE;
   at += (u64)n - 1;
-  for (u64 i = 0; i < at; i++)
-    if (buf[i] == '\\')
-      buf[i] = '/';
+  for (u64 i = from; i < at; i++) {
+    if (buf[i] != '\\')
+      continue;
+    buf[i] = '/';
+  }
   if (at > 2 && buf[at - 1] == '/')
     buf[--at] = 0;
   if (at == 2 && buf[0] == '/') {
@@ -1205,10 +1255,43 @@ static i64 read_link_handle(void **iat, struct state *st, HANDLE h, char *buf,
   return link_target(iat, st, bytes, buf, cap);
 }
 
+static int same_text(const char *a, const char *b) {
+  while (*a && *a == *b) {
+    a++;
+    b++;
+  }
+  return *a == *b;
+}
+
+/* std::env::current_exe reads this virtual link. Convert the complete
+ * module name first, then copy exactly the requested prefix. */
+typedef u32(API *fn_GetModuleFileNameW)(HANDLE, wchar *, u32);
+static i64 program_path(void **iat, struct state *st, char *buf, u64 cap) {
+  fn_GetModuleFileNameW get =
+      (fn_GetModuleFileNameW)file_api(iat, st, "GetModuleFileNameW");
+  u32 n = get ? get(0, st->path_a, PATH_UNITS) : 0;
+  if (!n)
+    return -ENOENT;
+  if (n >= PATH_UNITS)
+    return -ENAMETOOLONG;
+  char *text = (char *)st->path_b;
+  i64 length = linux_path(iat, st->path_a, text, sizeof st->path_b);
+  if (length == -ERANGE || length >= LINK_PATH_BYTES)
+    return -ENAMETOOLONG;
+  if (length < 0)
+    return length;
+  u64 used = (u64)length < cap ? (u64)length : cap;
+  for (u64 i = 0; i < used; ++i)
+    buf[i] = text[i];
+  return (i64)used;
+}
+
 static i64 read_link(void **iat, struct state *st, i64 dirfd, const char *path,
                      char *buf, u64 cap) {
   if (!cap)
     return -EINVAL;
+  if (path && same_text(path, "/proc/self/exe"))
+    return program_path(iat, st, buf, cap);
   i64 error;
   const wchar *dir = dir_base(st, dirfd, &error);
   if (error)
@@ -1224,14 +1307,6 @@ static i64 read_link(void **iat, struct state *st, i64 dirfd, const char *path,
   i64 result = read_link_handle(iat, st, h, buf, cap);
   CALL(fn_CloseHandle, CloseHandle)(h);
   return result;
-}
-
-static int same_text(const char *a, const char *b) {
-  while (*a && *a == *b) {
-    a++;
-    b++;
-  }
-  return *a == *b;
 }
 
 /* A DirEntry retains the parent handle. Its old pathname may now name a
