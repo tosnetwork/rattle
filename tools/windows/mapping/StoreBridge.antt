@@ -230,17 +230,6 @@ argMeasurePositive : (cs : List ArgPoint) → 0 < argMeasure cs
 argMeasurePositive [] = omega
 argMeasurePositive (c ∷ cs) = omega only (argMeasurePositive cs)
 
--- If any character or the trailing NUL does not fit, the helper
--- returns zero even when earlier characters were already written.
-argTooLong : (cs : List ArgPoint) (dst limit : ℕ)
-  → limit < dst + argMeasure cs → argAdvance cs dst limit ≡ 0
-argTooLong [] dst limit short =
-  rw ((leb-eq-false_iff (dst + 1) limit).1 short) refl
-argTooLong (c ∷ cs) dst limit short =
-  let next = dst + argWidth c.value in
-  let later = argTooLong cs next limit omega in
-  rw later (grind_qf)
-
 abbrev convertCount : List ArgPoint → ℕ → ℕ → ℕ
 convertCount cs dst limit = argAdvance cs dst limit - dst
 
@@ -264,6 +253,6 @@ convertRun cs s limit pc failed count fits room target user =
       let result : s.register StoreAx ≡ argMeasure cs = omega only (count, passed) in
       convertSuccess s pc back (argMeasure cs) result (argMeasurePositive cs) omega saved ok),
     λ short.
-      let stopped = argTooLong cs dst limit short in
+      let stopped = argMeasuredShort cs dst limit short in
       let result : s.register StoreAx ≡ 0 = omega only (count, stopped) in
       convertFailure s pc failed result room target user)
