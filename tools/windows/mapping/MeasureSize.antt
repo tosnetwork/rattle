@@ -1,0 +1,123 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Offsets within the linked allocation decision at entry + 1042.
+abbrev sizeCode : List ℕ
+sizeCode =
+  [ 0x48, 0x8b, 0x44, 0x24, 104, 0x48, 5, 255, 255, 1, 0,
+    0x48, 0x25, 0, 0, 255, 255, 0xb9, 0, 0, 16, 0,
+    0x48, 0x39, 0xc8, 0x48, 0x0f, 0x42, 0xc1,
+    0x48, 0x8b, 0x74, 0x24, 80, 0x8b, 0x4c, 0x24, 64, 0x48, 1, 0xce,
+    0x48, 0x8d, 0x34, 0xf5, 55, 0, 0, 0, 0x48, 0x83, 0xe6, 0xf0,
+    0x48, 0x81, 0xfe, 0, 0, 16, 0, 0x77, 12,
+    0x48, 0x3d, 0, 0, 16, 0, 0x0f, 0x86, 5, 253, 255, 255 ]
+
+abbrev sizeStrings : List ℕ → ℕ → ℕ
+sizeStrings code total =
+  let byte = λ (i : ℕ). get_or code i 0 in
+  let biased = encodeWrap (total + readWord 4 7 byte) in
+  let mask = 2 ^ 64 - 2 ^ 32 + readWord 4 13 byte in
+  let rounded = bit_and biased mask in
+  let page = readWord 4 18 byte in
+  cond (ltb rounded page) page rounded
+
+abbrev sizeTable : List ℕ → ℕ → ℕ → ℕ
+sizeTable code argc envc =
+  let byte = λ (i : ℕ). get_or code i 0 in
+  let n = encodeWrap (envc + argc) in
+  let bytes = encodeWrap (n * 8 + readWord 4 45 byte) in
+  bit_and bytes (2 ^ 64 - 256 + byte 52)
+
+abbrev sizeTarget : List ℕ → ℕ → ℕ → ℕ
+sizeTarget code ptrs strings =
+  let byte = λ (i : ℕ). get_or code i 0 in
+  cond (leb ptrs (readWord 4 56 byte))
+    (cond (leb strings (readWord 4 64 byte)) (1116 + readWord 4 70 byte - 2 ^ 32) 1116)
+    (1104 + byte 61)
+
+sizeStringsRun : (total : ℕ) → total < 2 ^ 50 → sizeStrings sizeCode total ≡ argSpace total
+unfolding readWord
+sizeStringsRun total limit =
+  let add : encodeWrap (total + argBias) ≡ total + argBias = omega in
+  let mask : bit_and (total + argBias) (2 ^ 64 - 65536) ≡ (total + argBias) / 65536 * 65536 =
+    bit_and-bit_not-two-pow-sub-one 64 16 (total + argBias) omega in
+  let rounded : bit_and (total + argBias) (2 ^ 64 - 65536) ≡ argRounded total = omega only mask in
+  rw (add, rounded) refl
+
+sizeTableRun : (argc envc : ℕ) → argc < 2 ^ 31 → envc < 2 ^ 47
+  → sizeTable sizeCode argc envc ≡ argPointers (envc + argc)
+unfolding readWord
+sizeTableRun argc envc args vars =
+  let sum : encodeWrap (envc + argc) ≡ envc + argc = omega in
+  let raw = (envc + argc) * 8 + 55 in
+  let scale : encodeWrap raw ≡ raw = omega in
+  let mask : bit_and raw (2 ^ 64 - 16) ≡ raw / 16 * 16 =
+    bit_and-bit_not-two-pow-sub-one 64 4 raw omega in
+  rw (sum, scale, mask) omega
+
+sizeTargetRun : (n total : ℕ) →
+  sizeTarget sizeCode (argPointers n) (argSpace total) ≡ cond (argSmall n total) 353 1116
+unfolding readWord
+sizeTargetRun n total = split (leb (argPointers n) argPage) (leb (argSpace total) argPage)
+  where
+    split : (a b : Bool) →
+      ◌≡◌ {A = ℕ} (cond a (cond b 353 1116) 1116) (cond (a && b) 353 1116)
+    split true b = refl
+    split false b = refl
+
+-- Re-read the dword argc after all calls. The previous handoff
+-- covered only the environment pointer and count at +72 and +80.
+sizeCountMany : (site : MeasureSite) (entry sp : ℕ) (cursors : ℕ → ℕ)
+  (items : ArgStrings) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64
+  → readWord 4 (sp + 64) (measureMany site entry sp cursors items mem) ≡ readWord 4 (sp + 64) mem
+sizeCountMany site entry sp cursors [] mem low high = refl
+sizeCountMany site entry sp cursors (cs ∷ rest) mem low high =
+  let cursor = cursors (argEntries rest) in
+  let after = measureOne site entry sp cursor cs mem in
+  let keep = measureUntouched site entry sp cursor cs mem low high in
+  sizeCountMany site entry sp cursors rest after low high ∙
+    load_cong 4 (sp + 64) (sp + 64) mem after
+      (λ i ok. ap (◌% 256) (keep (sp + 64 + i) omega omega
+        ∙ measureSaveKeeps site sp cursor mem (sp + 64 + i) omega))
+
+abbrev sizeResult : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → Type 0
+sizeResult mem sp argc envc total =
+  let bytes = readWord 8 (sp + 104) mem in
+  let a = readWord 4 (sp + 64) mem in
+  let e = readWord 8 (sp + 80) mem in
+  let strings = sizeStrings sizeCode bytes in
+  let ptrs = sizeTable sizeCode a e in
+  (bytes ≡ total) × (a ≡ argc) × (e ≡ envc)
+    × (strings ≡ argSpace total)
+    × (ptrs ≡ argPointers (envc + argc))
+    × (sizeTarget sizeCode ptrs strings ≡ cond (argSmall (envc + argc) total) 353 1116)
+
+sizePass : (entry sp : ℕ) (cursors : ℕ → ℕ) (args env : ArgStrings) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47
+  → readWord 4 (sp + 64) mem ≡ argEntries args → readWord 8 (sp + 80) mem ≡ argEntries env
+  → argEntries args < 2 ^ 31 → argEntries env < 2 ^ 47 → argBudget args env < 2 ^ 50
+  → let final = measurePass entry sp cursors args env mem in
+    sizeResult final sp (argEntries args) (argEntries env) (argBudget args env)
+      × measureStable mem final sp
+sizePass entry sp cursors args env mem low high user argc envc ac ec budget =
+  let init = stored 8 (sp + 104) 0 mem in
+  let argv = measureMany measureArg entry sp cursors args init in
+  let path = measurePrefix entry sp cursors args mem in
+  let final = measurePass entry sp cursors args env mem in
+  let pass = measurePassRun entry sp cursors args env mem low high user omega in
+  let clear = stored_writes 8 (sp + 104) 0 mem in
+  let count = sizeCountMany measureEnv entry sp cursors env path low high
+    ∙ sizeCountMany measurePath entry sp cursors (measureCopy args) argv low high
+    ∙ sizeCountMany measureArg entry sp cursors args init low high
+    ∙ load_cong 4 (sp + 64) (sp + 64) mem init
+        (λ i ok. ap (◌% 256) (clear.keeps (sp + 64 + i) omega)) ∙ argc in
+  let vars = load_cong 8 (sp + 80) (sp + 80) mem final
+    (λ i ok. ap (◌% 256) (pass.1 (sp + 80 + i) omega omega)) ∙ envc in
+  let strings = sizeStringsRun (argBudget args env) budget in
+  let ptrs = sizeTableRun (argEntries args) (argEntries env) ac ec in
+  ((pass.0, count, vars, rw pass.0 strings, rw (count, vars) ptrs,
+    rw (pass.0, count, vars, ptrs, strings) (sizeTargetRun (argEntries env + argEntries args) (argBudget args env))),
+    λ q out. measureManyStable measureEnv entry sp cursors env path low high q out
+      ∙ measureManyStable measurePath entry sp cursors (measureCopy args) argv low high q out
+      ∙ measureManyStable measureArg entry sp cursors args init low high q out ∙ clear.keeps q omega)

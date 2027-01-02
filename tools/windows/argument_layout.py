@@ -190,6 +190,7 @@ argFetch{index} room source p d a enough calls i site =
         + table_claims(data, index, entry)
         + reader_claim(data, index, entry)
         + measure_claim(data, index, entry)
+        + size_claim(data, index, entry)
         + width_claim(data, index, entry)
         + end_claim(data, index, entry)
         + scratch_claim(data, index, entry)
@@ -663,6 +664,61 @@ argScratch{index} room source p d a enough calls mem stable {params}
   (rw ({proofs}) argScratch{index}Code, bitsExpected code v fixed bounded,
     run.0, run.1, λ i valid. run.2 i valid ∙ ap (λ byte. byte i) (bitsPayloadEq code v fixed bounded),
     run.3)
+"""
+
+
+def size_claim(data, index, entry):
+    """Fetch the two allocation guards from memory after all measurements."""
+    pc = entry + 1042
+    raw = data[pc : pc + 74]
+    if len(raw) != 74:
+        raise ValueError("truncated allocation decision")
+    source = "".join(f"  → source.byte {pc + i} ≡ {v}\n" for i, v in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(74))
+    reads = ", ".join(f"final (p.base + {pc + i})" for i in range(74))
+    proofs = ",\n      ".join(
+        f"pass.1 (p.base + {pc + i}) omega ∙ stable {1042 + i} omega omega"
+        f" ∙ loaded {1042 + i} (inr (inl (omega, omega))) ∙ b{i}"
+        for i in range(74)
+    )
+    return f"""
+argSize{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] sizeCode
+argSize{index}Code = refl
+
+argSize{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → (argv env : List (ArgSpan (envSave s (p.base + {entry})).bytes))
+{source}  → let entry = p.base + {entry} in
+    let sp = s.register StoreSp in
+    let saved = envSave s entry in
+    let args = argDecodeAll saved.bytes argv in
+    let vars = argDecodeAll saved.bytes env in
+    let cursors = measureCursors saved.bytes env in
+    let done = envFinish saved entry (argEntries vars) in
+    let final = measurePass entry sp cursors args vars done.bytes in
+    ((i : ℕ) → 1042 ≤ i → i < 1116 → done.bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+    → (entry + 1116 ≤ sp - 16) ⊎ (sp + 112 ≤ entry + 1042)
+    → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47
+    → s.register StoreAx < 2 ^ 64 → readWord 4 (sp + 64) saved.bytes ≡ argEntries args
+    → argEntries args < 2 ^ 31 → argEntries vars < 2 ^ 47 → argBudget args vars < 2 ^ 50
+    → (◌≡◌ {{A = List ℕ}} [ {reads} ] sizeCode)
+      × sizeResult final sp (argEntries args) (argEntries vars) (argBudget args vars)
+argSize{index} room source p d a enough calls s argv env {params} stable apart low high user fits count ac ec budget =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let entry = p.base + {entry} in
+  let sp = s.register StoreSp in
+  let saved = envSave s entry in
+  let args = argDecodeAll saved.bytes argv in
+  let vars = argDecodeAll saved.bytes env in
+  let done = envFinish saved entry (argEntries vars) in
+  let frame = envFrame s entry (argEntries vars) omega fits omega in
+  let argc = load_cong 4 (sp + 64) (sp + 64) saved.bytes done.bytes
+    (λ i ok. ap (◌% 256) (frame.2 (sp + 64 + i) omega)) ∙ count in
+  let pass = sizePass entry sp (measureCursors saved.bytes env) args vars done.bytes
+    low high user argc frame.1 ac ec budget in
+  (rw ({proofs}) argSize{index}Code, pass.0)
 """
 
 
