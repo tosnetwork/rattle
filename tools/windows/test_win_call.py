@@ -764,6 +764,15 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
+    def test_measure_saved_cursor(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "≡ measureOne site entry (caller.register StoreSp) cursor cs mem",
+            "≡ measureOne site entry (caller.register StoreSp) (cursor + 1) cs mem",
+            b"`measureMemory`",
+            b"TypeMismatch",
+        )
+
     def test_measure_missing_nul(self):
         self.reject_fragment(
             "MeasureFrame.antt",

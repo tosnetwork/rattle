@@ -320,3 +320,34 @@ measureSpan site caller entry span room apart =
     byteBound = λ q lo hi. rw (push.keeps q omega) (span.byteBound q lo hi);
     source = argSourceSame span.units caller.bytes (measureFrom site caller entry).bytes
       span.start span.end span.source (λ q lo hi. push.keeps q omega) }
+
+-- Compare the full memory function, including the two popped return
+-- slots. The caller has already executed the site-specific cursor save.
+measureMemory : (site : MeasureSite) (caller : StoreCore) (entry : ℕ)
+  → (span : ArgSpan (measureFrom site caller entry).bytes)
+  → 16 ≤ caller.register StoreSp
+  → measureResult (measureFrom site caller entry) entry span
+  → argMeasure (argDecode span.units) < 2 ^ 64
+  → (mem : ℕ → ℕ) (cursor : ℕ)
+  → caller.bytes ≡ measureSave site (caller.register StoreSp) cursor mem
+  → let s = measureFrom site caller entry in
+    let cs = argDecode span.units in
+    let after = measureAdd (measureResume s entry cs) in
+    (encoderPop after (entry + 1344)).bytes ≡ measureOne site entry (caller.register StoreSp) cursor cs mem
+measureMemory site caller entry span room trace fits mem cursor save =
+  let sp = caller.register StoreSp in
+  let s = measureFrom site caller entry in
+  let cs = argDecode span.units in
+  let resumed = measureResume s entry cs in
+  let slot : sp - 8 - 8 ≡ sp - 16 = omega in
+  let pushed : resumed.bytes ≡ measurePush site entry sp cursor mem =
+    let inner : resumed.bytes ≡ stored 8 (sp - 8 - 8) (entry + 1339)
+        (stored 8 (sp - 8) (entry + measureBack site) caller.bytes) = refl in
+    inner ∙ rw (slot, save) refl in
+  let size : measureAx cs 0 ≡ argMeasure cs = omega only (measureAxRun cs 0 0 omega).0 in
+  let top : resumed.register StoreSp ≡ sp - 8 = trace.7 in
+  let ax : resumed.register StoreAx ≡ argMeasure cs = trace.8 in
+  let addr = encodeWrap (resumed.register StoreSp + 112) in
+  let actual : (encoderPop (measureAdd resumed) (entry + 1344)).bytes ≡
+      stored 8 addr (encodeWrap (readWord 8 addr resumed.bytes + resumed.register StoreAx)) resumed.bytes = refl in
+  actual ∙ rw (top, pushed, ax, size) refl

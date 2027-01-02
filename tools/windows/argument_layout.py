@@ -755,6 +755,10 @@ argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       × measureExit s (p.base + {entry}) span back
       × ((measureAdd after).bytes (p.base + {ret}) ≡ 0xc3)
       × ((encoderPop (measureAdd after) (p.base + {ret})).register StoreSp ≡ caller.register StoreSp)
+      × ((mem : ℕ → ℕ) (cursor : ℕ)
+        → caller.bytes ≡ measureSave site (caller.register StoreSp) cursor mem
+        → (encoderPop (measureAdd after) (p.base + {ret})).bytes
+          ≡ measureOne site (p.base + {entry}) (caller.register StoreSp) cursor (argDecode span.units) mem)
 argMeasureRun{index} room source p d a enough calls site caller stable {" ".join(params)} retByte original frame above user cursor input code fits separate =
   let loaded = argFetch{index} room source p d a enough calls in
   let entry = p.base + {entry} in
@@ -777,7 +781,7 @@ argMeasureRun{index} room source p d a enough calls site caller stable {" ".join
 {evidence},
     invoke, leave, leave.4 (p.base + {ret}) omega ∙ trace.9 (p.base + {ret}) omega
       ∙ same 1344 omega omega ∙ loaded 1344 (inr (inr (omega, omega))) ∙ retByte,
-    leave.1 ∙ sp)
+    leave.1 ∙ sp, measureMemory site caller entry span frame trace fits)
 """
     )
 
