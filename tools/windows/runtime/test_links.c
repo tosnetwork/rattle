@@ -136,6 +136,11 @@ int main(int argc, char **argv) {
   EXPECT(0, REQUEST(82, (i64) "again", (i64) "over"));
   EXPECT(0, REQUEST(83, (i64) "one"));
   EXPECT(0, REQUEST(83, (i64) "two"));
+  EXPECT(0, REQUEST(88, (i64) "two", (i64) "to-two"));
+  EXPECT(-ENOTDIR, REQUEST(82, (i64) "one", (i64) "to-two"));
+  EXPECT(-EISDIR, REQUEST(82, (i64) "to-two", (i64) "one"));
+  EXPECT(3, REQUEST(89, (i64) "to-two", (i64)buf, sizeof buf));
+  EXPECT(0, REQUEST(87, (i64) "to-two"));
   EXPECT(-ENOTDIR, REQUEST(82, (i64) "one", (i64) "over"));
   EXPECT(-EISDIR, REQUEST(82, (i64) "over", (i64) "one"));
   EXPECT(3, REQUEST(2, (i64) "over", 0));

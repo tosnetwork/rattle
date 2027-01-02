@@ -27,10 +27,19 @@ static HANDLE API open_source(const wchar *path, u32 access, u32 share,
                               void *security, u32 disposition, u32 how,
                               HANDLE template_handle) {
   ++opened;
+  if (access == FILE_READ_ATTRIBUTES && (how & FILE_FLAG_OPEN_REPARSE_POINT))
+    return path[0] == 'a' ? &src : &dst;
   if (path[0] != 'a' || !(access & 0x10000) || disposition != 3 ||
       share != FILE_SHARE_ALL || !(how & FILE_FLAG_OPEN_REPARSE_POINT))
     ++errors;
   return &st;
+}
+static i32 API classify(HANDLE h, i32 kind, void *out, u32 bytes) {
+  if ((h != &src && h != &dst) || kind != 9 || bytes != 8)
+    ++errors;
+  ((u32 *)out)[0] = h == &src ? src : dst;
+  ((u32 *)out)[1] = 0xa000000c;
+  return 1;
 }
 static i32 API set_info(HANDLE h, i32 kind, const void *info, u32 size) {
   const u8 *p = info;
@@ -61,6 +70,7 @@ int main(void) {
   iat[SLOT_GetLastError] = error;
   iat[SLOT_CreateFileW] = open_source;
   iat[SLOT_GetProcAddress] = lookup;
+  iat[SLOT_GetFileInformationByHandleEx] = classify;
   iat[SLOT_CloseHandle] = close_source;
   src = 0x80;
   dst = FILE_ATTRIBUTE_READONLY;
@@ -85,5 +95,17 @@ int main(void) {
   fail = 5;
   if (rename_case(0) != -EACCES || changes != 3)
     return 6;
+  before = attempts;
+  src |= FILE_ATTRIBUTE_REPARSE_POINT;
+  if (rename_case(0) != -EISDIR || attempts != before)
+    return 8;
+  dst = src;
+  src = FILE_ATTRIBUTE_DIRECTORY;
+  if (rename_case(0) != -ENOTDIR || attempts != before)
+    return 9;
+  src = 0x80;
+  fail = 0;
+  if (rename_case(0) || changes != 4)
+    return 10;
   return opened != closed || errors;
 }

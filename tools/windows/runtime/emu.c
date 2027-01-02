@@ -1325,6 +1325,30 @@ static i64 remove_denied(void **iat, struct state *st, int dir) {
   return result;
 }
 
+/* A directory symlink or junction is a link for rename. If the tag
+ * cannot be read, refuse the replacement rather than guessing its kind. */
+static i64 rename_directory(void **iat, const wchar *path, u32 attrs) {
+  if (!(attrs & FILE_ATTRIBUTE_DIRECTORY))
+    return 0;
+  if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+    return 1;
+  HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
+      path, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, 0, 3,
+      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0);
+  if (h == INVALID_HANDLE)
+    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  u32 info[2] = {0};
+  i64 result;
+  if (!CALL(fn_GetFileInformationByHandleEx,
+            GetFileInformationByHandleEx)(h, 9, info, sizeof info))
+    result = errno_of(CALL(fn_GetLastError, GetLastError)());
+  else
+    result =
+        (info[0] & FILE_ATTRIBUTE_DIRECTORY) && !leads_on(info[0], info[1]);
+  CALL(fn_CloseHandle, CloseHandle)(h);
+  return result;
+}
+
 /* Adapt vromanov/rattle-windows ac1b43c499. MoveFileExW may replace a
  * file with a directory, so reject mismatches before asking it to move.
  * The fallback replaces an existing name in one filesystem operation.
@@ -1333,8 +1357,16 @@ static i64 rename_name(void **iat, struct state *st, int replace, u32 units) {
   u32 from = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_a);
   u32 to = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
   int both = from != 0xffffffffu && to != 0xffffffffu;
-  if (replace && both && ((from ^ to) & FILE_ATTRIBUTE_DIRECTORY))
-    return from & FILE_ATTRIBUTE_DIRECTORY ? -ENOTDIR : -EISDIR;
+  if (replace && both) {
+    i64 source = rename_directory(iat, st->path_a, from);
+    if (source < 0)
+      return source;
+    i64 target = rename_directory(iat, st->path_b, to);
+    if (target < 0)
+      return target;
+    if (source != target)
+      return source ? -ENOTDIR : -EISDIR;
+  }
   if (CALL(fn_MoveFileExW, MoveFileExW)(st->path_a, st->path_b, replace | 2))
     return 0;
   u32 e = CALL(fn_GetLastError, GetLastError)();

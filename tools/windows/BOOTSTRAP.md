@@ -667,7 +667,8 @@ the [community file error cases](https://github.com/vromanov/rattle-windows/blob
 
 ### Replacing names on x64
 
-The runtime checks directory attributes before a replacement. If
+The runtime checks directory attributes and reparse tags before replacement.
+A directory symlink or junction counts as a link. If
 MoveFileExW denies access to a replacement between existing names of
 the same kind, it retries with [FileRenameInfoEx](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info).
 The runtime never deletes the destination as a separate step. A reader
