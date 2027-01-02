@@ -153,24 +153,6 @@ path trusts the emitter, native toolchain and runtime. The direct
 sample's model result does not cover these binaries. Self-compilation
 and a final executable theorem remain outstanding.
 
-### Compile the Windows standard library to MIR
-
-The linked driver also checks the seven standard library crates and a
-small program that pushes two bytes into a Vec. It writes eight framed
-MIR files below `build/library-probe` in the disposable export. The
-graph comes from the repository BUILD files. The pinned
-[Windows library overlay](https://github.com/anthropics/rattle/tree/8d3ca7598/rattle/windows-arm64/native/library)
-supplies os and std. The other five crates are copied from this checkout.
-Only those seven copied roots get explicit Windows ARM64 targets.
-
-The export checks the fork's DNS settings source digest before adapting
-the overlay to remove the Linux resolver that reads interface names.
-The explicit interface parser remains available. Host name lookup uses
-the overlay's Windows implementation. The probe checks compilation and
-MIR framing. Linking and running the Vec program requires the native
-backend. Neither library behavior nor proof coverage follows from this
-compilation step.
-
 ## Strict byte expressions on the ARM64 host
 
 After the LLVM sample above, run this once in a fresh export with the
@@ -194,3 +176,21 @@ the certificate and requires rejection of the emitted_bytes claim. It
 restores the proof and never executes modified code. The parser and
 binding expansion remain trusted. The expression model does not cover
 the LLVM compiler, arbitrary programs, system calls or concurrency.
+
+### Compile the Windows standard library to MIR
+
+The linked driver also checks the seven standard library crates and a
+small program that pushes two bytes into a Vec. It writes eight framed
+MIR files below `build/library-probe` in the disposable export. The
+graph comes from the repository BUILD files. The pinned
+[Windows library overlay](https://github.com/anthropics/rattle/tree/8d3ca7598/rattle/windows-arm64/native/library)
+supplies os and std. The other five crates are copied from this checkout.
+Only those seven copied roots get explicit Windows ARM64 targets.
+
+The export checks the fork's DNS settings source digest before adapting
+the overlay to remove the Linux resolver that reads interface names.
+The explicit interface parser remains available. Host name lookup uses
+the overlay's Windows implementation. The probe checks compilation and
+MIR framing. Linking and running the Vec program requires the native
+backend. Neither library behavior nor proof coverage follows from this
+compilation step.
