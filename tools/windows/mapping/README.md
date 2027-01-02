@@ -432,3 +432,26 @@ alone says nothing about the arguments of the other functions. Dynamic
 resolution, extra DLLs, execution of the startup path and conformance of
 Windows to the model remain outside these checks. Keep the PE mapping
 checks and the Linux executable theorem separate.
+
+### Experimental x64 unwind table
+
+With the pinned LLVM package on PATH and STREAM_PAIR_CC set as in
+prepare-x64.ps1, run `python -B -m unittest discover -s tools/windows -p test_unwind.py -v`.
+This makes a separate link with asynchronous unwind tables for emu.c
+and frame annotations for allocation_of and window_procedure_entry.
+The normal runtime digest and the single-section requirement are unchanged.
+
+The test binds the exception directory, the linked code and all its
+descriptors to one digest. Enabling unwind information can change branch
+distances even when all prologues match. After a runtime change, inspect
+the new link and update the pair digest and expected coverage together.
+The table uses relative addresses and shares identical descriptors as
+in [OpenRattle frames.rt](https://github.com/openrattleorg/rattle/blob/c13226148c/rattle/compiler/backend/windows/src/frames.rt#L162-L192).
+
+On Windows the test supplies the rebased table to
+[RtlVirtualUnwind](https://learn.microsoft.com/en-us/windows/win32/api/winnt/nf-winnt-rtlvirtualunwind)
+using a synthetic stack at entry and after each prologue operation.
+It checks the caller's instruction and stack pointers and saved registers.
+The sampled code stays in a read-only array. This does not exercise OS
+lookup in a final Rattle image. The stack switch, child thread entry,
+decommit, startup and generated Rattle frames still need separate models.

@@ -10,4 +10,5 @@ tar.exe -xf llvm.zip -C D:/
 $env:PATH = "D:/$package/bin;$env:PATH"
 $env:STREAM_PAIR_CC = "x86_64-w64-mingw32-clang"
 python -B -m unittest discover -s tools/windows -p test_build_runtime.py -v
+python -B -m unittest discover -s tools/windows -p test_unwind.py -v
 python -B tools/windows/prototype.py D:\rt

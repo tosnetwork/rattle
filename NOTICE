@@ -34,3 +34,6 @@ The Windows MADV_DONTNEED error path and fault test adapt dispatch.S
 and test/faults.h from vromanov/rattle-windows ac1b43c499ade15b2f35260e75e4c4e5426392ba,
 Copyright 2026 vromanov, Apache License 2.0. TOS Network added the
 two-region test, linked byte checks and conditional failure model.
+The x64 unwind experiment adapts the shared descriptor layout in
+OpenRattle frames.rt at c13226148c769779b85b2388ea89f8c18c7449f7,
+Copyright 2026 Open Rattle contributors, Apache License 2.0.

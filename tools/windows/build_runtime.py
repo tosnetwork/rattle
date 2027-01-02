@@ -94,6 +94,90 @@ def read_routines(path):
     return tuple(routines)
 
 
+def link_runtime(source, work, *, unwind=False):
+    if unwind:
+        with (work / "offsets.inc").open("a", encoding="ascii") as include:
+            include.write(".set CHECK_UNWIND, 1\n")
+    clang = "x86_64-w64-mingw32-clang"
+    for stem in ("dispatch", "prestart"):
+        subprocess.run(
+            [
+                clang,
+                "-c",
+                "-x",
+                "assembler",
+                "-o",
+                stem + ".o",
+                source / (stem + ".S"),
+            ],
+            cwd=work,
+            check=True,
+        )
+    flags = [
+        "-c",
+        "-O2",
+        "-std=gnu11",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-nostdlib",
+        "-fno-stack-protector",
+        "-mno-stack-arg-probe",
+        *(
+            ["-fasynchronous-unwind-tables"]
+            if unwind
+            else ["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"]
+        ),
+        "-fno-jump-tables",
+        "-mgeneral-regs-only",
+        "-masm=intel",
+        "-Wall",
+        "-Werror",
+        "-I",
+        ".",
+        "-o",
+        "emu.o",
+    ]
+    subprocess.run([clang, *flags, source / "emu.c"], cwd=work, check=True)
+    for stem in ("dispatch", "prestart", "emu"):
+        report = subprocess.check_output(
+            ["llvm-readobj", "-r", stem + ".o"], cwd=work, text=True
+        )
+        section = None
+        for line in report.splitlines():
+            match = re.search(r"Section \(\d+\) (\S+) \{", line)
+            if match:
+                section = match[1]
+            for kind in re.findall(r"IMAGE_REL_\w+", line):
+                if stem != "prestart" and (
+                    (kind == "IMAGE_REL_AMD64_REL32" and section == ".text")
+                    or (
+                        unwind
+                        and section == ".pdata"
+                        and kind == "IMAGE_REL_AMD64_ADDR32NB"
+                    )
+                ):
+                    continue
+                raise ValueError(f"unexpected {stem} relocation {kind} in {section}")
+
+    subprocess.run(
+        [
+            "ld.lld.exe" if os.name == "nt" else "ld.lld",
+            "-flavor",
+            "link",
+            "/nodefaultlib",
+            "/entry:dispatch",
+            "/subsystem:console",
+            "/fixed",
+            "/merge:.rdata=.text",
+            "/out:emu.exe",
+            "dispatch.o",
+            "emu.o",
+        ],
+        cwd=work,
+        check=True,
+    )
+
+
 def build(root):
     backend = root / "rattle/compiler/backend"
     source = root / "tools/windows/runtime"
@@ -101,67 +185,7 @@ def build(root):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         offsets((backend / "object/src/windows.rt").read_text(encoding="utf8"), work)
-        clang = "x86_64-w64-mingw32-clang"
-        for stem in ("dispatch", "prestart"):
-            subprocess.run(
-                [
-                    clang,
-                    "-c",
-                    "-x",
-                    "assembler",
-                    "-o",
-                    stem + ".o",
-                    source / (stem + ".S"),
-                ],
-                cwd=work,
-                check=True,
-            )
-        flags = [
-            "-c",
-            "-O2",
-            "-std=gnu11",
-            "-ffreestanding",
-            "-fno-builtin",
-            "-nostdlib",
-            "-fno-stack-protector",
-            "-mno-stack-arg-probe",
-            "-fno-asynchronous-unwind-tables",
-            "-fno-unwind-tables",
-            "-fno-jump-tables",
-            "-mgeneral-regs-only",
-            "-masm=intel",
-            "-Wall",
-            "-Werror",
-            "-I",
-            ".",
-            "-o",
-            "emu.o",
-        ]
-        subprocess.run([clang, *flags, source / "emu.c"], cwd=work, check=True)
-        for stem in ("dispatch", "prestart", "emu"):
-            report = subprocess.check_output(
-                ["llvm-readobj", "-r", stem + ".o"], cwd=work, text=True
-            )
-            for kind in re.findall(r"IMAGE_REL_\w+", report):
-                if stem == "prestart" or kind != "IMAGE_REL_AMD64_REL32":
-                    raise ValueError(f"unexpected {stem} relocation {kind}")
-        subprocess.run(
-            [
-                "ld.lld.exe" if os.name == "nt" else "ld.lld",
-                "-flavor",
-                "link",
-                "/nodefaultlib",
-                "/entry:dispatch",
-                "/subsystem:console",
-                "/fixed",
-                "/merge:.rdata=.text",
-                "/out:emu.exe",
-                "dispatch.o",
-                "emu.o",
-            ],
-            cwd=work,
-            check=True,
-        )
+        link_runtime(source, work)
         startup = text_section((work / "prestart.o").read_bytes(), linked=False)
         runtime = text_section((work / "emu.exe").read_bytes(), linked=True)
         body = (
