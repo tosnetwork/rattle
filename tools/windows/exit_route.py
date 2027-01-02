@@ -202,6 +202,12 @@ exitRequest{index} : (b : ℕ) {parameters}
        (b + sample{index}.size ≤ sp) ⊎ (sp + 448 ≤ b)
        → spillTrace{index} {memory} file b sp regs
          × branchTrace{index} (afterSaves{index} {memory} sp regs) b ({regs}).1.0)
+    × ((gs : ℕ) (regs : ℕ → ℕ) →
+       let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
+       8 ≤ sp → sp % 16 ≡ 0 → sp + 448 ≤ 18446744073709551616
+       → (b + sample{index}.size ≤ sp - 8) ⊎ (sp + 448 ≤ b)
+       → ExitPush (afterSaves{index} {memory} sp regs) sp
+           (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement))
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
@@ -217,6 +223,8 @@ exitRequest{index} b {binders} spills branches =
   let base : {setup} ≡ (true, b + sample{index}.imports) =
     rw ({startup}) refl in
   let address : b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432} = omega in
+  let importWord : readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement =
+    {word_proof} in
   ({guard_proof}ap (λ r. r.0) transfer,
    exitChoice{index} {memory} file b ({regs}).1.0 readExit branches (ap (λ r. r.1.0) transfer),
    ap (λ r. r.1.1) transfer,
@@ -229,7 +237,13 @@ exitRequest{index} b {binders} spills branches =
      let saved = spillRun{index} {memory} file b sp regs separate readExit spills in
      (saved, exitChoice{index} (afterSaves{index} {memory} sp regs) file b
        ({regs}).1.0 saved.1 branches (ap (λ r. r.1.0) transfer))),
+   (λ gs regs space aligned stackBound apart.
+     let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
+     let saved = spillRun{index} {memory} file b sp regs omega readExit spills in
+     exit_push (afterSaves{index} {memory} sp regs) sp
+       (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement)
+       space aligned omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord)),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
-   omega, {word_proof}, decoded, rw code refl{evidence}){where}
+   omega, importWord, decoded, rw code refl{evidence}){where}
 """
