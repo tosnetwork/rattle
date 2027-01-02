@@ -93,7 +93,7 @@ def mount(foundation, output):
     )
     return (
         IMPORTS
-        + "mod ExitBridge\nfrom WindowsMapping.ExitBridge use Bound, bind, WriteBound, writeBind, relativeBytes\n"
+        + "mod ExitBridge\nfrom WindowsMapping.ExitBridge use Bound, bind, WriteBound, writeBind, relativeBytes, FailureExit, failureExit\n"
         + "from WinCall.Machine use bytesAt\n"
         + "from WinUser.Tests use growAllowed, growReuse, growNoMemory, growNoRelease, growInterior, growMisaligned, diagnosticAllowed, diagnosticAbsent, diagnosticInvalid, diagnosticFull, diagnosticPartial, diagnosticFailed, diagnosticExcess, diagnosticWrongExit\n"
         + "from WinUser.Tests use failedGrowth, releaseDiagnostic, allocationDiagnostic, missingDiagnostic, partialDiagnostic, interiorDiagnostic, wrongDiagnostic\n"

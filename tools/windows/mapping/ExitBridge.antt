@@ -7,13 +7,16 @@ from WinCall.During use Rely, Starts, mustRest, LeftAlone
 from WinCall.Before use argumentsEnd, mxcsrControl, x87Control, AllLent, spans, areApart
 from WinUser.Api use Api
 from WinUser.Bytes use number
-from WinUser.Signature use Arg
+from WinUser.Signature use Arg, Reply
+from WinCall.Call use Returns, HoldsOutput
+from WinUser.Bytes use find
+from X86.Config.Profile use Profile
 from X86.Base.Bits use toNat
 from X86.State.Regs use Gpr
 from std.Bool use true, false
 from std.List use List, [], ◌∷◌
 from native.List use length
-from std.Option use some
+from std.Option use some, none
 from std.Logic use ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -98,6 +101,40 @@ sameBytes see m a (suc n) same =
 abbrev pub writeArgs : ℕ → List ℕ → List Arg
 writeArgs h text = [ Arg.num h, Arg.bytes text, Arg.num 66, Arg.room 4, Arg.null ]
 
+-- The post-call state comes from the same entry moment as Starts.
+-- A returned count is meaningful only when supplied by the reply and
+-- when the four bytes were left alone by other threads.
+abbrev pub WriteResume : Program → Assumed → Rely → ℕ → Moment → ℕ → ℕ → ℕ → List ℕ → Type 0
+WriteResume P A rely t x sp back h text =
+  (p : Profile) (reply : Reply) (y : Moment)
+  → Returns P A p rely t none Api.WriteFile (writeArgs h text) reply x y
+  → (toNat y.user.rip ≡ back)
+    × (gpr y.user Gpr.rsp ≡ sp)
+    × (gpr y.user Gpr.r15 ≡ gpr x.user Gpr.r15)
+    × (gpr y.user Gpr.rax % 4294967296 ≡ reply.result)
+    × ((out : List ℕ) → find 3 reply.outputs ≡ some out → length out ≡ 4
+        → ((a : ℕ) → sp + 64 ≤ a → a < sp + 68 → LeftAlone P rely t x.memory a)
+        → bytesAt (seen P t y.memory) (sp + 64) 4 ≡ out)
+
+pub writeResume : (P : Program) (A : Assumed) (rely : Rely) (t : ℕ) (x : Moment)
+  (sp back h : ℕ) (text : List ℕ)
+  → returnAddress P t x ≡ back → 8 ≤ sp → gpr x.user Gpr.rsp ≡ sp - 8
+  → gpr x.user Gpr.r9 ≡ sp + 64
+  → WriteResume P A rely t x sp back h text
+unfolding gpr WinCall.After.isKept WinCall.Widths.resultBits WinCall.Widths.bitsFor WinUser.Rows.row WinCall.Before.argumentWord
+writeResume P A rely t x sp back h text next room rsp r9 p reply y returned =
+  let kept : gpr y.user Gpr.r15 ≡ gpr x.user Gpr.r15 =
+    ap toNat (returned.registers.kept Gpr.r15 refl) in
+  let output : HoldsOutput (LeftAlone P rely t x.memory) (seen P t y.memory)
+      (sp + 64) (find 3 reply.outputs) = rw (← r9) returned.outputs.1.1.1.0 in
+  (returned.registers.returned ∙ next,
+   returned.registers.stack ∙ (omega only (room, rsp)),
+   kept, returned.result,
+   λ out supplied four alone.
+     let given : HoldsOutput (LeftAlone P rely t x.memory) (seen P t y.memory)
+         (sp + 64) (some out) = rw supplied at output in
+     rw (← four) (given (λ a lo hi. alone a lo omega)))
+
 abbrev pub WriteBound : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 1
 WriteBound m sp back table h msg text =
   let pushed = stored 8 (sp - 8) back m in
@@ -127,6 +164,7 @@ WriteBound m sp back table h msg text =
   → Starts P A rely t Api.WriteFile args x
     × (returnAddress P t x ≡ back)
     × (gpr x.user Gpr.r9 + 4 ≤ sp + 68)
+    × WriteResume P A rely t x sp back h text
 
 pub writeBind : (m : ℕ → ℕ) (sp back table h msg : ℕ) (text : List ℕ)
   → 8 ≤ sp → sp % 16 ≡ 0 → back < 18446744073709551616 → h < 18446744073709551616
@@ -152,6 +190,7 @@ writeBind m sp back table h msg text room aligned fits width disjoint clear fift
   let stackTop : argumentsEnd x (writeArgs h text) ≡ sp + 40 = omega only (rsp, room) in
   let slotAddress : P.table + 8 * 11 ≡ table + 88 = omega only addr in
   let offset : gpr x.user Gpr.rsp + 40 + 8 * 0 ≡ sp + 32 = omega only (rsp, room) in
+  let next = ap (wordAt bytes) rsp ∙ atStack in
   (record {
     slot = 11;
     named = named;
@@ -169,7 +208,7 @@ writeBind m sp back table h msg text room aligned fits width disjoint clear fift
       lent = lent;
       apart = apart;
     };
-  }, ap (wordAt bytes) rsp ∙ atStack, omega only r9)
+  }, next, omega only r9, writeResume P A rely t x sp back h text next room rsp r9)
 
 -- A literal RVA can be expanded without reducing addition on a symbolic base.
 pub relativeBytes : (m : ℕ → ℕ) (b a n : ℕ)
@@ -179,3 +218,59 @@ relativeBytes m b a zero = refl
 relativeBytes m b a (suc n) =
   let step : suc (b + a) ≡ b + suc a = omega in
   rw (step, relativeBytes m b (suc a) n) refl
+
+-- CALL [R15] on both the missing-handle and post-write paths. The word
+-- pushed by this call points at UD2. ExitProcess has no normal return.
+abbrev pub FailureExit : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → Type 1
+FailureExit m sp table back status =
+  let pushed = stored 8 (sp - 8) back m in
+  let args = [ Arg.num 1 ] in
+  (P : Program) (A : Assumed) (rely : Rely) (t : ℕ) (x : Moment)
+  → 8 ≤ sp → sp % 16 ≡ 0 → back < 18446744073709551616
+  → (table + 8 ≤ sp - 8) ⊎ (sp ≤ table)
+  → P.table ≡ table → P.imports 0 ≡ some Api.ExitProcess
+  → View (seen P t x.memory) pushed table 8
+  → View (seen P t x.memory) pushed (sp - 8) 8
+  → toNat x.user.rip ≡ load 8 table m
+  → gpr x.user Gpr.rsp ≡ sp - 8
+  → gpr x.user Gpr.rcx % 4294967296 ≡ status
+  → x.user.flags.df ≡ false
+  → mxcsrControl x.user ≡ 0x1F80
+  → x87Control x.user ≡ 0x27F
+  → P.stackLow t + A.stackBytes Api.ExitProcess ≤ sp - 8
+  → ((a : ℕ) → sp - 8 ≤ a + A.stackBytes Api.ExitProcess → a < sp + 32
+     → (P.own a ≡ true) × (P.usable a ≡ true))
+  → ((a : ℕ) → mustRest P t x args a ≡ true → LeftAlone P rely t x.memory a)
+  → Starts P A rely t Api.ExitProcess args x × (returnAddress P t x ≡ back)
+
+pub failureExit : (m : ℕ → ℕ) (sp table back status : ℕ)
+  → status ≡ 1 → FailureExit m sp table back status
+unfolding returnAddress wordAt argumentsEnd WinUser.Bytes.larger WinUser.Rows.row WinCall.Before.argumentWord WinCall.Widths.paramBits WinCall.Widths.bitsFor WinCall.Before.spans WinCall.Before.spansFrom WinCall.Before.spanOf WinCall.Before.areApart
+failureExit m sp table back status one P A rely t x room aligned fits disjoint
+    addr named slot ret ip rsp rcx df mx fp low space alone =
+  let pushed = stored 8 (sp - 8) back m in
+  let put = stored_writes 8 (sp - 8) back m in
+  let bytes = seen P t x.memory in
+  let target = read_view bytes pushed table 8 slot
+    ∙ load_cong 8 table table m pushed
+      (λ i valid. ap (◌% 256) (put.keeps (table + i) (omega only (valid, room, disjoint)))) in
+  let atStack = read_view bytes pushed (sp - 8) 8 ret ∙ read_back (sp - 8) back m fits in
+  let top : argumentsEnd x [ Arg.num 1 ] ≡ sp + 32 = omega only (rsp, room) in
+  let address : P.table + 8 * 0 ≡ table = omega only addr in
+  (record {
+    slot = 0;
+    named = named;
+    at = ip ∙ sym (ap (wordAt bytes) address ∙ target);
+    alone = alone;
+    before = record {
+      aligned = omega only (rsp, room, aligned);
+      direction = df;
+      mxcsr = mx;
+      x87 = fp;
+      low = omega only (low, rsp);
+      stack = λ a lo hi. space a (omega only (lo, rsp)) (omega only (hi, top));
+      arguments = (rcx ∙ one, tt);
+      lent = tt;
+      apart = refl;
+    };
+  }, ap (wordAt bytes) rsp ∙ atStack)

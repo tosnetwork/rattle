@@ -48,7 +48,7 @@ class WinCallTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 win_call.materialize(source, root / "out")
 
-    def reject(self, old, new, claim=b"`bind`"):
+    def reject(self, old, new, claim=b"`bind`", error_kind=b"TypeMismatch"):
         mount = win_call.mount
 
         def altered(foundation, root):
@@ -59,7 +59,9 @@ class WinCallTests(unittest.TestCase):
             file.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
             return imports
 
-        self.reject_model(patch("win_call.mount", altered), b"ExitBridge.antt:", claim)
+        self.reject_model(
+            patch("win_call.mount", altered), b"ExitBridge.antt:", claim, error_kind
+        )
 
     def reject_model(self, mutation, module, claim, error_kind=b"TypeMismatch"):
         if not os.environ.get("WINCALL_FOUNDATION"):
@@ -81,6 +83,36 @@ class WinCallTests(unittest.TestCase):
         self.assertIn(module, output)
         self.assertIn(error_kind, output)
         self.assertIn(claim, output)
+
+    def test_write_resume_pc(self):
+        self.reject(
+            "toNat y.user.rip ≡ back", "toNat y.user.rip ≡ back + 1", b"`writeResume`"
+        )
+
+    def test_write_resume_count(self):
+        self.reject(
+            "find 3 reply.outputs ≡ some out",
+            "find 2 reply.outputs ≡ some out",
+            b"`writeResume`",
+            b"RewriteNoOccurrence",
+        )
+
+    def test_write_resume_width(self):
+        self.reject(
+            "y.user Gpr.rax % 4294967296", "y.user Gpr.rax % 65536", b"`writeResume`"
+        )
+
+    def test_failure_exit_slot(self):
+        self.reject(
+            "P.imports 0 ≡ some Api.ExitProcess",
+            "P.imports 1 ≡ some Api.ExitProcess",
+            b"`failureExit`",
+        )
+
+    def test_failure_exit_code(self):
+        self.reject(
+            "status ≡ 1 → FailureExit", "status ≡ 2 → FailureExit", b"`failureExit`"
+        )
 
     def test_write_slot(self):
         self.reject("P.imports 11", "P.imports 10", b"`writeBind`")
