@@ -665,7 +665,27 @@ check. The high-surrogate mask is related to the block test in Utf16.antt.
 argSpanEncoding uses the source span and capacity premises to prove the
 read trace, final cursor and each expected byte in the single-string
 write model, including the trailing NUL. This specializes the payload
-function left arbitrary in the separation proofs. It does not derive
-the loop from x64 execution or the final contents of the full pointer
-table. Mutation tests change the continuation mask equation, the byte
+function left arbitrary in the separation proofs. The loop still needs to be derived from x64 execution. The table proof
+below checks the final contents of the full allocation model. Mutation tests change the continuation mask equation, the byte
 index and the linked four-byte prefix.
+
+### Final startup table
+
+[Table.antt](Table.antt) checks the final memory of argFill, including
+stores that follow the first argument. argBatchContents reads each
+eight-byte pointer in little-endian order and verifies the destination
+fits in 64 bits. At that destination it checks every encoded byte and
+terminator. The proof tracks the pointer and string regions separately
+so later writes may modify the gap between them.
+
+argTableFromSpans applies the result to both allocation paths and both
+decoded input lists. It includes argc, the argv separator, the environment
+terminator, the two zero words of the auxiliary vector and the trailing
+copy of the program path. With no arguments the path is a single NUL.
+The negative controls shift every pointer by one byte, increment argc
+and set the last auxiliary word to one.
+
+These are postconditions of the memory model. The input spans, allocation
+and CPU assumptions still apply. The proof does not establish that the
+actual machine executes these stores or that later runtime code preserves
+the table through entry to main.
