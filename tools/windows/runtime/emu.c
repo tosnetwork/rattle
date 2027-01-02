@@ -194,6 +194,7 @@ struct fd {
 };
 
 #define EVENTS 1024
+#define EVENTS_MOST (1u << 20) /* 32 MiB */
 
 struct event {
   u64 window, message, wparam, lparam;
@@ -213,8 +214,9 @@ struct state {
   void *lock; /* SRWLOCK */
   void **iat;
   void *events_lock; /* SRWLOCK, for the window procedure's queue */
-  u32 events_head, events_count;
-  struct event events[EVENTS];
+  u32 events_head, events_count, events_room;
+  struct event *events;
+  struct event first_events[EVENTS];
   u8 *procedure; /* the window procedure's thunk */
   HANDLE user32;
   void *procedure_default, *procedure_quit;
@@ -2356,6 +2358,31 @@ struct args {
 #define WM_CLOSE 0x0010
 #define WM_ERASEBKGND 0x0014
 
+/* Adapted from vromanov/rattle-windows ac1b43c499. Under events_lock,
+ * retain the inline queue until it fills. On allocation failure leave
+ * all pending events in place so a later message can retry. */
+static void more_events(void **iat, struct state *st) {
+  if (!st->events_room) {
+    st->events = st->first_events;
+    st->events_room = EVENTS;
+    return;
+  }
+  if (st->events_room >= EVENTS_MOST)
+    return;
+  u32 room = 2 * st->events_room;
+  struct event *ring = CALL(fn_VirtualAlloc, VirtualAlloc)(
+      0, room * sizeof(struct event), 0x3000, 4);
+  if (!ring)
+    return;
+  for (u32 i = 0; i < st->events_count; ++i)
+    ring[i] = st->events[(st->events_head + i) % st->events_room];
+  if (st->events != st->first_events)
+    CALL(fn_VirtualFree, VirtualFree)(st->events, 0, 0x8000);
+  st->events = ring;
+  st->events_room = room;
+  st->events_head = 0;
+}
+
 /* dispatch.S's window_procedure_entry puts r11 in the fifth argument. */
 
 __attribute__((used, ms_abi)) i64 window_procedure(HANDLE window, u32 message,
@@ -2363,9 +2390,11 @@ __attribute__((used, ms_abi)) i64 window_procedure(HANDLE window, u32 message,
                                                    struct state *st) {
   void **iat = st->iat;
   CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->events_lock);
-  if (st->events_count < EVENTS) {
+  if (st->events_count == st->events_room)
+    more_events(iat, st);
+  if (st->events_count < st->events_room) {
     struct event *e =
-        &st->events[(st->events_head + st->events_count) % EVENTS];
+        &st->events[(st->events_head + st->events_count) % st->events_room];
     e->window = (u64)window;
     e->message = message;
     e->wparam = wparam;
@@ -2453,7 +2482,7 @@ static i64 win32(void **iat, struct state *st, i64 nr, struct args *a) {
       wr64(out + 8, e->message);
       wr64(out + 16, e->wparam);
       wr64(out + 24, e->lparam);
-      st->events_head = (st->events_head + 1) % EVENTS;
+      st->events_head = (st->events_head + 1) % st->events_room;
       st->events_count--;
       got = 1;
     }

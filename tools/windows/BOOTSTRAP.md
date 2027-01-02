@@ -711,6 +711,15 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Window messages on x64
+
+The window procedure queues 1,024 messages inline. When full, the queue
+doubles in size up to 1,048,576 messages (32 MiB of event data). If
+allocation fails or the limit is reached, the queue drops the incoming
+message and keeps pending messages in order. The native test sends and
+reads back 5,000 messages through a message-only window, adapting the
+[community regression](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L195-L212).
+
 ### Duplicating descriptors on x64
 
 `dup`, `dup2`, `dup3` and both `F_DUPFD` variants preserve the source
