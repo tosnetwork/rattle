@@ -83,10 +83,23 @@ def mount(foundation, output):
         Path(__file__).parent / "mapping/ExitBridge.antt",
         output / "src/ExitBridge.antt",
     )
+    if user == "win-model/win-user/antt":
+        append_growth(output / user / "WinUser/Tests.antt")
     from win_load import IMPORTS
 
     shutil.copyfile(
         Path(__file__).parent / "mapping/LoadBridge.antt",
         output / "src/LoadBridge.antt",
     )
-    return IMPORTS + "mod ExitBridge\nfrom WindowsMapping.ExitBridge use Bound, bind\n"
+    return (
+        IMPORTS
+        + "mod ExitBridge\nfrom WindowsMapping.ExitBridge use Bound, bind\n"
+        + "from WinUser.Tests use growAllowed, growReuse, growNoMemory, growNoRelease, growInterior, growMisaligned\n"
+    )
+
+
+def append_growth(tests):
+    """Extend only the disposable copy of the pinned replay module."""
+    replay = Path(__file__).parent / "mapping/GrowReplay.antt"
+    with tests.open("ab") as stream:
+        stream.write(b"\n" + replay.read_bytes())

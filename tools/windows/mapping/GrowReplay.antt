@@ -1,0 +1,43 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Included in the temporary WinUser.Tests after input verification.
+-- The first reservation models the successful initial stack request.
+abbrev growFinish : Bool → ℕ → ℕ → ℕ → ℕ → List (List Event)
+growFinish false size flags prot new = []
+growFinish true size flags prot new =
+  [ call Api.VirtualAlloc [ Arg.null, a size, a flags, a prot ] (gives new []) ]
+
+abbrev growVerdict : Verdict → Bool
+growVerdict Verdict.allowed = true
+growVerdict _ = false
+
+pub growAllowed : ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → Bool
+growAllowed initialSize old target release result again size flags prot new =
+  growVerdict (verdict (go
+    (alloc initialSize old ∷
+      call Api.VirtualFree [ a target, a 0, a release ] (gives result []) ∷
+      growFinish again size flags prot new)))
+
+-- Two bytes beyond the last fitting string budget rounds to 0x110000.
+-- One argument needs 48 bytes of table space. The same address can
+-- be reused once the old reservation has been released.
+pub growReuse : growAllowed 67108864 65536 65536 32768 1 true 67174448 12288 4 65536 ≡ true
+unfolding growAllowed model
+growReuse = refl
+
+pub growNoMemory : growAllowed 67108864 65536 65536 32768 1 true 67174448 12288 4 0 ≡ true
+unfolding growAllowed model
+growNoMemory = refl
+
+pub growNoRelease : growAllowed 67108864 65536 65536 32768 0 false 67174448 12288 4 0 ≡ true
+unfolding growAllowed model
+growNoRelease = refl
+
+pub growInterior : growAllowed 67108864 65536 69632 32768 1 true 67174448 12288 4 65536 ≡ false
+unfolding growAllowed model
+growInterior = refl
+
+pub growMisaligned : growAllowed 67108864 65536 65536 32768 1 true 67174448 12288 4 69632 ≡ false
+unfolding growAllowed model
+growMisaligned = refl

@@ -331,7 +331,16 @@ def check(
                     repository, records = winuser_exit
                     observed = observation(data, records[image])
                     if index == 0:
-                        model = mount(stack, root, repository, data) + model
+                        model = (
+                            mount(
+                                stack,
+                                root,
+                                repository,
+                                data,
+                                growth=win_call is not None,
+                            )
+                            + model
+                        )
                 if win_call is not None and index == 0:
                     from win_call import mount as mount_call
 
@@ -367,6 +376,7 @@ def check(
                     model += (PROJECT / "MeasureBlock.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "MeasureArgv.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "MeasureSize.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "Grow.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,

@@ -32,12 +32,16 @@ badStatus = refl
 """
 
 
-def mount(stack, root, repository, data):
+def mount(stack, root, repository, data, *, growth=False):
     directory = stack.enter_context(TemporaryDirectory(dir=root.parent))
     model = Path(directory)
     project(repository, model, extract(data))
     with (model / "src/Tests.antt").open("ab") as tests:
         tests.write(REPLAY.encode())
+    if growth:
+        from win_call import append_growth
+
+        append_growth(model / "src/Tests.antt")
     manifest = root / "antt-project.json"
     config = json.loads(manifest.read_text(encoding="utf-8"))
     config["mounts"]["WinUser"] = "../" + model.name
