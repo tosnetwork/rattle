@@ -214,3 +214,115 @@ pub encoderInputs : (prior : Core) (entry : ℕ)
 encoderInputs prior entry room =
   let addr : wrap (prior.register Rsp + 96) ≡ prior.register Rsp + 96 = omega in
   (refl, refl, rw addr refl)
+
+-- Selected caller paths, once the loop/argc guards have succeeded.
+-- The subset Address has no SIB index. Project the fixed scale-eight
+-- argv load with load and set_register, retaining the x64 wrap.
+pub data InputPath : Type 0 where
+  inputArg : InputPath
+  inputEnv : InputPath
+  inputPath : InputPath
+
+abbrev pub inputPointer : InputPath → Core → ℕ
+inputPointer inputArg s = load 8 (s.register R14 + s.register Rsi * 8) s.bytes
+inputPointer inputEnv s = s.register Rcx
+inputPointer inputPath s = load 8 (s.register R14) s.bytes
+
+abbrev pub inputRoom : InputPath → Core → Type 0
+inputRoom inputArg s = s.register R14 + s.register Rsi * 8 + 8 ≤ 2 ^ 64
+inputRoom inputEnv s = s.register Rsp + 104 ≤ 2 ^ 64
+inputRoom inputPath s = (s.register R14 + 8 ≤ 2 ^ 64) × (s.register Rsp + 120 ≤ 2 ^ 64)
+
+abbrev pub inputReady : InputPath → Core → ℕ → Core
+inputReady inputArg s entry =
+  let addr = wrap (s.register R14 + s.register Rsi * 8) in
+  set_register Rcx (load 8 addr s.bytes) s
+inputReady inputEnv s entry =
+  execute (Store Bits64 (record { base = Rsp; offset = pos 96 }) Rcx) (entry + 456) 0 s
+inputReady inputPath s entry =
+  let got = execute (Mov Rcx (Mem (record { base = R14; offset = pos 0 }))) (entry + 510) 0 s in
+  execute (Lea Rdi (record { base = Rsp; offset = pos 112 })) (entry + 515) 0 got
+
+abbrev inputNext : InputPath → ℕ
+inputNext inputArg = 420
+inputNext inputEnv = 461
+inputNext inputPath = 520
+
+abbrev inputDisp : InputPath → ℕ
+inputDisp inputArg = 150
+inputDisp inputEnv = 109
+inputDisp inputPath = 50
+
+abbrev pub inputCall : InputPath → Core → ℕ → Core
+inputCall path s entry =
+  execute (Relative Call (inputDisp path)) (entry + inputNext path) 0 (inputReady path s entry)
+
+abbrev pub inputPrior : InputPath → Core → ℕ → Core
+inputPrior path s entry =
+  advanceDi (tableStep (tableReg R13 0) (entry + 573) (inputCall path s entry))
+
+abbrev pub inputResult : InputPath → Core → ℕ → Type 0
+inputResult path s entry =
+  let ready = inputReady path s entry in
+  let prior = inputPrior path s entry in
+  let call = Relative Call (inputDisp path) in
+  let next = entry + inputNext path in
+  CanExecute call next ready
+    × (destination call next ready ≡ entry + 570)
+    × (prior.register Rcx ≡ inputPointer path s)
+    × (prior.register Rsp + 8 ≡ s.register Rsp)
+    × (prior.register R13 ≡ s.register R13)
+
+pub inputRun : (path : InputPath) (s : Core) (entry : ℕ)
+  → inputRoom path s → 8 ≤ s.register Rsp → entry + 570 < 2 ^ 47
+  → inputResult path s entry
+unfolding sign_extend
+inputRun inputArg s entry room stack user =
+  let target : displace (entry + 420) 150 ≡ entry + 570 = omega in
+  let addr : wrap (s.register R14 + s.register Rsi * 8) ≡ s.register R14 + s.register Rsi * 8 = omega in
+  ((rw target user, stack), target, rw addr refl, omega, refl)
+inputRun inputEnv s entry room stack user =
+  let target : displace (entry + 461) 109 ≡ entry + 570 = omega in
+  ((rw target user, stack), target, refl, omega, refl)
+inputRun inputPath s entry room stack user =
+  let target : displace (entry + 520) 50 ≡ entry + 570 = omega in
+  let addr : wrap (s.register R14 + 0) ≡ s.register R14 = omega only room.0 in
+  ((rw target user, stack), target, rw addr refl, omega, refl)
+
+-- Only the environment path writes to the frame before calling convert.
+inputSaveKeeps : (path : InputPath) (s : Core) (entry q : ℕ)
+  → inputRoom path s → (q < s.register Rsp + 96) ⊎ (s.register Rsp + 104 ≤ q)
+  → (inputReady path s entry).bytes q ≡ s.bytes q
+inputSaveKeeps inputArg s entry q room apart = refl
+inputSaveKeeps inputPath s entry q room apart = refl
+inputSaveKeeps inputEnv s entry q room apart =
+  let addr : wrap (s.register Rsp + 96) ≡ s.register Rsp + 96 = omega in
+  rw addr ((stored_writes 8 (s.register Rsp + 96) (s.register Rcx) s.bytes).keeps q omega)
+
+pub inputKeeps : (path : InputPath) (s : Core) (entry q : ℕ)
+  → inputRoom path s
+  → (q < s.register Rsp + 96) ⊎ (s.register Rsp + 104 ≤ q)
+  → let ready = inputReady path s entry in
+    let called = inputCall path s entry in
+    let addr = called.register Rdi in
+    (q < ready.register Rsp - 8) ⊎ (ready.register Rsp ≤ q)
+    → 8 ≤ ready.register Rsp → addr + 8 ≤ 2 ^ 64
+    → (q < addr) ⊎ (addr + 8 ≤ q)
+    → (ready.bytes q ≡ s.bytes q)
+      × (called.bytes q ≡ s.bytes q)
+      × ((inputPrior path s entry).bytes q ≡ s.bytes q)
+inputKeeps path s entry q room env outside frame fits apart =
+  let ready = inputReady path s entry in
+  let called = inputCall path s entry in
+  let save = inputSaveKeeps path s entry q room env in
+  let push : called.bytes q ≡ ready.bytes q =
+    (stored_writes 8 (ready.register Rsp - 8) (entry + inputNext path) ready.bytes).keeps q omega in
+  let write = tableEffect (tableReg R13 0) (entry + 573) called omega in
+  let kept = (stored_writes 8 (called.register Rdi + 0) (called.register R13) called.bytes).keeps q omega in
+  (save, push ∙ save, write.2 q ∙ kept ∙ push ∙ save)
+
+pub inputSp : (path : InputPath) (s : Core) (entry : ℕ)
+  → (inputReady path s entry).register Rsp ≡ s.register Rsp
+inputSp inputArg s entry = refl
+inputSp inputEnv s entry = refl
+inputSp inputPath s entry = refl

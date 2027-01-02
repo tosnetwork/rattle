@@ -955,20 +955,45 @@ The generated claim starts before the projected CALL. Both the input
 span and the reader block must miss the output range, the pushed return
 address and the temporary width slot. Under these conditions the CALL
 preserves the input and code. The live trace and the return proof use
-the same decoded points and post-CALL state. The input span is supplied
-by the caller. Establishing the RCX binding and OS access rights remains
-separate.
+the same decoded points and post-CALL state. The caller supplies the terminated input span.
 
 ### Encoder input registers
 
-The linked reader claim now begins at entry + 577. It checks the two
+At entry + 577 the linked reader claim checks the two
 MOV instructions and the relative CALL. The projected machine copies
 R13 into R8 and loads R9 from eight bytes at RSP + 96. This displacement
 includes the return address of convert and the frame's 88-byte offset
 for the limit. The eight-byte read must fit without address wrap.
 
 The projection preserves RCX across both moves and the CALL. The live
-reader uses RCX, R8 and R9 from the resulting state. The caller must
-supply a terminated span starting at the incoming RCX and a matching
-limit word. This does not establish stack read permissions or the
-origin of the pointer before convert.
+reader uses RCX, R8 and R9 from the resulting state. The limit word
+comes from the caller's RSP + 88. The environment save begins just
+above the word, and the CALL pushes below the old stack pointer.
+When the pointer store also misses all eight bytes, the word survives
+and the new RSP + 96 addresses the original slot. OS access permissions
+and the value initially written to that slot remain caller obligations.
+
+### Calling convert
+
+The three paths start after the branch selecting an argument, an
+environment entry or a nonempty argument table for the program path.
+The argument path loads the pointer at R14 + 8 * RSI. The path copy
+loads the first pointer at R14 and uses RSP + 112 as scratch space.
+The environment path saves the current RCX at RSP + 96. This model
+starts with that cursor and leaves the environment scan to the caller.
+
+For each selection the projected CALL reaches entry + 570, decreases
+RSP by eight and preserves R13. The store of R13 and advance of RDI
+leave RCX equal to the selected pointer. The reader requires a valid
+span at that pointer after the store. The indexed load uses the same
+eight-byte load and register update as the machine projection because
+its address type has no scaled index.
+
+The linked claim compares 39 bytes across the three sites and the
+first two instructions of convert. The caller supplies the initial
+code bytes in the half-open range [entry + 411, entry + 1414).
+When that interval misses the environment save slot, outer return
+address and table write, inputKeeps proves that each stage preserves
+those bytes. The linked claim uses the resulting memory for each
+subsequent fetch. The loop guards and preservation of the saved
+cursor across conversion remain separate obligations.
