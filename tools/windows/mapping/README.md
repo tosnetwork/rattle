@@ -804,3 +804,22 @@ saved return address and suffix code. A successful RET still requires a
 valid saved user address. This summary abstracts the inner instructions,
 scratch stack and volatile registers of encode. The correspondence of
 the linked encoder loop to the summary remains to be proved.
+
+### Linked width and count instructions
+
+[WidthStep.antt](WidthStep.antt) checks the 42 bytes at entry + 1414
+through the end of ADD RAX,R10. The fixed instruction sequence starts
+R10D at one. Three unsigned comparisons against 128, 2048 and 65536
+can each skip the remaining increments. The proof reads the immediates
+and jump displacements from the sequence and shows that all paths reach
+the ADD at offset 39 with the expected width. With room for four bytes
+the addition produces the exact new count.
+
+The generated argWidth step uses WinLoad and assumes the bytes still
+match the pre-argument state when encoding starts. If the destination
+range misses the sequence, every completed character write preserves
+the next fetch. The trace includes the first failing capacity check's
+width calculation or, when reached, the terminating NUL's width.
+It takes decoded points and the write-mode capacity guard from the
+loop model. It does not prove decoding, the guard instructions, the
+payload stores or scratch stack effects.

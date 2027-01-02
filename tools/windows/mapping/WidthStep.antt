@@ -1,0 +1,92 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Offsets relative to entry + 1414. Require the complete instruction
+-- template before using the fixed-register projection below.
+abbrev widthCode : List ℕ
+widthCode =
+  [ 0x41, 0xba, 1, 0, 0, 0,
+    0x81, 0xfa, 128, 0, 0, 0, 0x72, 25, 0x41, 0xff, 0xc2,
+    0x81, 0xfa, 0, 8, 0, 0, 0x72, 14, 0x41, 0xff, 0xc2,
+    0x81, 0xfa, 0, 0, 1, 0, 0x72, 3, 0x41, 0xff, 0xc2,
+    0x4c, 0x01, 0xd0 ]
+
+-- MOV R10D,imm32 and INC R10D zero-extend. JB consumes unsigned
+-- CMP carry. All three rel8 fields are positive in this template.
+abbrev widthInc : ℕ → ℕ
+widthInc n = (n + 1) % 2 ^ 32
+
+abbrev widthPath : List ℕ → ℕ → ℕ × ℕ
+widthPath code rdx =
+  let byte : ℕ → ℕ = λ i. get_or code i 0 in
+  let edx = rdx % 2 ^ 32 in
+  let a = readWord 4 2 byte in
+  let b = widthInc a in
+  let c = widthInc b in
+  cond (ltb edx (readWord 4 8 byte)) (14 + byte 13, a)
+    (cond (ltb edx (readWord 4 19 byte)) (25 + byte 24, b)
+      (cond (ltb edx (readWord 4 30 byte)) (36 + byte 35, c) (39, widthInc c)))
+
+widthJoin : (value : ℕ) → value < 1114112
+  → widthPath widthCode value ≡ (39, argWidth value)
+unfolding readWord
+widthJoin value bounded =
+  let exact : value % 2 ^ 32 ≡ value = omega in
+  rw exact (split (ltb value argTwo) (ltb value argThree) (ltb value argFour))
+  where
+    split : (a b c : Bool)
+      → ◌≡◌ {A = ℕ × ℕ} (cond a (39, 1) (cond b (39, 2) (cond c (39, 3) (39, 4))))
+        (39, cond a 1 (cond b 2 (cond c 3 4)))
+    split true _ _ = refl
+    split false true _ = refl
+    split false false true = refl
+    split false false false = refl
+
+-- The ADD at the common target consumes the zero-extended width.
+abbrev widthResult : List ℕ → ℕ → ℕ → ℕ × ℕ × ℕ
+widthResult code value acc =
+  let path = widthPath code value in
+  (path.0 + 3, path.1, encodeWrap (acc + path.1))
+
+widthStep : (code : List ℕ) (value acc : ℕ)
+  → code ≡ widthCode → value < 1114112 → acc + 4 < 2 ^ 64
+  → widthResult code value acc ≡ (42, argWidth value, acc + argWidth value)
+widthStep code value acc fixed bounded room =
+  let fits : encodeWrap (acc + argWidth value) ≡ acc + argWidth value =
+    omega only (room, encodeWidth value) in
+  rw (fixed, widthJoin value bounded, fits) refl
+
+-- Repeat the width block at each reachable guard. If the current
+-- character fits, its writes precede the next fetch. Otherwise there
+-- is no obligation to execute later characters or the NUL.
+abbrev widthTrace : ((ℕ → ℕ) → List ℕ) → List ArgPoint → ℕ → ℕ → ℕ → (ℕ → ℕ) → Type 0
+widthTrace fetch [] dst limit acc mem =
+  widthResult (fetch mem) 0 acc ≡ (42, 1, acc + 1)
+widthTrace fetch (c ∷ cs) dst limit acc mem =
+  let width = argWidth c.value in
+  let next = encodeWrap (dst + width) in
+  let total = encodeWrap (acc + width) in
+  let written = argPut mem dst width (argPayload c.value) in
+  (widthResult (fetch mem) c.value acc ≡ (42, width, total))
+    × (next ≤ limit → widthTrace fetch cs next limit total written)
+
+widthRepeat : (fetch : (ℕ → ℕ) → List ℕ) (cs : List ArgPoint)
+  (dst limit acc : ℕ) (mem : ℕ → ℕ)
+  → acc ≤ dst → dst ≤ limit → limit + 4 < 2 ^ 64
+  → ((later : ℕ → ℕ) → ((q : ℕ) → (q < dst) ⊎ (limit ≤ q) → later q ≡ mem q)
+       → fetch later ≡ widthCode)
+  → widthTrace fetch cs dst limit acc mem
+widthRepeat fetch [] dst limit acc mem le lo high stable =
+  widthStep (fetch mem) 0 acc (stable mem (λ q out. refl)) omega omega
+widthRepeat fetch (c ∷ cs) dst limit acc mem le lo high stable =
+  let width = argWidth c.value in
+  let next = encodeWrap (dst + width) in
+  let total = encodeWrap (acc + width) in
+  let written = argPut mem dst width (argPayload c.value) in
+  let ptr : next ≡ dst + width = omega only (lo, high, encodeWidth c.value) in
+  let count : total ≡ acc + width = omega only (le, lo, high, encodeWidth c.value) in
+  let step = widthStep (fetch mem) c.value acc (stable mem (λ q out. refl)) c.bounded omega in
+  (rw count step, λ valid.
+    widthRepeat fetch cs next limit total written omega valid high
+      (λ later kept. stable later (λ q out. kept q omega
+        ∙ argPutOutside mem dst width (argPayload c.value) q omega)))

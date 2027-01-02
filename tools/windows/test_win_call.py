@@ -375,3 +375,37 @@ class WinCallTests(unittest.TestCase):
             "s.register StoreSp + 7 ≤ s.register Store13",
             b"`encodeSaved`",
         )
+
+    def reject_width(self, offset, value):
+        from argument_layout import width_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return width_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.width_claim", changed),
+            b"Lib.antt:",
+            b"`argWidth0Code`",
+        )
+
+    def test_width_branch(self):
+        self.reject_width(1427, 24)
+
+    def test_width_threshold(self):
+        self.reject_width(1433, 1)
+
+    def test_width_add_size(self):
+        # Clear REX.W, changing the accumulator from RAX to EAX.
+        self.reject_width(1453, 0x44)
+
+    def test_width_join(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "(14 + byte 13, a)",
+            "(14 + byte 13 + 1, a)",
+            b"`widthJoin`",
+            b"TypeMismatch",
+        )
