@@ -339,7 +339,7 @@ def check(
                     model = mount_call(win_call, root) + model
                     model = (
                         "from WindowsMapping.Stack use read_back, wrap as encodeWrap\n"
-                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rcx as StoreCx, Rsi as StoreSi, R8 as Store8, R9 as Store9, encoderSetup, encoderInputs, measureEnter, measureCalled, measureCall, measureInvoke, measureInvoked, measureInvokeRun, InputPath, inputArg, inputPath, inputEnv, measureReady, measureRoom, measurePointer, measureSaved, measureReload, envSave, envFinish, envSaveEffect, envBegin, envBeginReads, inputSp, inputKeeps, inputReady, inputCall, inputRoom, inputPrior, inputPointer, inputResult, inputRun, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult, decodeAdvance, nextDi, advanceDi, nextDiFits, Rsp as StoreSp, convertOK, convertFinish, envReload, convertBad, convertSuccess, convertFailure, encoderEnter, encoderCall, encoderCalls, encoderPop, encoderReturns, encoderReturn, set_register as encodeSet\n"
+                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rcx as StoreCx, Rsi as StoreSi, R8 as Store8, R9 as Store9, encoderSetup, encoderInputs, measureEnter, measureCalled, measureCall, measureInvoke, measureInvoked, measureInvokeRun, InputPath, inputArg, inputPath, inputEnv, measureReady, measureRoom, measurePointer, measureSaved, measureReload, envSave, envFinish, envSaveEffect, envBegin, envBeginReads, inputSp, inputKeeps, inputReady, inputCall, inputRoom, inputPrior, inputPointer, inputResult, inputRun, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, R14 as Store14, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult, decodeAdvance, nextDi, advanceDi, nextDiFits, Rsp as StoreSp, convertOK, convertFinish, envReload, convertBad, convertSuccess, convertFailure, encoderEnter, encoderCall, encoderCalls, encoderPop, encoderReturns, encoderReturn, set_register as encodeSet\n"
                         "from Prim.Native.Nat use zero, suc\n"
                         "from native.Nat use div-div-eq-div-mul, pow-succ'\n"
                         "from std.Option use some\n" + model
@@ -365,6 +365,7 @@ def check(
                     model += (PROJECT / "EnvCount.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "MeasureFrame.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "MeasureBlock.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "MeasureArgv.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,

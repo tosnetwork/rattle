@@ -717,6 +717,42 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.measure_claim", changed), b"Lib.antt:", claim
         )
 
+    def test_argv_stride(self):
+        self.reject_fragment(
+            "MeasureArgv.antt",
+            "let slot = table + i * 8 in\n  let after",
+            "let slot = table + i * 4 in\n  let after",
+            b"`argvVisitsRun`",
+            b"TypeMismatch",
+        )
+
+    def test_argv_empty_path(self):
+        self.reject_fragment(
+            "MeasureArgv.antt",
+            "(988 + 8) 988",
+            "(988 + 7) 988",
+            b"`argvPathRun`",
+            b"TypeMismatch",
+        )
+
+    def test_argv_second_path(self):
+        self.reject_fragment(
+            "MeasureArgv.antt",
+            "× argvRead base s measurePath entry sp table mem",
+            "× argvRead base s measurePath entry sp (table + 8) mem",
+            b"`argvPathRun`",
+            b"TypeMismatch",
+        )
+
+    def test_argv_index_step(self):
+        self.reject_fragment(
+            "MeasureArgv.antt",
+            "table (encodeWrap (i + 1)) after final",
+            "table (encodeWrap (i + 2)) after final",
+            b"`argvVisitsRun`",
+            b"RewriteNoOccurrence",
+        )
+
     def test_measure_empty_exit(self):
         self.reject_fragment(
             "MeasureBlock.antt",

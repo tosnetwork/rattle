@@ -1158,5 +1158,28 @@ so the same state supplies the byte budget and conversion handoff.
 
 This trace uses the measureOne memory projection and fixed instruction
 templates. It does not execute a linked instruction stream recursively.
-The single-call claim separately checks linked bytes. The order of
-argv visits and the allocation path still need independent proofs.
+The single-call claim separately checks linked bytes. The
+argument visit order is covered below. The allocation path remains open.
+
+### Argument measurement order
+
+[MeasureArgv.antt](MeasureArgv.antt) extends the successful argCount
+case with a supplied Windows argument table at R14. The caller provides
+a nonnegative signed 32-bit argc at RSP + 64 equal to the span count.
+Each eight-byte pointer and its NUL-terminated input must be outside
+the measurement frame and return slots. The strings may alias one
+another and need not be contiguous.
+
+The argvVisits trace starts at index zero. Each comparison reads argc
+from the current memory. For an in-range index it loads the pointer
+at R14 + 8 × RSI and checks the UTF-16 reader after both pushes.
+The increment cannot wrap under the signed count bound. At the exit
+the path branch skips the extra call for an empty list. Otherwise it
+reads the first pointer again from the memory left by the argument
+loop. That step ends in the same measurePrefix memory that starts the
+environment trace. Both parts use the same byte budget and final state.
+
+This projection assumes a valid table from the command-line API.
+It checks visit order and memory effects using fixed instruction
+templates. Per-visit linked fetches and the growing allocation path
+remain separate.

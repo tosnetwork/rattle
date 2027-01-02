@@ -17,14 +17,14 @@ abbrev measureStable : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → Type 0
 measureStable base mem sp =
   (q : ℕ) → (q < sp - 16) ⊎ (sp + 112 ≤ q) → mem q ≡ base q
 
-measurePushStable : (entry sp cursor : ℕ) (mem : ℕ → ℕ)
-  → 16 ≤ sp → measureStable mem (measurePush measureEnv entry sp cursor mem) sp
-measurePushStable entry sp cursor mem low q away =
-  let saved = measureSave measureEnv sp cursor mem in
-  let outer = stored 8 (sp - 8) (entry + measureBack measureEnv) saved in
+measurePushStable : (site : MeasureSite) (entry sp cursor : ℕ) (mem : ℕ → ℕ)
+  → 16 ≤ sp → measureStable mem (measurePush site entry sp cursor mem) sp
+measurePushStable site entry sp cursor mem low q away =
+  let saved = measureSave site sp cursor mem in
+  let outer = stored 8 (sp - 8) (entry + measureBack site) saved in
   (stored_writes 8 (sp - 16) (entry + 1339) outer).keeps q omega
-    ∙ (stored_writes 8 (sp - 8) (entry + measureBack measureEnv) saved).keeps q omega
-    ∙ measureSaveKeeps measureEnv sp cursor mem q omega
+    ∙ (stored_writes 8 (sp - 8) (entry + measureBack site) saved).keeps q omega
+    ∙ measureSaveKeeps site sp cursor mem q omega
 
 measureOneStable : (site : MeasureSite) (entry sp cursor : ℕ) (cs : List ArgPoint) (mem : ℕ → ℕ)
   → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → measureStable mem (measureOne site entry sp cursor cs mem) sp
@@ -79,7 +79,7 @@ measureVisitsRun base (s ∷ rest) entry sp pos n mem cursors block apart stable
   let pushed = measurePush measureEnv entry sp pos mem in
   let live : argSameSpan base pushed s.start s.end =
     λ q lo hi. let away : (q < sp - 16) ⊎ (sp + 112 ≤ q) = omega only (lo, hi, apart.0) in
-      measurePushStable entry sp pos mem low q away ∙ stable q away in
+      measurePushStable measureEnv entry sp pos mem low q away ∙ stable q away in
   let first = argSourceSame s.units base pushed s.start s.end s.source live in
   let read = readerRun cs pushed s.start s.end s.fits
     (λ q lo hi. rw (live q lo hi) (s.byteBound q lo hi))
