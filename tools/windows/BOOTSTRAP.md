@@ -102,6 +102,15 @@ the bank example in Dev, explicit `--baseline` and `-O3` modes with target check
 copy includes an explicit Windows target declaration. Each program must
 exit successfully with the exact expected output.
 
+Stage 3 also runs two [release cases from olekspa](https://github.com/olekspa/rattle-windows-compiler/blob/86829d4c5edf4d41204daf241c6f27cffdc5005c/port/bootstrap/check_release.py#L19-L33)
+through the Windows build command with `-O3 --no-fallback`. The single
+crate must return 42 and the call through a nested module in another
+crate must return 73. Both must be silent and use the pinned runtime.
+Switching each response file to Baseline must reject the flag and
+preserve an existing output. The flag rejects whole-program retries.
+Individual optimizations may still decline functions. These unproved
+checks do not certify the executable or the seed.
+
 The PE layout test checks the console layout, entry
 point, permissions, import descriptors and address tables. The runtime
 initializes its own pointers. This layout has no base relocation directory.
