@@ -412,3 +412,24 @@ measureCall s entry room user =
   let clear : bit_xor low low % 2 ^ 32 ≡ 0 = rw (bit_xor_self low) refl in
   let dest : displace (entry + 1339) 6 ≡ entry + 1345 = omega in
   ((rw dest user, room), dest, clear, refl, omega, refl)
+
+abbrev pub measureInvoke : Core → ℕ → ℕ → Core
+measureInvoke s next disp = execute (Relative Call disp) next 0 s
+
+abbrev pub measureInvoked : Core → ℕ → ℕ → ℕ → Type 0
+measureInvoked s next disp target =
+  let call = Relative Call disp in
+  let entered = measureInvoke s next disp in
+  CanExecute call next s
+    × (destination call next s ≡ target)
+    × (entered.register Rsp + 8 ≡ s.register Rsp)
+    × (entered.register Rcx ≡ s.register Rcx)
+    × (entered.bytes ≡ stored 8 (s.register Rsp - 8) next s.bytes)
+
+pub measureInvokeRun : (s : Core) (next disp target : ℕ)
+  → 8 ≤ s.register Rsp → next + disp ≡ target → target < 2 ^ 47
+  → disp < 2 ^ 31 → measureInvoked s next disp target
+unfolding sign_extend
+measureInvokeRun s next disp target room reaches user small =
+  let dest : displace next disp ≡ target = grind in
+  ((rw dest user, room), dest, omega, refl, refl)
