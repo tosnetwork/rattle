@@ -19,7 +19,7 @@ def sites(dispatch):
     return [*range(dispatch - 7, dispatch + 29), *range(dispatch + 175, dispatch + 179)]
 
 
-def projection(index, dispatch):
+def projection(index, dispatch, iat):
     checks = " &&\n    ".join(
         f"eqb (mem (b + {dispatch + start + k})) {value}"
         for start, block in FIXED.items()
@@ -65,4 +65,27 @@ exitStack{index} : (blocks sp b size : ℕ)
     × ((b + size ≤ sp - 8) ⊎ (sp + 448 ≤ b))
 exitStack{index} blocks sp b size room bound apart frame =
   (omega, omega, omega, omega)
+
+-- Keep only the two startup words live across the intervening program.
+abbrev tlsSnapshot{index} : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → Type 0
+tlsSnapshot{index} initial current b gs raw top =
+  let after = tls_mem little initial (b + {iat}) gs raw top in
+  let cell = b + {iat} - 8 in
+  let addr = tls_slot gs raw in
+  (i : ℕ) → i < 8 →
+    (current (cell + i) ≡ after (cell + i)) × (current (addr + i) ≡ after (addr + i))
+
+exitTls{index} : (initial current : ℕ → ℕ) (b gs raw top : ℕ)
+  → b + sample{index}.size ≤ 2 ^ 47 → gs + 5760 ≤ 18446744073709551616
+  → separate_teb sample{index} b gs → normalized raw < 64 → top < 18446744073709551616
+  → tlsSnapshot{index} initial current b gs raw top
+  → (readWord 8 (b + sample{index}.imports + 8) current ≡ normalized raw)
+    × (readWord 8 (tls_slot gs raw) current ≡ top)
+exitTls{index} initial current b gs raw top fits mapped sep small bound stable =
+  let writes = commit{index} initial b gs raw top (omega only fits) mapped sep small in
+  let cell : b + sample{index}.imports + 8 ≡ b + {iat} - 8 = omega in
+  (rw cell (little_word (b + {iat} - 8) (normalized raw) current (omega only small)
+      (λ i valid. (stable i valid).0 ∙ (writes i valid).1)),
+   little_word (tls_slot gs raw) top current bound
+      (λ i valid. (stable i valid).1 ∙ (writes i valid).2))
 """

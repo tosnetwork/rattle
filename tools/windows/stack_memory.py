@@ -49,7 +49,7 @@ def stack_source():
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from native.Nat use div-add-mod, div-div-eq-div-mul, mul_assoc, pow-succ'
+from native.Nat use add-zero, div-one, mod-mod, div-add-mod, div-div-eq-div-mul, mul_assoc, pow-succ'
 from std.Bool use Bool, cond, false, true
 from std.Logic use ◌⊎◌
 from std.Path use ap, refl, ◌∙◌, ◌≡◌

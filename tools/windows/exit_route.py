@@ -146,7 +146,7 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         )
         evidence = f", ap (λ c. permittedExit c.1.0 ({regs}).1.1 {observed}) decoded ∙ ap (λ r. permittedExit 18446744073709551615 r.1.1 {observed}) transfer ∙ observedExit"
     return f"""
-{dispatch_entry.projection(index, dispatch)}
+{dispatch_entry.projection(index, dispatch, iat)}
 {dispatch_spills.projection(data, index, dispatch, iat + slot)}
 abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
 exitRegs{index} mem b rax =
@@ -202,13 +202,13 @@ exitRequest{index} : (b : ℕ) {parameters}
        (b + sample{index}.size ≤ sp) ⊎ (sp + 448 ≤ b)
        → spillTrace{index} {memory} file b sp regs
          × branchTrace{index} (afterSaves{index} {memory} sp regs) b ({regs}).1.0)
-    × ((gs tls blocks : ℕ) (regs : ℕ → ℕ) →
+    × ((initial : ℕ → ℕ) (gs raw blocks : ℕ) (regs : ℕ → ℕ) →
        let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
-       tls < 64 → gs + 5760 ≤ 18446744073709551616
+       normalized raw < 64 → gs + 5760 ≤ 18446744073709551616
+       → separate_teb sample{index} b gs
        → 32 < blocks → 16 * blocks < 18446744073709551616
        → (b + sample{index}.size + 520 ≤ 16 * blocks) ⊎ (16 * blocks ≤ b)
-       → readWord 8 (b + sample{index}.imports + 8) {memory} ≡ tls
-       → readWord 8 (gs + 5248 + 8 * tls) {memory} ≡ 16 * blocks - 64
+       → tlsSnapshot{index} initial {memory} b gs raw (16 * blocks - 64)
        → ExitPush (afterSaves{index} {memory} sp regs) sp
            (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement))
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
@@ -240,10 +240,12 @@ exitRequest{index} b {binders} spills branches =
      let saved = spillRun{index} {memory} file b sp regs separate readExit spills in
      (saved, exitChoice{index} (afterSaves{index} {memory} sp regs) file b
        ({regs}).1.0 saved.1 branches (ap (λ r. r.1.0) transfer))),
-   (λ gs tls blocks regs small gsBound room bound separate slot stack.
+   (λ initial gs raw blocks regs small gsBound sep room bound separate stable.
      let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
-     let frame = dispatchStack{index} {memory} gs (b + sample{index}.imports) tls
-       (16 * blocks - 64) small gsBound (omega only room) slot stack in
+     let words = exitTls{index} initial {memory} b gs raw (16 * blocks - 64)
+       fits gsBound sep small (omega only bound) stable in
+     let frame = dispatchStack{index} {memory} gs (b + sample{index}.imports) (normalized raw)
+       (16 * blocks - 64) small gsBound (omega only room) words.0 words.1 in
      let depth : sp + 448 ≡ 16 * blocks - 64 =
        ap (λ p. (dispatchFrame{index} {memory} gs p.1).0 + 448) base ∙ frame.1 in
      let layout = exitStack{index} blocks sp b sample{index}.size room bound separate depth in
