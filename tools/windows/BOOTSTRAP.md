@@ -7,6 +7,27 @@ Use an isolated Windows x64 test machine with no credentials, Git for Windows,
 This branch tests a compiler that cannot issue a proof verdict. Keep its
 outputs separate from releases and verified Linux builds.
 
+## Check direct imports against the Windows SDK
+
+The [link workflow](../../.github/workflows/windows-links.yml) adapts
+[OpenRattle's SDK checks](https://github.com/openrattleorg/rattle/blob/5d5a6c028b/rattle/library/std/windows-sdk/check.py)
+to the Windows x64 runtime. From `tools/windows` on a Windows x64 host
+with the Windows SDK, run these commands in an x64 Visual Studio Developer PowerShell.
+
+```powershell
+python -B -m unittest -v test_sdk
+python -B check_sdk.py "$env:TEMP/sdk.inc"
+cl /nologo /std:c++17 /EHsc /W4 /WX /I "$env:TEMP" runtime/test_sdk.cpp "/Fo$env:TEMP/sdk.obj" "/Fe$env:TEMP/sdk.exe"
+& "$env:TEMP/sdk.exe"
+```
+
+The check resolves all 60 direct imports from system DLLs. For 42 C
+call signatures it checks argument count, scalar width and signedness,
+pointer category and non-void pointee size. Enum parameters use their
+width. LARGE_INTEGER by value uses the signed 64-bit calling convention.
+Assembly-only imports get export checks. Dynamically resolved functions,
+struct field offsets, pointer contents and API behavior are outside this check.
+
 ## Reproduce the experiment
 
 Start in a fresh checkout of the experiment commit. The
