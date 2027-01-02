@@ -724,7 +724,11 @@ argCount{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
             × (readWord 8 (sp + 80) done.bytes ≡ n)
             × (◌≡◌ {{A = List ℕ}} [ {jump} ] [ {final} ])
             × (353 + 593 ≡ 946)
-            × envHandoff s (p.base + {entry}) n)
+            × envHandoff s (p.base + {entry}) n
+            × ((cursors : ℕ → ℕ) (args : ArgStrings)
+              → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → p.base + {entry} + 1532 < 2 ^ 47
+              → argBudget args (argDecodeAll saved.bytes spans) < 2 ^ 64
+              → measuredHandoff s (p.base + {entry}) cursors args (argDecodeAll saved.bytes spans)))
 argCount{index} room source p d a enough calls s stable {params} space fits apart =
   let loaded = argFetch{index} room source p d a enough calls in
   let sp = s.register StoreSp in
@@ -740,7 +744,10 @@ argCount{index} room source p d a enough calls s stable {params} space fits apar
         (envCountRun saved.bytes spans (s.register StoreAx) (saved.register StoreCx) n
           block (omega only effect.0) small),
         frame.0, frame.1, rw ({suffix}) argCount{index}Jump, refl,
-        envTransfer s (p.base + {entry}) n space fits small))
+        envTransfer s (p.base + {entry}) n space fits small,
+        λ cursors args low high user bound.
+          measureTransfer s (p.base + {entry}) cursors args (argDecodeAll saved.bytes spans)
+            low high user bound (envTransfer s (p.base + {entry}) n space fits small)))
 """
 
 

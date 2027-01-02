@@ -704,6 +704,58 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
+    def test_measure_missing_nul(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "measureAx [] acc = (widthResult widthCode 0 acc).2",
+            "measureAx [] acc = acc",
+            b"`measureAxRun`",
+            b"TypeMismatch",
+        )
+
+    def test_measure_write_guard(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "widthGuard widthCode 0 limit step.1",
+            "widthGuard widthCode 1 limit step.1",
+            b"`measureAxRun`",
+            b"TypeMismatch",
+        )
+
+    def test_measure_total_slot(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "encodeWrap (sp - 8 + 112)",
+            "encodeWrap (sp - 8 + 111)",
+            b"`measureOneRun`",
+        )
+
+    def test_measure_save_overlap(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "stored 8 (sp + 96) cursor mem",
+            "stored 8 (sp + 87) cursor mem",
+            b"`measureSaveKeeps`",
+            b"TypeMismatch",
+        )
+
+    def test_measure_path_missing(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "measureCopy (cs ∷ rest) = [ cs ]",
+            "measureCopy (cs ∷ rest) = []",
+            b"`measureCopySize`",
+        )
+
+    def test_measure_inner_return(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "stored 8 (sp - 16) (entry + 1339) outer",
+            "stored 8 (sp - 16) (entry + 1338) outer",
+            b"`measureOneRun`",
+            b"TypeMismatch",
+        )
+
     def test_begin_pointer(self):
         self.reject_reader(440, 80, b"`argBegin0Code`")
 

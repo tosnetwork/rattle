@@ -1058,3 +1058,30 @@ bytes. Under this condition and separation of the argv terminator,
 RCX recovers the API pointer and RSI selects the first gate using
 the proven count. The API contract, preservation by the intervening
 code and validity of the block after conversion writes remain open.
+
+### Measurement writes between counting and conversion
+
+[MeasureFrame.antt](MeasureFrame.antt) projects the memory effects
+of the measurement pass. It starts with the zero store to RSP + 104,
+visits each argument, measures argv[0] a second time if present, then
+visits each environment entry. Each environment call saves a cursor at
+RSP + 96. Its value is arbitrary for this preservation proof.
+
+Each measure call leaves two return slots below RSP. The outer return
+offset is 976, 996 or 1021. The inner return offset is 1339. The model
+reads both addresses back, adds the measured size at the callee's
+RSP + 112, and proves that all sixteen bytes of the environment pointer
+and count survive. With a representable total, the final word equals
+argBudget. The measuredHandoff claim consequently only requires
+preservation from the measured state through allocation and conversion.
+
+The count-only accumulator uses the projected width instructions
+at each character. With R8 zero the guard branches over the stores
+regardless of R9. Nonzero points return to the reader. The final zero
+adds one to RAX and reaches RET. The proof bounds the actual sum of
+the widths and includes the terminator in the returned size.
+
+This projection takes decoded strings in the stated visit order and
+uses the fixed width and return templates. Binding each visit to the
+live machine state, including initialization of R8, and verifying
+the API effects on the growing allocation path remain open.
