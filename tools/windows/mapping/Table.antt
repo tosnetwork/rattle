@@ -62,11 +62,36 @@ argTableContents args env table first final =
     × argSlot final (tail + 16) 0
     × argSpells (argPath args) (vars + argSum env) final
 
-argFillCorrect : (args env : ArgStrings) (table first : ℕ) (mem : ℕ → ℕ)
+-- Memory just before the XOR and three tail stores.
+abbrev argBeforeTail : ArgStrings → ArgStrings → ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+argBeforeTail args env table first mem =
+  let sep = table + 8 + 8 * argEntries args in
+  let vars = first + argSum args in
+  let m0 = put8 mem table (little (argEntries args)) in
+  let m1 = argBatch args (table + 8) first m0 argPayload in
+  let m2 = put8 m1 sep (little 0) in
+  let m3 = argBatch env (sep + 8) vars m2 argPayload in
+  m3
+
+-- Only the already initialized pointers and text must match. No initial
+-- value is needed for the three tail slots, alignment gap or path buffer.
+abbrev argPrior : ArgStrings → ArgStrings → ℕ → ℕ → ℕ → Type 0
+argPrior args env table first q =
+  ((table ≤ q) × (q < table + 8 + 8 * argEntries args + 8 + 8 * argEntries env))
+    ⊎ ((first ≤ q) × (q < first + argSum args + argSum env))
+
+-- Accept either the abstract stores or the state of the executed MOVs.
+argFinish : (args env : ArgStrings) (table first : ℕ) (mem m6 : ℕ → ℕ)
   → table + argWords (argEntries args + argEntries env) ≤ first
   → first + argUsed args env < 2 ^ 64
-  → argTableContents args env table first (argFill args env table first mem argPayload)
-argFillCorrect args env table first mem space fits =
+  → let sep = table + 8 + 8 * argEntries args in
+    let tail = sep + 8 + 8 * argEntries env in
+    argSlot m6 tail 0 → argSlot m6 (tail + 8) 0 → argSlot m6 (tail + 16) 0
+    → ((q : ℕ) → argPrior args env table first q
+        → (q < tail) ⊎ (tail + 24 ≤ q) → m6 q ≡ argBeforeTail args env table first mem q)
+    → argTableContents args env table first
+        (argWrite (argPath args) (first + argSum args + argSum env) m6 argPayload)
+argFinish args env table first mem m6 space fits zeroA zeroB zeroC keep =
   let sep = table + 8 + 8 * argEntries args in
   let tail = sep + 8 + 8 * argEntries env in
   let vars = first + argSum args in
@@ -75,21 +100,15 @@ argFillCorrect args env table first mem space fits =
   let m1 = argBatch args (table + 8) first m0 argPayload in
   let m2 = put8 m1 sep (little 0) in
   let m3 = argBatch env (sep + 8) vars m2 argPayload in
-  let m4 = put8 m3 tail (little 0) in
-  let m5 = put8 m4 (tail + 8) (little 0) in
-  let m6 = put8 m5 (tail + 16) (little 0) in
   let final = argWrite (argPath args) path m6 argPayload in
   let pathKeeps = argWriteOutside (argPath args) path m6 argPayload in
-  let z2 = put8_outside m5 (tail + 16) (little 0) in
-  let z1 = put8_outside m4 (tail + 8) (little 0) in
-  let z0 = put8_outside m3 tail (little 0) in
   let envKeeps = argBatchOutside env (sep + 8) vars m2 argPayload in
-  let earlier : (q : ℕ) → q < tail → final q ≡ m3 q =
-    λ q low. pathKeeps q (inl omega) ∙ z2 q (inl omega) ∙ z1 q (inl omega) ∙ z0 q (inl low) in
+  let earlier : (q : ℕ) → table ≤ q → q < tail → final q ≡ m3 q =
+    λ q lo low. pathKeeps q (inl omega) ∙ keep q (inl (lo, low)) (inl low) in
   let text : argSameSpan m3 final first path =
-    λ q lo hi. pathKeeps q (inl hi) ∙ z2 q (inr omega) ∙ z1 q (inr omega) ∙ z0 q (inr omega) in
+    λ q lo hi. pathKeeps q (inl hi) ∙ keep q (inr (lo, hi)) (inr omega) in
   let leading : argSameSpan m1 final table sep =
-    λ q lo hi. earlier q omega ∙ envKeeps q (inl omega) (inl omega)
+    λ q lo hi. earlier q lo omega ∙ envKeeps q (inl omega) (inl omega)
       ∙ put8_outside m1 sep (little 0) q (inl hi) in
   let argv : argSameSpan m1 final first vars =
     λ q lo hi. text q lo omega ∙ envKeeps q (inr omega) (inl hi)
@@ -99,19 +118,42 @@ argFillCorrect args env table first mem space fits =
       ∙ argBatchOutside args (table + 8) first m0 argPayload (table + i) (inl omega) (inl omega)
       ∙ put8_inside mem table (little (argEntries args)) i valid in
   let separator : argSlot final sep 0 =
-    λ i valid. earlier (sep + i) omega ∙ envKeeps (sep + i) (inl omega) (inl omega)
+    λ i valid. earlier (sep + i) omega omega ∙ envKeeps (sep + i) (inl omega) (inl omega)
       ∙ put8_inside m1 sep (little 0) i valid in
   (omega, count, argBatchContents args (table + 8) first m0 final omega omega
       (λ q lo hi. leading q omega hi) argv,
     separator, argBatchContents env (sep + 8) vars m2 final omega omega
-      (λ q lo hi. earlier q hi) (λ q lo hi. text q omega hi),
-    (λ i valid. pathKeeps (tail + i) (inl omega) ∙ z2 (tail + i) (inl omega)
-      ∙ z1 (tail + i) (inl omega) ∙ put8_inside m3 tail (little 0) i valid),
-    (λ i valid. pathKeeps (tail + 8 + i) (inl omega) ∙ z2 (tail + 8 + i) (inl omega)
-      ∙ put8_inside m4 (tail + 8) (little 0) i valid),
-    (λ i valid. pathKeeps (tail + 16 + i) (inl omega)
-      ∙ put8_inside m5 (tail + 16) (little 0) i valid),
+      (λ q lo hi. earlier q omega hi) (λ q lo hi. text q omega hi),
+    (λ i valid. pathKeeps (tail + i) (inl omega) ∙ zeroA i valid),
+    (λ i valid. pathKeeps (tail + 8 + i) (inl omega) ∙ zeroB i valid),
+    (λ i valid. pathKeeps (tail + 16 + i) (inl omega) ∙ zeroC i valid),
     argStringCorrect (argPath args) path m6)
+
+argFillCorrect : (args env : ArgStrings) (table first : ℕ) (mem : ℕ → ℕ)
+  → table + argWords (argEntries args + argEntries env) ≤ first
+  → first + argUsed args env < 2 ^ 64
+  → argTableContents args env table first (argFill args env table first mem argPayload)
+argFillCorrect args env table first mem space fits =
+  let sep = table + 8 + 8 * argEntries args in
+  let tail = sep + 8 + 8 * argEntries env in
+  let vars = first + argSum args in
+  let m0 = put8 mem table (little (argEntries args)) in
+  let m1 = argBatch args (table + 8) first m0 argPayload in
+  let m2 = put8 m1 sep (little 0) in
+  let m3 = argBatch env (sep + 8) vars m2 argPayload in
+  let m4 = put8 m3 tail (little 0) in
+  let m5 = put8 m4 (tail + 8) (little 0) in
+  let m6 = put8 m5 (tail + 16) (little 0) in
+  let z2 = put8_outside m5 (tail + 16) (little 0) in
+  let z1 = put8_outside m4 (tail + 8) (little 0) in
+  let z0 = put8_outside m3 tail (little 0) in
+  argFinish args env table first mem m6 space fits
+    (λ i valid. z2 (tail + i) (inl omega) ∙ z1 (tail + i) (inl omega)
+      ∙ put8_inside m3 tail (little 0) i valid)
+    (λ i valid. z2 (tail + 8 + i) (inl omega)
+      ∙ put8_inside m4 (tail + 8) (little 0) i valid)
+    (λ i valid. put8_inside m5 (tail + 16) (little 0) i valid)
+    (λ q live out. z2 q omega ∙ z1 q omega ∙ z0 q omega)
 
 -- Instantiate the result at the actual table and string offsets chosen
 -- by either allocation path. The same snapshot supplies both input lists.

@@ -293,3 +293,20 @@ class WinCallTests(unittest.TestCase):
     def test_tail_xor_opcode(self):
         # OR EAX, EAX preserves the low 32 bits instead of clearing it.
         self.reject_store(482, 0x09, b"`argClear0Decode`")
+
+    def test_tail_cursor_stride(self):
+        self.reject_fragment(
+            "StoreBridge.antt",
+            "argCursor rest (ptr + 8)",
+            "argCursor rest (ptr + 7)",
+            b"`argCursorEnd`",
+        )
+
+    def test_tail_permission_gap(self):
+        # A writable region ending before the table cannot cover its stores.
+        self.reject_fragment(
+            "StoreBridge.antt",
+            "q < base + argTotal n size → writable",
+            "q < base + 65011712 → writable",
+            b"`argTailRoom`",
+        )
