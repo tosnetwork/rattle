@@ -575,3 +575,26 @@ unchanged before GetCommandLineW. The checks assume a matching input
 file and successful allocation. They do not prove instruction execution,
 the measured lengths, API effects or actual string writes. Mutation
 tests change the rounding constants for strings and pointers separately.
+
+### Counting and writing one argument
+
+[Encoding.antt](Encoding.antt) models a NUL-terminated string as a list
+of nonzero code points after UTF-16 decoding. It proves that combining a
+high and low surrogate produces a four-byte code point, and that an
+isolated surrogate takes three bytes. Both passes use the width thresholds
+128, 2048 and 65536. The measured count includes the terminator.
+
+For any list, the guarded cursor reaches the measured end if enough
+space remains and returns zero otherwise. On success, a separate memory
+model writes each character's interval and a final zero. For arbitrary
+payload bytes it preserves every byte before the destination and every
+byte from the measured end onward. Given the placement assumptions and
+a prefix plus current measurement within the budget, argConversion
+proves capacity and preservation below the string region and at or above
+its limit, including the pointer table and disjoint image and TLS cells.
+
+The optional WinCall checks also cover entry offsets 1331–1536, from
+measure through the encoder's prefix table. The proof does not derive
+the decoded list from Windows memory, specify the nonzero payload bytes,
+model scratch writes or show that all strings together meet the budget.
+Instruction execution and stability of inputs between passes remain open.
