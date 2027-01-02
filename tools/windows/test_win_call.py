@@ -467,7 +467,7 @@ class WinCallTests(unittest.TestCase):
 
     def test_encoder_outer_overlap(self):
         self.reject_fragment(
-            "WidthStep.antt",
+            "ScratchLoop.antt",
             "s.register StoreSp + 16 ≤ s.register Store13",
             "s.register StoreSp + 15 ≤ s.register Store13",
             b"`encodeToCaller`",
@@ -475,7 +475,7 @@ class WinCallTests(unittest.TestCase):
 
     def test_encoder_saved_target(self):
         self.reject_fragment(
-            "WidthStep.antt",
+            "ScratchLoop.antt",
             "s.bytes ≡ entry + 590",
             "s.bytes ≡ entry + 591",
             b"`encodeToCaller`",
@@ -530,4 +530,22 @@ class WinCallTests(unittest.TestCase):
             "dst + width ≤ sp - 8",
             "dst + width ≤ sp - 7",
             b"`scratchRestore`",
+        )
+
+    def test_scratch_loop_prefix(self):
+        self.reject_fragment(
+            "ScratchLoop.antt",
+            "scratchLoop cs sp next limit total written",
+            "scratchLoop cs sp next limit total mem",
+            b"`scratchRefines`",
+            b"TypeMismatch",
+        )
+
+    def test_scratch_loop_slot(self):
+        self.reject_fragment(
+            "ScratchLoop.antt",
+            "(limit ≤ s.register StoreSp - 8)",
+            "(limit ≤ s.register StoreSp - 7)",
+            b"`scratchOutside`",
+            b"TypeMismatch",
         )

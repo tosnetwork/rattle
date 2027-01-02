@@ -869,8 +869,8 @@ Success requires a user address in the second slot. Failure discards it.
 
 This composition uses the measured size to select the return site.
 It assumes the register setup before CALL and the write-mode loop
-summary. Stack access permissions, temporary pushes and execution of
-the intervening encoder instructions remain separate.
+summary with temporary writes described below. Stack access permissions
+and individual instruction effects remain separate.
 
 ### Temporary width slot and descending byte stores
 
@@ -888,5 +888,26 @@ the checked code and table. Outside those two write ranges the memory
 is unchanged. The eight bytes left by PUSH remain in memory after POP.
 
 This is a single-character projection using argPayload for byte values.
-The shift and mask instructions, access permissions and propagation of
-temporary writes through the complete loop remain to be connected.
+The shift and mask instructions and actual access permissions remain
+to be connected.
+
+### Scratch writes across the loop
+
+[ScratchLoop.antt](ScratchLoop.antt) threads the memory from each
+successful character through the rest of the write-mode loop. A failed
+guard leaves memory alone and returns zero. Each completed character,
+including the NUL, overwrites the temporary eight-byte slot.
+
+For every address outside the slot the proof compares the final byte
+with encodeLoop. It also proves equality of the two counts. The
+induction allows the initial memories to differ at other addresses.
+The examples check an empty string, a three-byte character with and
+without space for its NUL, and failure before the first write.
+
+The linked argEnd claim now uses scratchState for both RET sites and
+the state entering convert. Before CALL it requires room for two
+pushes. The output must miss the scratch slot and both saved addresses.
+The return sequence must miss the two pushed slots. These bounds
+protect the instruction bytes and both return addresses on success
+and on partial writes. Decoded points and payload values still come
+from the higher-level model.
