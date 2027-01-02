@@ -1023,3 +1023,13 @@ The proof checks the gate bytes again after the writes. A count of one
 exits on this next test. A larger count selects the next entry.
 This proves one iteration given a valid span. It does not establish
 that all remaining entries have valid spans.
+
+### Loading the environment frame
+
+The argBegin claim starts at entry + 425 before the argv separator
+store. The eight-byte store must miss the next instructions and both
+frame words. The claim reads the remaining instructions from the
+post-store memory, proves that RDI advances by eight without wrapping,
+and binds RCX and RSI to the original words at RSP + 72 and RSP + 80.
+The loaded count selects the exit or conversion branch of argGate.
+This step assumes the frame already contains the two words.

@@ -709,6 +709,20 @@ def reader_claim(data, index, entry):
     input_proofs = ",\n      ".join(
         f"{fetch(i)[1]} ∙ loaded {i} (inl (omega, omega)) ∙ c{i}" for i in offsets
     )
+    begin = entry + 425
+    begin_raw = data[begin : begin + 21]
+    begin_source = "".join(
+        f"  → source.byte {begin + i} ≡ {v}\n" for i, v in enumerate(begin_raw)
+    )
+    begin_params = " ".join(f"z{i}" for i in range(21))
+    begin_reads = ", ".join(
+        f"{'s' if i < 7 else 'caller'}.bytes (p.base + {begin + i})" for i in range(21)
+    )
+    begin_proofs = ",\n      ".join(
+        ("" if i < 7 else f"reads.4 (p.base + {begin + i}) omega ∙ ")
+        + f"stable {425 + i} omega omega ∙ loaded {425 + i} (inl (omega, omega)) ∙ z{i}"
+        for i in range(21)
+    )
     gate = entry + 446
     gate_raw = data[gate : gate + 5]
     gate_source = "".join(
@@ -779,6 +793,47 @@ argGate{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
 argGate{index} room source p d a enough calls caller atCaller {gate_params} =
   let loaded = argFetch{index} room source p d a enough calls in
   (rw ({gate_proofs}) argGate{index}Code, λ empty. rw empty envGateDone, envGateMore _)
+
+argBegin{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, begin_raw))} ]
+    [ 0x48, 0xc7, 7, 0, 0, 0, 0, 0x48, 0x83, 0xc7, 8,
+      0x48, 0x8b, 0x4c, 0x24, 72, 0x48, 0x8b, 0x74, 0x24, 80 ]
+argBegin{index}Code = refl
+
+argBegin{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → 425 ≤ i → i < 451 → s.bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+{begin_source}{gate_source}  → let sp = s.register StoreSp in
+    let di = s.register StoreDi in
+    let caller = envBegin s (p.base + {entry}) in
+    let n = readWord 8 (sp + 80) s.bytes in
+    sp + 88 ≤ 2 ^ 64 → di + 8 < 2 ^ 64
+    → (di + 8 ≤ sp + 72) ⊎ (sp + 88 ≤ di)
+    → (di + 8 ≤ p.base + {begin + 7}) ⊎ (p.base + {gate + 5} ≤ di)
+    → (◌≡◌ {{A = List ℕ}} [ {begin_reads} ]
+       [ 0x48, 0xc7, 7, 0, 0, 0, 0, 0x48, 0x83, 0xc7, 8,
+         0x48, 0x8b, 0x4c, 0x24, 72, 0x48, 0x8b, 0x74, 0x24, 80 ])
+      × (caller.register StoreCx ≡ readWord 8 (sp + 72) s.bytes)
+      × (caller.register StoreSi ≡ n)
+      × (caller.register StoreDi ≡ di + 8)
+      × (caller.register StoreSp ≡ sp)
+      × (◌≡◌ {{A = List ℕ}} [ {gate_reads} ] envGateCode)
+      × (n ≡ 0 → envGate (caller.register StoreSi) ≡ 482)
+      × (0 < n → envGate (caller.register StoreSi) ≡ 451)
+argBegin{index} room source p d a enough calls s stable {begin_params} {gate_params} frame fits slots code =
+  let sp = s.register StoreSp in
+  let caller = envBegin s (p.base + {entry}) in
+  let loaded = argFetch{index} room source p d a enough calls in
+  let reads = envBeginReads s (p.base + {entry}) frame fits in
+  let gate = argGate{index} room source p d a enough calls caller
+    (λ i low high. reads.4 (p.base + ({entry} + i)) omega ∙ stable i omega high) {gate_params} in
+  let ptr = reads.0 ∙ load_cong 8 (sp + 72) (sp + 72) s.bytes caller.bytes
+    (λ i ok. ap (◌% 256) (reads.4 (sp + 72 + i) omega)) in
+  let n = reads.1 ∙ load_cong 8 (sp + 80) (sp + 80) s.bytes caller.bytes
+    (λ i ok. ap (◌% 256) (reads.4 (sp + 80 + i) omega)) in
+  (rw ({begin_proofs}) argBegin{index}Code, ptr, n, reads.2, reads.3, gate.0,
+     λ empty. gate.1 (n ∙ empty), λ more. gate.2 (omega only (n, more)))
 
 argEnv{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, env_bytes))} ] envCode
 argEnv{index}Code = refl

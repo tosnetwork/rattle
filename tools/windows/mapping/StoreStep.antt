@@ -335,3 +335,25 @@ convertFinish s pc = execute Ret (pc + 9) 0 (convertAdd s)
 abbrev pub envReload : Core → ℕ → Core
 envReload s entry =
   execute (Mov Rcx (Mem (record { base = Rsp; offset = pos 96 }))) (entry + 466) 0 s
+
+-- Write the argv separator and move to the first environment slot.
+abbrev pub envBegin : Core → ℕ → Core
+envBegin s entry =
+  let advanced = advanceDi (tableStep tableZero (entry + 432) s) in
+  let cursor = execute (Mov Rcx (Mem (record { base = Rsp; offset = pos 72 }))) (entry + 441) 0 advanced in
+  execute (Mov Rsi (Mem (record { base = Rsp; offset = pos 80 }))) (entry + 446) 0 cursor
+
+pub envBeginReads : (s : Core) (entry : ℕ)
+  → s.register Rsp + 88 ≤ 2 ^ 64 → s.register Rdi + 8 < 2 ^ 64
+  → let next = envBegin s entry in
+    (next.register Rcx ≡ load 8 (s.register Rsp + 72) next.bytes)
+    × (next.register Rsi ≡ load 8 (s.register Rsp + 80) next.bytes)
+    × (next.register Rdi ≡ s.register Rdi + 8)
+    × (next.register Rsp ≡ s.register Rsp)
+    × ((q : ℕ) → (q < s.register Rdi) ⊎ (s.register Rdi + 8 ≤ q) → next.bytes q ≡ s.bytes q)
+envBeginReads s entry room fits =
+  let ptr : wrap (s.register Rsp + 72) ≡ s.register Rsp + 72 = omega in
+  let count : wrap (s.register Rsp + 80) ≡ s.register Rsp + 80 = omega in
+  let write = tableEffect tableZero (entry + 432) s omega in
+  (rw ptr refl, rw count refl, nextDiFits _ fits, refl,
+    λ q out. write.2 q ∙ (stored_writes 8 (s.register Rdi + 0) 0 s.bytes).keeps q omega)
