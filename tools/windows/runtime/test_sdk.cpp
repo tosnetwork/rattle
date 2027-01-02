@@ -21,7 +21,8 @@ template <class Local, class Sdk> constexpr bool compatible() {
     else
       return sizeof(P) == sizeof(Q);
   } else if constexpr (std::is_same_v<Sdk, LARGE_INTEGER>) {
-    return std::is_signed_v<Local> && sizeof(Local) == sizeof(Sdk);
+    return std::is_integral_v<Local> && std::is_signed_v<Local> &&
+           sizeof(Local) == sizeof(Sdk);
   } else {
     return std::is_integral_v<Local> &&
            (std::is_integral_v<Sdk> || std::is_enum_v<Sdk>) &&
@@ -43,6 +44,7 @@ constexpr bool matches(R(WINAPI *)(A...), S(WINAPI *)(B...)) {
 // pointer outputs or argument counts when changing the comparison rules.
 static_assert(!compatible<unsigned int, WORD>());
 static_assert(!compatible<int, DWORD>());
+static_assert(!compatible<double, LARGE_INTEGER>());
 static_assert(!compatible<unsigned short *, LPDWORD>());
 static_assert(!matches(static_cast<BOOL(WINAPI *)()>(nullptr), &::CloseHandle));
 
