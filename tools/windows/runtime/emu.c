@@ -903,6 +903,29 @@ static void *file_api(void **iat, struct state *st, const char *name) {
              : 0;
 }
 
+/* Adapted from vromanov/rattle-windows 4ec6f62f81. A read-only handle
+ * lacks the write access FlushFileBuffers requires. Retry by handle so
+ * that a rename cannot redirect the flush to a different file. */
+typedef HANDLE(API *fn_ReOpenFile)(HANDLE, u32, u32, u32);
+static i64 flush_file(void **iat, struct state *st, struct fd *f) {
+  if (CALL(fn_FlushFileBuffers, FlushFileBuffers)(f->handle))
+    return 0;
+  u32 e = CALL(fn_GetLastError, GetLastError)();
+  if (e != 5 || (f->flags & O_ACCMODE))
+    return errno_of(e);
+  fn_ReOpenFile reopen = (fn_ReOpenFile)file_api(iat, st, "ReOpenFile");
+  if (!reopen)
+    return -EACCES;
+  HANDLE writes = reopen(f->handle, GENERIC_WRITE, FILE_SHARE_ALL, 0);
+  if (writes == INVALID_HANDLE)
+    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  i64 result = CALL(fn_FlushFileBuffers, FlushFileBuffers)(writes)
+                   ? 0
+                   : errno_of(CALL(fn_GetLastError, GetLastError)());
+  CALL(fn_CloseHandle, CloseHandle)(writes);
+  return result;
+}
+
 /* std/src/fs/system.rt PATH_BYTES includes a terminating zero. */
 #define LINK_PATH_BYTES 4096
 
@@ -2658,11 +2681,9 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   }
   case 74:
   case 75: /* fsync, fdatasync */
-    if (!(f = fd_of(st, A0)))
+    if (!(f = fd_of(st, A0)) || (f->flags & O_PATH))
       return -EBADF;
-    if (f->kind == K_FILE)
-      CALL(fn_FlushFileBuffers, FlushFileBuffers)(f->handle);
-    return 0;
+    return f->kind == K_FILE ? flush_file(iat, st, f) : 0;
   case 21:
   case 269:
   case 439: { /* access, faccessat, faccessat2 */

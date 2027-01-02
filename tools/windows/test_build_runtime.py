@@ -48,6 +48,12 @@ class RuntimeTests(unittest.TestCase):
     @unittest.skipUnless(
         os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
     )
+    def test_file_flush(self):
+        self.run_mock("test_file_flush")
+
+    @unittest.skipUnless(
+        os.environ.get("STREAM_PAIR_CC"), "set STREAM_PAIR_CC to clang"
+    )
     def test_dir_entry(self):
         self.run_mock("test_dir_entry")
 

@@ -1,5 +1,6 @@
 Rattle
 Copyright 2026 Anthropic PBC
+Copyright 2026 TOS Network
 
 This product includes software developed at Anthropic PBC.
 
@@ -7,3 +8,10 @@ Third-party notices are in rattle/NOTICE, antt/NOTICE.md, antt/mathlib/NOTICE.md
 x86-model/x86/NOTICE (Intel XED, Lean 4, Cephes), x86-model/x86-user/NOTICE (Linux) and
 x86-model/x86-run/NOTICE (SplitMix64), and in the files that those name. Code that is ported from
 other projects lies in the folders named third_party, with its licenses.
+
+The experimental Windows x64 runtime builds on the Windows port by
+Qubitpage (QUBIT PAGE LIMITED), Copyright 2026 Qubitpage, Apache License 2.0.
+Its file flush handling adapts vromanov/rattle-windows commit
+4ec6f62f81a929aef1b2185b2223b1800a2baaec, Copyright 2026 vromanov,
+Apache License 2.0. TOS Network changed the error handling for reopening
+a file and integrated the code with the runtime's module cache.
