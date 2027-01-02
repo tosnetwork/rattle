@@ -1085,3 +1085,18 @@ This projection takes decoded strings in the stated visit order and
 uses the fixed width and return templates. Binding each visit to the
 live machine state, including initialization of R8, and verifying
 the API effects on the growing allocation path remain open.
+
+### Linked measure call
+
+The argMeasureRun claim starts at entry + 1331 with an input span at
+RCX. It checks the eight bytes of XOR R8D,R8D and CALL before the
+stack write. The projected CALL targets entry + 1345 and saves entry
++ 1339. Both the input and the subsequent instruction fetches must
+miss that eight-byte slot. With R8 zero, encode clears EAX, reads the
+terminated span from post-push memory and counts without output writes.
+
+The claim checks the linked reader, width, guard and loop tail templates
+in the post-CALL memory, the return value and restored RSP at the inner
+RET, then the five bytes of the ADD in the resumed memory. It checks one
+call with a caller-supplied valid span. Composing the outer loop visits,
+the ADD and outer RET with the projected pass remains separate.

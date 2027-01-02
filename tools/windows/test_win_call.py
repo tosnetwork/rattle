@@ -704,6 +704,36 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
+    def reject_measure_byte(self, offset, value, claim):
+        from argument_layout import measure_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return measure_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.measure_claim", changed), b"Lib.antt:", claim
+        )
+
+    def test_measure_clear(self):
+        self.reject_measure_byte(1333, 0xC9, b"`argMeasure0_1331`")
+
+    def test_measure_target(self):
+        self.reject_measure_byte(1335, 7, b"`argMeasure0_1331`")
+
+    def test_measure_post_add(self):
+        self.reject_measure_byte(1343, 104, b"`argMeasure0_1339`")
+
+    def test_measure_input_alias(self):
+        self.reject_fragment(
+            "MeasureFrame.antt",
+            "span.end ≤ s.register StoreSp - 8",
+            "span.end ≤ s.register StoreSp - 7",
+            b"`measureRead`",
+        )
+
     def test_measure_missing_nul(self):
         self.reject_fragment(
             "MeasureFrame.antt",

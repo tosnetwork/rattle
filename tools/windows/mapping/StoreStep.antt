@@ -383,3 +383,32 @@ envSaveEffect s entry fits =
   let ptr : wrap (s.register Rsp + 72) ≡ s.register Rsp + 72 = omega in
   let count : wrap (s.register Rsp + 80) ≡ s.register Rsp + 80 = omega in
   (zeroed, refl, rw ptr refl, λ n. rw count refl)
+
+-- The measure helper enters encode in count-only mode. Its own
+-- caller's return address is eight bytes above the inner slot.
+abbrev pub measureEnter : Core → ℕ → Core
+measureEnter s entry =
+  let low = s.register R8 % 2 ^ 32 in
+  let cleared = set_register R8 (bit_xor low low % 2 ^ 32) s in
+  execute (Relative Call 6) (entry + 1339) 0 cleared
+
+abbrev pub measureCalled : Core → ℕ → Type 0
+measureCalled s entry =
+  let low = s.register R8 % 2 ^ 32 in
+  let cleared = set_register R8 (bit_xor low low % 2 ^ 32) s in
+  let inner = measureEnter s entry in
+  CanExecute (Relative Call 6) (entry + 1339) cleared
+    × (destination (Relative Call 6) (entry + 1339) cleared ≡ entry + 1345)
+    × (inner.register R8 ≡ 0)
+    × (inner.register Rcx ≡ s.register Rcx)
+    × (inner.register Rsp + 8 ≡ s.register Rsp)
+    × (inner.bytes ≡ stored 8 (s.register Rsp - 8) (entry + 1339) s.bytes)
+
+pub measureCall : (s : Core) (entry : ℕ)
+  → 8 ≤ s.register Rsp → entry + 1345 < 2 ^ 47 → measureCalled s entry
+unfolding sign_extend
+measureCall s entry room user =
+  let low = s.register R8 % 2 ^ 32 in
+  let clear : bit_xor low low % 2 ^ 32 ≡ 0 = rw (bit_xor_self low) refl in
+  let dest : displace (entry + 1339) 6 ≡ entry + 1345 = omega in
+  ((rw dest user, room), dest, clear, refl, omega, refl)

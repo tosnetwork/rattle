@@ -189,6 +189,7 @@ argFetch{index} room source p d a enough calls i site =
 """
         + table_claims(data, index, entry)
         + reader_claim(data, index, entry)
+        + measure_claim(data, index, entry)
         + width_claim(data, index, entry)
         + end_claim(data, index, entry)
         + scratch_claim(data, index, entry)
@@ -663,6 +664,71 @@ argScratch{index} room source p d a enough calls mem stable {params}
     run.0, run.1, λ i valid. run.2 i valid ∙ ap (λ byte. byte i) (bitsPayloadEq code v fixed bounded),
     run.3)
 """
+
+
+def measure_claim(data, index, entry):
+    """Fetch the measure prologue before CALL and the count path after it."""
+    blocks = (
+        (1331, 8, "[ 0x45, 0x31, 0xc0, 0xe8, 6, 0, 0, 0 ]"),
+        (1345, 2, "[ 0x31, 0xc0 ]"),
+        (1347, 67, "readerCode"),
+        (1414, 56, "widthCode"),
+        (1521, 12, "encodeEndCode"),
+        (1339, 5, "[ 0x48, 1, 0x44, 0x24, 112 ]"),
+    )
+    closed, claims, terms, premises, params = [], [], [], [], []
+    for start, size, template in blocks:
+        offsets = range(start, start + size)
+        raw = data[entry + start : entry + start + size]
+        if len(raw) != size:
+            raise ValueError("truncated measure call")
+        name = f"argMeasure{index}_{start}"
+        closed.append(f"""
+{name} : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] {template}
+{name} = refl
+""")
+        reads, proofs = [], []
+        for i in offsets:
+            q = f"(p.base + {entry + i})"
+            params.append(f"m{i}")
+            premises.append(f"  → source.byte {entry + i} ≡ {data[entry + i]}\n")
+            phase = "s" if start == 1331 else "after" if start == 1339 else "inner"
+            reads.append(f"{phase}.bytes {q}")
+            keep = "" if start == 1331 else f"trace.9 {q} omega ∙ "
+            proofs.append(
+                keep
+                + f"stable {i} omega omega ∙ loaded {i} (inr (inr (omega, omega))) ∙ m{i}"
+            )
+        claims.append(f"      × (◌≡◌ {{A = List ℕ}} [ {', '.join(reads)} ] {template})")
+        terms.append("    rw (" + ",\n      ".join(proofs) + f") {name}")
+    checks = "\n".join(claims)
+    evidence = ",\n".join(terms)
+    return (
+        "".join(closed)
+        + f"""
+argMeasureRun{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → 1331 ≤ i → i < 1533 → s.bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+{"".join(premises)}  → (span : ArgSpan s.bytes)
+  → 8 ≤ s.register StoreSp → p.base + {entry} + 1532 < 2 ^ 47
+  → s.register StoreCx ≡ span.start
+  → (span.end ≤ s.register StoreSp - 8) ⊎ (s.register StoreSp ≤ span.start)
+  → (p.base + {entry + 1533} ≤ s.register StoreSp - 8) ⊎ (s.register StoreSp ≤ p.base + {entry + 1331})
+  → argMeasure (argDecode span.units) < 2 ^ 64
+  → let inner = measureEnter s (p.base + {entry}) in
+    let done = measureDone s (p.base + {entry}) (argDecode span.units) in
+    let after = encoderPop done (p.base + {entry} + 1529) in
+    measureResult s (p.base + {entry}) span
+{checks}
+argMeasureRun{index} room source p d a enough calls s stable {" ".join(params)} span frame user cursor input code fits =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let trace = measureRead s (p.base + {entry}) span frame user cursor input fits in
+  (trace,
+{evidence})
+"""
+    )
 
 
 def env_count_claim(data, index, entry):

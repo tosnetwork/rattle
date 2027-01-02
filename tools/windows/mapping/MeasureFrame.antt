@@ -192,3 +192,57 @@ measureTransfer s entry cursors args env room high user bound transfer =
   let done = envFinish (envSave s entry) entry (argEntries env) in
   let pass = measurePassRun entry (s.register StoreSp) cursors args env done.bytes room high user bound in
   (pass.0, λ later stack same. transfer later stack (λ q lo hi. same q lo hi ∙ pass.1 q lo hi))
+
+-- The source span is supplied before the CALL. In count-only mode
+-- R8 remains zero and the inner return slot is the only write.
+abbrev measureDone : StoreCore → ℕ → List ArgPoint → StoreCore
+measureDone s entry cs =
+  let entered = clearEax (measureEnter s entry) in
+  encodeSet StoreAx (measureAx cs (entered.register StoreAx)) entered
+
+abbrev measureResult : (s : StoreCore) → ℕ → ArgSpan s.bytes → Type 0
+measureResult s entry span =
+  let inner = measureEnter s entry in
+  let entered = clearEax inner in
+  let cs = argDecode span.units in
+  let done = measureDone s entry cs in
+  let after = encoderPop done (entry + 1529) in
+  measureCalled s entry
+    × (entered.register StoreAx ≡ 0)
+    × (entered.register Store8 ≡ 0)
+    × readerTrace readerCode cs entered.bytes (entered.register StoreCx) span.end
+    × measureTrace cs (entered.register StoreAx) (entered.register Store9)
+    × (done.register StoreAx ≡ argMeasure cs)
+    × encoderReturns done (entry + 1529) (entry + 1339)
+    × (after.register StoreSp ≡ s.register StoreSp)
+    × (after.register StoreAx ≡ argMeasure cs)
+    × ((q : ℕ) → (q < s.register StoreSp - 8) ⊎ (s.register StoreSp ≤ q)
+        → after.bytes q ≡ s.bytes q)
+
+measureRead : (s : StoreCore) (entry : ℕ) (span : ArgSpan s.bytes)
+  → 8 ≤ s.register StoreSp → entry + 1532 < 2 ^ 47
+  → s.register StoreCx ≡ span.start
+  → (span.end ≤ s.register StoreSp - 8) ⊎ (s.register StoreSp ≤ span.start)
+  → argMeasure (argDecode span.units) < 2 ^ 64
+  → measureResult s entry span
+measureRead s entry span room user cursor apart fits =
+  let inner = measureEnter s entry in
+  let entered = clearEax inner in
+  let cs = argDecode span.units in
+  let done = measureDone s entry cs in
+  let call = measureCall s entry room omega in
+  let pushed = stored_writes 8 (s.register StoreSp - 8) (entry + 1339) s.bytes in
+  let source = argSourceSame span.units s.bytes entered.bytes span.start span.end span.source
+    (λ q lo hi. pushed.keeps q omega) in
+  let bound : (q : ℕ) → span.start ≤ q → q < span.end → entered.bytes q < 256 =
+    λ q lo hi. rw (pushed.keeps q omega) (span.byteBound q lo hi) in
+  let trace = readerRun cs entered.bytes span.start span.end span.fits bound
+    (argDecodeReads span.units entered.bytes span.start span.end source) in
+  let zeroed = clearResult inner in
+  let count = measureAxRun cs (entered.register StoreAx) (entered.register Store9) omega in
+  let value : done.register StoreAx ≡ argMeasure cs = omega only (zeroed, count.0) in
+  let saved : readWord 8 (done.register StoreSp) done.bytes ≡ entry + 1339 =
+    read_back (s.register StoreSp - 8) (entry + 1339) s.bytes omega in
+  (call, zeroed, call.2, rw cursor trace, count.1, value,
+    encoderReturn done (entry + 1529) (entry + 1339) saved omega, call.4, value,
+    λ q out. pushed.keeps q omega)
