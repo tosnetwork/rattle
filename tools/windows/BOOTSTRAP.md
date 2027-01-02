@@ -541,7 +541,7 @@ once. This can initialize host routing for other processes. It never
 changes the sender's TTL or group membership. Failed setup preserves the
 original send error. A failed retry reports its own error.
 
-Datagram bind, sendto and setsockopt retain the socket across their
+Datagram connect, bind, sendto and setsockopt retain the socket across their
 Winsock calls. A concurrent close frees the descriptor slot for reuse
 but defers closing the native socket until the last such operation returns.
 The descriptor lock protects the active list and is released before I/O.

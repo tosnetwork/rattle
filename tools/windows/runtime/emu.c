@@ -2548,7 +2548,7 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
   int writes = nr == 1 || nr == 20 || ((nr == 296 || nr == 328) && A3 < 0);
   int sockets =
       (nr >= 42 && nr <= 55 && nr != 46 && nr != 47 && nr != 53) || nr == 288;
-  if (nr == 44 || nr == 49 || nr == 54) {
+  if (nr == 42 || nr == 44 || nr == 49 || nr == 54) {
     struct fd copy;
     struct socket_use use;
     CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
