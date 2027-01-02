@@ -909,7 +909,15 @@ argCount{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
             × ((args : ArgStrings) → measureApart saved.bytes spans sp
               → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → p.base + {entry} + 1532 < 2 ^ 47
               → argBudget args (argDecodeAll saved.bytes spans) < 2 ^ 64
-              → measureBlockResult s (p.base + {entry}) args spans))
+              → measureBlockResult s (p.base + {entry}) args spans)
+            × ((argv : List (ArgSpan saved.bytes))
+              → argvInputs saved.bytes argv (s.register Store14) 0 sp
+              → readWord 4 (sp + 64) saved.bytes ≡ argEntries (argDecodeAll saved.bytes argv)
+              → argEntries (argDecodeAll saved.bytes argv) < 2 ^ 31
+              → measureApart saved.bytes spans sp
+              → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → p.base + {entry} + 1532 < 2 ^ 47
+              → argBudget (argDecodeAll saved.bytes argv) (argDecodeAll saved.bytes spans) < 2 ^ 64
+              → argvResult s (p.base + {entry}) argv spans))
 argCount{index} room source p d a enough calls s stable {params} space fits apart =
   let loaded = argFetch{index} room source p d a enough calls in
   let sp = s.register StoreSp in
@@ -930,7 +938,9 @@ argCount{index} room source p d a enough calls s stable {params} space fits apar
           measureTransfer s (p.base + {entry}) cursors args (argDecodeAll saved.bytes spans)
             low high user bound (envTransfer s (p.base + {entry}) n space fits small),
         λ args separate low high user bound.
-          measureBlockRun s (p.base + {entry}) args spans block separate low high user fits small bound))
+          measureBlockRun s (p.base + {entry}) args spans block separate low high user fits small bound,
+        λ argv inputs count limit separate low high user bound.
+          argvRun s (p.base + {entry}) argv spans inputs count limit block separate low high user fits small bound))
 """
 
 

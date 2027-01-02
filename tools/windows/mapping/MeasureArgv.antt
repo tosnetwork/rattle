@@ -1,0 +1,161 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The command-line API supplies an array of pointers, not a packed
+-- environment block. Spans may be shared or out of address order.
+abbrev argvInputs : (base : ℕ → ℕ) → List (ArgSpan base) → ℕ → ℕ → ℕ → Type 0
+argvInputs base [] table i sp = ◌≡◌ {A = ℕ} 0 0
+argvInputs base (s ∷ rest) table i sp =
+  let slot = table + i * 8 in
+  (slot + 8 ≤ 2 ^ 64)
+    × ((slot + 8 ≤ sp - 16) ⊎ (sp + 112 ≤ slot))
+    × (readWord 8 slot base ≡ s.start)
+    × ((s.end ≤ sp - 16) ⊎ (sp + 112 ≤ s.start))
+    × argvInputs base rest table (i + 1) sp
+
+-- MOVSXD reads the low four bytes. A negative argc is outside the
+-- successful API case. JAE compares the index and extended word.
+abbrev argvGate : ℕ → ℕ → ℕ
+argvGate i n =
+  let extended = cond (ltb n (2 ^ 31)) n (n + 2 ^ 64 - 2 ^ 32) in
+  cond (ltb i extended) 967 (967 + 14)
+
+abbrev argvPathGate : ℕ → ℕ
+argvPathGate n = cond (eqb n 0) (988 + 8) 988
+
+abbrev argvStable : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → Type 0
+argvStable base mem sp =
+  measureStable base mem sp × (readWord 4 (sp + 64) mem ≡ readWord 4 (sp + 64) base)
+
+abbrev argvRead : (base : ℕ → ℕ) → ArgSpan base → MeasureSite → ℕ → ℕ → ℕ → (ℕ → ℕ) → Type 0
+argvRead base s site entry sp slot mem =
+  (readWord 8 slot mem ≡ s.start)
+    × readerTrace readerCode (argDecode s.units) (measurePush site entry sp 0 mem) s.start s.end
+
+argvReadRun : (base : ℕ → ℕ) (s : ArgSpan base) (site : MeasureSite)
+  (entry sp slot : ℕ) (mem : ℕ → ℕ)
+  → measureStable base mem sp → 16 ≤ sp
+  → (slot + 8 ≤ sp - 16) ⊎ (sp + 112 ≤ slot)
+  → readWord 8 slot base ≡ s.start
+  → (s.end ≤ sp - 16) ⊎ (sp + 112 ≤ s.start)
+  → argvRead base s site entry sp slot mem
+argvReadRun base s site entry sp slot mem stable low table ptr apart =
+  let pushed = measurePush site entry sp 0 mem in
+  let same : argSameSpan base pushed s.start s.end =
+    λ q lo hi. measurePushStable site entry sp 0 mem low q omega ∙ stable q omega in
+  let src = argSourceSame s.units base pushed s.start s.end s.source same in
+  (load_cong 8 slot slot base mem (λ i ok. ap (◌% 256) (stable (slot + i) omega)) ∙ ptr,
+    readerRun (argDecode s.units) pushed s.start s.end s.fits
+      (λ q lo hi. rw (same q lo hi) (s.byteBound q lo hi))
+      (argDecodeReads s.units pushed s.start s.end src))
+
+abbrev argvVisits : (base : ℕ → ℕ) → List (ArgSpan base) → ℕ → ℕ → ℕ → ℕ
+  → (ℕ → ℕ) → (ℕ → ℕ) → Type 0
+argvVisits base [] entry sp table i mem final =
+  (argvGate i (readWord 4 (sp + 64) mem) ≡ 981) × (mem ≡ final) × argvStable base mem sp
+argvVisits base (s ∷ rest) entry sp table i mem final =
+  let slot = table + i * 8 in
+  let after = measureOne measureArg entry sp 0 (argDecode s.units) mem in
+  (argvGate i (readWord 4 (sp + 64) mem) ≡ 967)
+    × (slot + 8 ≤ 2 ^ 64)
+    × argvRead base s measureArg entry sp slot mem
+    × (981 - (256 - 0xe8) ≡ 957)
+    × argvVisits base rest entry sp table (encodeWrap (i + 1)) after final
+
+argvVisitsRun : (base : ℕ → ℕ) (spans : List (ArgSpan base)) (entry sp table i : ℕ)
+  (mem cursors : ℕ → ℕ)
+  → argvInputs base spans table i sp → argvStable base mem sp
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64
+  → readWord 4 (sp + 64) base < 2 ^ 31
+  → i + argEntries (argDecodeAll base spans) ≡ readWord 4 (sp + 64) base
+  → let final = measureMany measureArg entry sp cursors (argDecodeAll base spans) mem in
+    argvVisits base spans entry sp table i mem final × argvStable base final sp
+argvVisitsRun base [] entry sp table i mem cursors inputs stable low high small count =
+  let n = readWord 4 (sp + 64) base in
+  ((rw (stable.1, (ltb-eq-true_iff n (2 ^ 31)).1 small, (ltb-eq-false_iff i n).1 omega) refl,
+    refl, stable), stable)
+argvVisitsRun base (s ∷ rest) entry sp table i mem cursors inputs stable low high small count =
+  let n = readWord 4 (sp + 64) base in
+  let cs = argDecode s.units in
+  let after = measureOne measureArg entry sp 0 cs mem in
+  let same = measureOneStable measureArg entry sp 0 cs mem low high in
+  let keep = measureUntouched measureArg entry sp 0 cs mem low high in
+  let next : argvStable base after sp =
+    (λ q out. same q out ∙ stable.0 q out,
+      load_cong 4 (sp + 64) (sp + 64) mem after
+        (λ j ok. ap (◌% 256) (keep (sp + 64 + j) omega omega)) ∙ stable.1) in
+  let tail = argvVisitsRun base rest entry sp table (i + 1) after cursors inputs.4 next low high small omega in
+  let inc : encodeWrap (i + 1) ≡ i + 1 = omega in
+  ((rw (stable.1, (ltb-eq-true_iff n (2 ^ 31)).1 small, (ltb-eq-true_iff i n).1 omega) refl,
+    inputs.0, argvReadRun base s measureArg entry sp (table + i * 8) mem stable.0 low
+      inputs.1 inputs.2 inputs.3, refl, rw inc tail.0), tail.1)
+
+abbrev argvPath : (base : ℕ → ℕ) → List (ArgSpan base) → ℕ → ℕ → ℕ
+  → (ℕ → ℕ) → (ℕ → ℕ) → Type 0
+argvPath base [] entry sp table mem final =
+  (argvPathGate (readWord 4 (sp + 64) mem) ≡ 996) × (mem ≡ final)
+argvPath base (s ∷ rest) entry sp table mem final =
+  (argvPathGate (readWord 4 (sp + 64) mem) ≡ 988)
+    × argvRead base s measurePath entry sp table mem
+    × (measureOne measurePath entry sp 0 (argDecode s.units) mem ≡ final)
+
+argvPathRun : (base : ℕ → ℕ) (spans : List (ArgSpan base)) (entry sp table : ℕ)
+  (mem cursors : ℕ → ℕ)
+  → argvInputs base spans table 0 sp → argvStable base mem sp
+  → 16 ≤ sp → readWord 4 (sp + 64) base ≡ argEntries (argDecodeAll base spans)
+  → argvPath base spans entry sp table mem
+      (measureMany measurePath entry sp cursors (measureCopy (argDecodeAll base spans)) mem)
+argvPathRun base [] entry sp table mem cursors inputs stable low count =
+  (rw (stable.1, count) refl, refl)
+argvPathRun base (s ∷ rest) entry sp table mem cursors inputs stable low count =
+  let n = readWord 4 (sp + 64) base in
+  let nonzero = (eqb-eq-false_iff n 0).1 (λ h. omega) in
+  let offset : table ≡ table + 0 * 8 = omega in
+  (rw (stable.1, nonzero) refl, argvReadRun base s measurePath entry sp table mem stable.0 low
+    (omega only inputs.1) (ap (λ (q : ℕ). readWord 8 q base) offset ∙ inputs.2) inputs.3, refl)
+
+abbrev argvResult : (s : StoreCore) (entry : ℕ)
+  → List (ArgSpan (envSave s entry).bytes) → List (ArgSpan (envSave s entry).bytes) → Type 0
+argvResult s entry args env =
+  let sp = s.register StoreSp in
+  let table = s.register Store14 in
+  let base = (envSave s entry).bytes in
+  let items = argDecodeAll base args in
+  let cursors = measureCursors base env in
+  let done = envFinish (envSave s entry) entry (argEntries (argDecodeAll base env)) in
+  let init = stored 8 (sp + 104) 0 done.bytes in
+  let argv = measureMany measureArg entry sp cursors items init in
+  let prefix = measurePrefix entry sp cursors items done.bytes in
+  argvVisits base args entry sp table 0 init argv
+    × argvPath base args entry sp table argv prefix
+    × measureBlockResult s entry items env
+
+argvRun : (s : StoreCore) (entry : ℕ) (args env : List (ArgSpan (envSave s entry).bytes))
+  → let sp = s.register StoreSp in
+    let base = (envSave s entry).bytes in
+    let n = argEntries (argDecodeAll base args) in
+    let variables = argDecodeAll base env in
+    argvInputs base args (s.register Store14) 0 sp → readWord 4 (sp + 64) base ≡ n → n < 2 ^ 31
+    → envBlock base env (s.register StoreAx) → measureApart base env sp
+    → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47
+    → s.register StoreAx < 2 ^ 64 → argEntries variables < 2 ^ 64
+    → argBudget (argDecodeAll base args) variables < 2 ^ 64 → argvResult s entry args env
+argvRun s entry args env inputs count valid block apart low high user fits small bound =
+  let sp = s.register StoreSp in
+  let base = (envSave s entry).bytes in
+  let items = argDecodeAll base args in
+  let n = argEntries (argDecodeAll base env) in
+  let cursors = measureCursors base env in
+  let done = envFinish (envSave s entry) entry n in
+  let init = stored 8 (sp + 104) 0 done.bytes in
+  let frame = envFrame s entry n omega fits small in
+  let zero = stored_writes 8 (sp + 104) 0 done.bytes in
+  let stable : argvStable base init sp =
+    (λ q out. zero.keeps q omega ∙ frame.2 q omega,
+      load_cong 4 (sp + 64) (sp + 64) base init
+        (λ i ok. ap (◌% 256) (zero.keeps (sp + 64 + i) omega ∙ frame.2 (sp + 64 + i) omega))) in
+  let walk = argvVisitsRun base args entry sp (s.register Store14) 0 init cursors inputs stable
+    low high omega omega in
+  let argv = measureMany measureArg entry sp cursors items init in
+  (walk.0, argvPathRun base args entry sp (s.register Store14) argv cursors inputs walk.1 low count,
+    measureBlockRun s entry items env block apart low high user fits small bound)
