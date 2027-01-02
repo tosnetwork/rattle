@@ -76,6 +76,27 @@ int main(int argc, char **argv) {
     EXPECT(0, REQUEST(3, 3));
     return 0;
   }
+  /* Adapt vromanov ac1b43c499 test/faults.h:447-450. The workflow
+   * starts links.exe from a different current directory. */
+  char prefix[5] = {0, 0, 0, 0, '!'};
+  i64 self_size = REQUEST(89, (i64) "/proc/self/exe", (i64)buf, sizeof buf);
+  if (self_size < 11 || self_size >= (i64)sizeof buf)
+    return 44;
+  buf[self_size] = 0;
+  if (!same_text(buf + self_size - 10, "/links.exe"))
+    return 45;
+  EXPECT(4, REQUEST(267, -77, (i64) "/proc/self/exe", (i64)prefix, 4));
+  EXPECT('!', prefix[4]);
+  for (int i = 0; i < 4; i++)
+    EXPECT(buf[i], prefix[i]);
+  EXPECT(-EINVAL, REQUEST(89, (i64) "/proc/self/exe", (i64)prefix, 0));
+  EXPECT(3, REQUEST(2, (i64)buf, 0));
+  EXPECT(2, REQUEST(0, 3, (i64)prefix, 2));
+  EXPECT('M', prefix[0]);
+  EXPECT('Z', prefix[1]);
+  EXPECT(0, REQUEST(3, 3));
+  printf(
+      "current_exe reopened the running Windows PE from another directory\n");
   /* Adapt vromanov ac1b43c499 test/faults.h:453-464. Only this process
    * sees the temporary directory under the workflow's scratch folder. */
   typedef i32(API * set_env)(const wchar *, const wchar *);
