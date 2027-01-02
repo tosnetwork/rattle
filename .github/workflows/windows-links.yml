@@ -15,6 +15,15 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: tools/windows
+      - name: Check runtime signatures and direct imports against the Windows SDK
+        working-directory: tools/windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B -m unittest -v test_sdk
+          python -B check_sdk.py "$env:RUNNER_TEMP/sdk.inc"
+          clang++ -std=c++17 -Wall -Werror -I "$env:RUNNER_TEMP" runtime/test_sdk.cpp -o "$env:RUNNER_TEMP/sdk.exe"
+          & "$env:RUNNER_TEMP/sdk.exe"
       - name: Exercise native link operations
         working-directory: tools/windows
         run: |
