@@ -301,8 +301,8 @@ the loader bindings and the reported query results. The whole-release decision e
 ### Partial release across regions
 
 The fallback at 747 sets EBX to zero. The advice path at 823 sets EBX
-to one for MADV_DONTNEED. Both call the helper at 847. The model checks
-the linked instructions through its return at 982. For an active cursor,
+to one for MADV_DONTNEED. Both call the helper at 856. The model checks
+the linked instructions through its return at 998. For an active cursor,
 assume VirtualQuery returns a region containing the cursor and that its
 end and the request end fit in a 64-bit address. The helper clips the
 region end to the request end. AnTT proves each such step has positive
@@ -310,7 +310,16 @@ length, fits both bounds and strictly decreases the remaining byte count.
 
 Only MEM_COMMIT selects VirtualFree with MEM_DECOMMIT. The advice path
 also requests recommit with read/write protection. A failed query stops
-the walk. The helper ignores the results of decommit and recommit.
+the walk. A null VirtualAlloc result sets BL to two. EBX began at
+one and the Windows ABI preserves it. The helper keeps the marker
+across subsequent regions, so the caller branches to the negative
+ENOMEM return at 408 even after a later successful recommit. The
+model checks the syscall 28 comparison, the VirtualAlloc import at
+offset 8 and the linked code for this transition. It assumes control
+reaches these instructions and Windows follows its API contracts.
+VirtualFree failure and a failed query still have no separate error
+return. The Windows test uses a private import table to fail only the
+first of two recommits and verifies both the return and page states.
 Progress through the region list does not establish that either operation
 succeeded. The proof assumes the x64 instruction semantics and ABI,
 including preservation of the cursor and limit across calls.

@@ -224,11 +224,15 @@ allocation_of:
 1:      add     rsp, 40
         ret
 
+# Adapt vromanov/rattle-windows ac1b43c499 dispatch.S:215-222,258-261.
+# EBX stays nonzero for the entire advice walk, including after failure.
 sys_madvise:                                # madvise(addr, len, advice)
         cmp     edx, 4                      # MADV_DONTNEED: drop the pages, which read as zero again
         jne     ret_zero
         mov     ebx, 1
         call    decommit
+        cmp     ebx, 2
+        je      ret_enomem
         jmp     ret_zero
 
 # Helpers called from the frame keep 40 bytes of their own, so that a Windows function's shadow
@@ -266,6 +270,9 @@ decommit:
         mov     r8d, 0x1000                 # MEM_COMMIT
         mov     r9d, 4
         call    [r15+IAT_VirtualAlloc]
+        test    rax, rax
+        jnz     3f
+        mov     bl, 2                       # sticky failure, ebx started at 1
 3:      mov     r12, r14
         jmp     2b
 4:      add     rsp, 40

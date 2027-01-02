@@ -35,7 +35,7 @@ def check_comparisons(data, dispatch):
 def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=None):
     check_comparisons(data, dispatch)
     selector = unpack_from("<I", data, call + 9)[0]
-    slot = unpack_from("<i", data, dispatch + 1606)[0]
+    slot = unpack_from("<i", data, dispatch + 1622)[0]
     guard_claim = guard_proof = execution = ""
     if baseline:
         guard_claim = (
@@ -115,10 +115,10 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
     # The selector overwrites EAX after RDI has captured the return value.
     # Project the two moves on the same post-return image. The intervening
     # dispatcher must preserve RDI and the handler text.
-    sites = [*range(call + 5, call + 13), dispatch + 1594, dispatch + 1595]
+    sites = [*range(call + 5, call + 13), dispatch + 1610, dispatch + 1611]
     # MOV RCX, imm32 and CALL [R15+disp32] both sign-extend.
     # The fixed dispatch entry supplies R15 before branch selection.
-    handler = range(dispatch + 1596, dispatch + 1612)
+    handler = range(dispatch + 1612, dispatch + 1628)
     entry = dispatch_entry.sites(dispatch)
     for k, address in enumerate([*sites, *handler, *entry]):
         premise += f"\n  → file {address} ≡ {data[address]}"
@@ -156,7 +156,7 @@ abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
 exitRegs{index} mem b rax =
   let valid = eqb (mem (b + {call + 5})) 72 && eqb (mem (b + {call + 6})) 139
     && eqb (mem (b + {call + 7})) 248 && eqb (mem (b + {call + 8})) 184
-    && eqb (mem (b + {dispatch + 1594})) 137 && eqb (mem (b + {dispatch + 1595})) 250 in
+    && eqb (mem (b + {dispatch + 1610})) 137 && eqb (mem (b + {dispatch + 1611})) 250 in
   let rdi = rax in
   let eax = mem (b + {call + 9}) + 256 * (mem (b + {call + 10})
     + 256 * (mem (b + {call + 11}) + 256 * mem (b + {call + 12}))) in
@@ -165,15 +165,15 @@ exitRegs{index} mem b rax =
 
 abbrev exitCall{index} : (ℕ → ℕ) → ℕ → Bool × (ℕ × ℕ)
 exitCall{index} mem b =
-  let valid = eqb (mem (b + {dispatch + 1596})) 72 && eqb (mem (b + {dispatch + 1597})) 199
-    && eqb (mem (b + {dispatch + 1598})) 193 && eqb (mem (b + {dispatch + 1603})) 65
-    && eqb (mem (b + {dispatch + 1604})) 255 && eqb (mem (b + {dispatch + 1605})) 151
-    && eqb (mem (b + {dispatch + 1610})) 15 && eqb (mem (b + {dispatch + 1611})) 11 in
+  let valid = eqb (mem (b + {dispatch + 1612})) 72 && eqb (mem (b + {dispatch + 1613})) 199
+    && eqb (mem (b + {dispatch + 1614})) 193 && eqb (mem (b + {dispatch + 1619})) 65
+    && eqb (mem (b + {dispatch + 1620})) 255 && eqb (mem (b + {dispatch + 1621})) 151
+    && eqb (mem (b + {dispatch + 1626})) 15 && eqb (mem (b + {dispatch + 1627})) 11 in
   let extend = λ (v : ℕ). cond (ltb v 2147483648) v (v + 18446744069414584320) in
-  let rcx = mem (b + {dispatch + 1599}) + 256 * (mem (b + {dispatch + 1600})
-    + 256 * (mem (b + {dispatch + 1601}) + 256 * mem (b + {dispatch + 1602}))) in
-  let disp = mem (b + {dispatch + 1606}) + 256 * (mem (b + {dispatch + 1607})
-    + 256 * (mem (b + {dispatch + 1608}) + 256 * mem (b + {dispatch + 1609}))) in
+  let rcx = mem (b + {dispatch + 1615}) + 256 * (mem (b + {dispatch + 1616})
+    + 256 * (mem (b + {dispatch + 1617}) + 256 * mem (b + {dispatch + 1618}))) in
+  let disp = mem (b + {dispatch + 1622}) + 256 * (mem (b + {dispatch + 1623})
+    + 256 * (mem (b + {dispatch + 1624}) + 256 * mem (b + {dispatch + 1625}))) in
   (valid, (extend rcx, extend disp))
 
 {dispatch_branches.projection(data, index, dispatch)}
@@ -215,7 +215,7 @@ exitRequest{index} : (b : ℕ) {parameters}
        → (tls_slot gs raw + 8 ≤ {lo}) ⊎ ({hi} ≤ tls_slot gs raw)
        → tlsSnapshot{index} initial {before} b gs raw (16 * blocks - 64)
        → ExitPush (afterSaves{index} {memory} sp regs) sp
-           (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement))
+           (b + {dispatch + 1619}) (b + {dispatch + 1626}) {word_address} (readWord 8 448 replacement))
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
@@ -260,7 +260,7 @@ exitRequest{index} b {binders} spills branches =
      let apart = layout.3 in
      let saved = spillRun{index} {memory} file b sp regs (omega only (space, apart)) readExit spills in
      exit_push (afterSaves{index} {memory} sp regs) sp
-       (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement)
+       (b + {dispatch + 1619}) (b + {dispatch + 1626}) {word_address} (readWord 8 448 replacement)
        space layout.1 omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord)),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),

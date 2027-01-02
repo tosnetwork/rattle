@@ -30,7 +30,7 @@ def claims(data, routines, index, *, baseline=False, observed=None):
         < call
         < call + 23
         <= dispatch - 7
-        < dispatch + 1612
+        < dispatch + 1628
         <= writable
     ):
         raise ValueError("unexpected return sample layout")
@@ -42,9 +42,9 @@ def claims(data, routines, index, *, baseline=False, observed=None):
         raise ValueError("unexpected dispatch LEA")
     if data[dispatch + 175 : dispatch + 179] != bytes.fromhex("4c8d7910"):
         raise ValueError("unexpected dispatch IAT setup")
-    if data[dispatch + 309 : dispatch + 320] != bytes.fromhex("3de70000000f84fa040000"):
+    if data[dispatch + 309 : dispatch + 320] != bytes.fromhex("3de70000000f840a050000"):
         raise ValueError("unexpected exit_group selector")
-    if data[dispatch + 1594 : dispatch + 1612] != bytes.fromhex(
+    if data[dispatch + 1610 : dispatch + 1628] != bytes.fromhex(
         "89fa48c7c1ffffffff41ff97b00100000f0b"
     ):
         raise ValueError("unexpected exit_group handler")
@@ -94,14 +94,14 @@ returnCalls{index} : (b : ℕ) → b + sample{index}.size ≤ 184467440737095516
     × (b + {call} + 23 + {forward} ≡ b + {dispatch - 7})
     × ({imports} < 2147483648)
     × (b + {dispatch} + {imports} ≡ b + sample{index}.imports)
-    × (b + {dispatch} + 320 + 1274 ≡ b + {dispatch} + 1594)
+    × (b + {dispatch} + 320 + 1290 ≡ b + {dispatch} + 1610)
     × (b + sample{index}.imports + 16 + 432 ≡ b + {iat + 432})
     × ({iat + 440} ≤ {iat + width})
     × (b + {iat + width} ≤ 18446744073709551616)
 returnCalls{index} b fits = (omega, omega, omega, omega, omega, omega, omega, omega, omega, omega)
 
 returnText{index} : {{A : Type 0}} (file : ℕ → A) (blank : A) (replacement : ℕ → A)
-  → (i : ℕ) → {text} ≤ i → i < {dispatch + 1612}
+  → (i : ℕ) → {text} ≤ i → i < {dispatch + 1628}
   → resolve sample{index} (load sample{index} file blank) replacement i ≡ file i
 returnText{index} file blank replacement i lo hi =
   resolved_text sample{index} file blank replacement i omega omega

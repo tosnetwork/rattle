@@ -34,6 +34,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           python -B -c "from build_runtime import offsets; from pathlib import Path; offsets(Path('port/rattle/compiler/backend/object/src/windows.rt').read_text(encoding='utf-8'),Path('.'))"
+          clang -O2 -Wall -Werror -I. -Iruntime runtime/test_advice.c runtime/test_advice.S -o advice.exe
+          ./advice.exe
           clang -O2 -Wall -Werror -I. -Iruntime runtime/test_start_strings.c runtime/test_start_strings.S -lshell32 -o start.exe
           @'
           import os, subprocess

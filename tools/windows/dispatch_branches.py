@@ -35,7 +35,7 @@ abbrev {step} : (ℕ → ℕ) → ℕ → ℕ → Bool × Bool × ℕ
   (valid, taken, cond taken ({end} + disp) {end})
 """)
         taken = "true" if k == 14 else "false"
-        successor = dispatch + 1594 if k == 14 else end
+        successor = dispatch + 1610 if k == 14 else end
         claims.append(f"({step} mem b eax ≡ (true, {taken}, {successor}))")
         reads = []
         for i in range(pc, end):
