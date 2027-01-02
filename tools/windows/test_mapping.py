@@ -81,6 +81,51 @@ def startup_fixture():
     return data
 
 
+def runtime_import_fixture(data):
+    """Replace the one-DLL placeholders with both complete runtime tables."""
+    from winuser import inventory
+
+    slots = inventory()
+    base = 0x10000
+    page = bytearray(4096)
+    size = max(slots) + 16
+    descriptor = 16 + size
+    extent = 20 * (1 + sum(offset - 8 not in slots for offset in slots))
+    lookup = descriptor + extent
+    cursor = lookup + size
+    pack_into("<II", data, 88 + 120, base + descriptor, extent)
+    pack_into("<II", data, 88 + 208, base + 16, size)
+    names = {}
+    for offset, (dll, symbol) in sorted(slots.items()):
+        if offset - 8 not in slots:
+            pack_into(
+                "<5I",
+                page,
+                descriptor,
+                base + lookup + offset,
+                0,
+                0,
+                base + cursor,
+                base + 16 + offset,
+            )
+            descriptor += 20
+            label = dll.encode("ascii") + b"\0"
+            page[cursor : cursor + len(label)] = label
+            cursor += len(label)
+        cursor += cursor % 2
+        for table in (16, lookup):
+            pack_into("<Q", page, table + offset, base + cursor)
+        cursor += 2
+        names[symbol] = 0x4000 + cursor
+        label = symbol.encode("ascii") + b"\0"
+        page[cursor : cursor + len(label)] = label
+        cursor += len(label)
+    if cursor > 4096:
+        raise ValueError("fixture imports exceed one page")
+    data[0x4000:0x5000] = page
+    return names
+
+
 def manifest_fixture(base=fixture):
     from pe import MANIFEST
 
@@ -372,12 +417,7 @@ class MappingTests(unittest.TestCase):
             "31c94889f241b8003000004983fa227516488d861000e0ff483d10002000"
             "73074181c80000100041b90400000041ff5708"
         )
-        for table in (0x4010, 0x40E8):
-            pack_into("<QQ", data, table + 16, 0x101D0, 0x101E0)
-            pack_into("<Q", data, table + 40, 0x101F0)
-        data[0x41F2:0x41FC] = b"ExitThread"
-        data[0x41D2:0x41DD] = b"VirtualFree"
-        data[0x41E2:0x41EE] = b"VirtualQuery"
+        names = runtime_import_fixture(data)
         dispatch = bytearray(1594)
         dispatch[175:188] = bytes.fromhex("4c8d791083f8090f8478010000")
         dispatch[408:417] = bytes.fromhex("48c7c0f4ffffffeb00")
@@ -415,11 +455,15 @@ class MappingTests(unittest.TestCase):
         data[0x2800 : 0x2800 + len(dispatch)] = dispatch
         routines = (bytes(data[0x2007:0x2051]), dispatch)
         claims += instance(data, 0) + heap_claims(data, routines, 0)
-        for i in (0x41D2, 0x41E2, 0x41F2):
+        from release_check import release_claims
+
+        for symbol in ("VirtualFree", "VirtualQuery", "ExitThread"):
             changed = data.copy()
-            changed[i] ^= 1
-            with self.assertRaisesRegex(ValueError, "release slot"):
+            changed[names[symbol]] ^= 1
+            with self.assertRaisesRegex(ValueError, "runtime import order"):
                 heap_claims(changed, routines, 0)
+            with self.assertRaisesRegex(ValueError, "release slot"):
+                release_claims(changed, 0x2800, 0)
         for i in (
             *range(44),
             *range(175, 197),
