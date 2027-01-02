@@ -75,6 +75,17 @@ tlsSnapshot{index} initial current b gs raw top =
   (i : ℕ) → i < 8 →
     (current (cell + i) ≡ after (cell + i)) × (current (addr + i) ≡ after (addr + i))
 
+-- Carry the two startup ranges across the modeled Rattle stack writes.
+tlsAcross{index} : (initial before after : ℕ → ℕ) (b gs raw top lo hi : ℕ)
+  → (b + sample{index}.size ≤ lo) ⊎ (hi ≤ b)
+  → (tls_slot gs raw + 8 ≤ lo) ⊎ (hi ≤ tls_slot gs raw)
+  → ((p : ℕ) → (p < lo) ⊎ (hi ≤ p) → after p ≡ before p)
+  → tlsSnapshot{index} initial before b gs raw top
+  → tlsSnapshot{index} initial after b gs raw top
+tlsAcross{index} initial before after b gs raw top lo hi image slot keeps stable i valid =
+  (keeps (b + {iat} - 8 + i) (omega only (image, valid)) ∙ (stable i valid).0,
+   keeps (tls_slot gs raw + i) (omega only (slot, valid)) ∙ (stable i valid).1)
+
 exitTls{index} : (initial current : ℕ → ℕ) (b gs raw top : ℕ)
   → b + sample{index}.size ≤ 2 ^ 47 → gs + 5760 ≤ 18446744073709551616
   → separate_teb sample{index} b gs → normalized raw < 64 → top < 18446744073709551616
