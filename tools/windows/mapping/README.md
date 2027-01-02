@@ -760,3 +760,24 @@ the resulting cursor agrees with the natural-number table layout.
 Reaching the sites in this order and preserving RDI between pairs remain
 loop assumptions. The model checks the pair in convert before the call
 to encode. It does not model the return from that call.
+
+### Conversion return paths
+
+At entry + 590 the linked claim checks the 18-byte suffix of convert
+in both the file and the instruction memory after encode. The projected
+TEST and JZ use only the zero condition. If the string fits, including
+its terminating byte, the measured count is positive. ADD advances R13
+by that count. The projected assembler RET reads the saved address and
+restores RSP. This path requires a saved target in user space.
+
+If any width check fails, including the final terminator, the capacity
+model returns zero. The failure path advances RSP by eight without
+reading the return address. The signed jump from entry + 608 lands at
+start_failed (entry + 1198). Both paths preserve RDI and the memory
+present at entry + 590. Earlier partial encoder writes are not undone.
+
+This is a fixed-sequence model. The claim assumes control reaches the
+suffix, R13 holds the destination, RAX matches the capacity model's
+count, the stack increment fits and the code bytes are preserved.
+It does not execute the encoder loop, establish stack access permissions,
+prove other flags or model the subsequent diagnostic calls.

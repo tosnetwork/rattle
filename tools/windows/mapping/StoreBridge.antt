@@ -225,3 +225,34 @@ advanceResult op pc word s step fits =
   let same : s.register StoreDi + 0 ≡ s.register StoreDi = omega in
   (atDi, atDi ∙ nextDiFits (s.register StoreDi) fits, step.1 Store13, step.1 StoreAx,
     λ q. step.2 q ∙ ap (λ ptr. put8 s.bytes ptr (little word) q) same)
+
+argMeasurePositive : (cs : List ArgPoint) → 0 < argMeasure cs
+argMeasurePositive [] = omega
+argMeasurePositive (c ∷ cs) = omega only (argMeasurePositive cs)
+
+abbrev convertCount : List ArgPoint → ℕ → ℕ → ℕ
+convertCount cs dst limit = argAdvance cs dst limit - dst
+
+abbrev convertOutcome : List ArgPoint → StoreCore → ℕ → ℕ → ℕ → Type 0
+convertOutcome cs s limit pc failed =
+  let end = s.register Store13 + argMeasure cs in
+  ((back : ℕ) → end ≤ limit
+    → readWord 8 (s.register StoreSp) s.bytes ≡ back → back < 2 ^ 47
+    → convertOK s pc back (argMeasure cs))
+  × (limit < end → convertBad s pc failed)
+
+convertRun : (cs : List ArgPoint) (s : StoreCore) (limit pc failed : ℕ)
+  → s.register StoreAx ≡ convertCount cs (s.register Store13) limit
+  → limit < 2 ^ 64 → s.register StoreSp + 8 < 2 ^ 64
+  → pc + 18 + 590 ≡ failed → failed < 2 ^ 47
+  → convertOutcome cs s limit pc failed
+convertRun cs s limit pc failed count fits room target user =
+  let dst = s.register Store13 in
+  ((λ back enough saved ok.
+      let passed = argMeasuredFits cs dst limit enough in
+      let result : s.register StoreAx ≡ argMeasure cs = omega only (count, passed) in
+      convertSuccess s pc back (argMeasure cs) result (argMeasurePositive cs) omega saved ok),
+    λ short.
+      let stopped = argMeasuredShort cs dst limit short in
+      let result : s.register StoreAx ≡ 0 = omega only (count, stopped) in
+      convertFailure s pc failed result room target user)

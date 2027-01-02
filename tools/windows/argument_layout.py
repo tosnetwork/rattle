@@ -253,6 +253,7 @@ def table_claims(data, index, entry):
         + tail_claim(data, index, entry)
         + clear_claim(data, index, entry)
         + placed_claim(data, index, entry)
+        + convert_claim(data, index, entry)
     )
 
 
@@ -414,4 +415,41 @@ def advance_claim(data, index, entry, offset, length, op, value, fetch):
     λ q lo hi. store.1.2 q ∙ put8_outside s.bytes (s.register StoreDi + 0) (little {value}) q omega in
   (store.0, store.1.0, rw ({proofs}) {name}Decode, omega,
     advanceResult {op} (p.base + {add}) {value} s store.1 fits)
+"""
+
+
+def convert_claim(data, index, entry):
+    """Bind both outcomes of the convert suffix to unchanged linked code."""
+    pc = entry + 590
+    raw = data[pc : pc + 18]
+    if len(raw) != 18:
+        raise ValueError("truncated convert suffix")
+    signature = expected(("4885c074044901c5c34883c408e9", "(1198 - 608)"))
+    source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(18))
+    reads = ", ".join(f"s.bytes (p.base + {pc + i})" for i in range(18))
+    proofs = ",\n      ".join(
+        f"stable {i} omega ∙ loaded {590 + i} (inl (omega, omega)) ∙ b{i}"
+        for i in range(18)
+    )
+    return f"""
+argConvert{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ]
+    [ {", ".join(signature)} ]
+argConvert{index}Code = refl
+
+argConvert{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → i < 18 → s.bytes (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → (cs : List ArgPoint) (limit : ℕ)
+  → s.register StoreAx ≡ convertCount cs (s.register Store13) limit
+  → limit < 2 ^ 64 → s.register StoreSp + 8 < 2 ^ 64
+  → p.base + {entry + 1198} < 2 ^ 47
+  → (◌≡◌ {{A = List ℕ}} [ {reads} ] [ {", ".join(signature)} ])
+    × convertOutcome cs s limit (p.base + {pc}) (p.base + {entry + 1198})
+argConvert{index} room source p d a enough calls s stable {params} cs limit count fits stack user =
+  let loaded = argFetch{index} room source p d a enough calls in
+  (rw ({proofs}) argConvert{index}Code,
+    convertRun cs s limit (p.base + {pc}) (p.base + {entry + 1198}) count fits stack omega user)
 """
