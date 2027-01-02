@@ -829,3 +829,19 @@ write block at offset 56. A pointer above the limit branches to offset
 The write-mode trace uses decoded points and modeled writes. It does
 not execute the code at the branch targets, prove decoding, or account
 for the payload instructions and scratch stack effects.
+
+### Encoder back edge and return sites
+
+The 12 bytes starting at entry + 1521 contain TEST EDX,EDX, a backward
+JNZ, the normal RET and the failure sequence XOR EAX,EAX and RET.
+The argEnd claim checks those bytes in the memory produced by encodeLoop.
+The initial bytes must match the loaded image and the output range must
+miss the sequence. The preservation proof covers partial writes too.
+
+For this fixed sequence, interpreting the negative rel32 gives entry
++ 1347, the next UTF-16 read. Both a nonzero decoded point in count
+mode and its leading payload byte in write mode take that branch.
+A zero EDX reaches the RET at entry + 1529. The failure path at entry
++ 1530 clears the entire count through the 32-bit register write.
+The projection assumes the indicated EDX inputs. It does not establish
+the intervening payload instructions, scratch stack or return transfer.

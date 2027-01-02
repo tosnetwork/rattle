@@ -428,3 +428,36 @@ class WinCallTests(unittest.TestCase):
             b"`widthCountOnly`",
             b"TypeMismatch",
         )
+
+    def reject_end(self, offset, value):
+        from argument_layout import end_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return end_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.end_claim", changed),
+            b"Lib.antt:",
+            b"`argEnd0Code`",
+        )
+
+    def test_encoder_back_edge(self):
+        self.reject_end(1525, 0x4B)
+
+    def test_encoder_return(self):
+        self.reject_end(1529, 0x90)
+
+    def test_encoder_clear(self):
+        self.reject_end(1530, 0x09)
+
+    def test_encoder_negative_displacement(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "(1529 + disp - 2 ^ 32)",
+            "(1529 + disp - 2 ^ 31)",
+            b"`encodeNextPoint`",
+            b"TypeMismatch",
+        )

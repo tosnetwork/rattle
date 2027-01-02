@@ -189,6 +189,7 @@ argFetch{index} room source p d a enough calls i site =
 """
         + table_claims(data, index, entry)
         + width_claim(data, index, entry)
+        + end_claim(data, index, entry)
     )
 
 
@@ -517,4 +518,40 @@ argWidth{index}Step room source p d a enough calls mem stable {params} cs dst li
   (widthRepeat (λ later. [ {reads} ]) cs dst limit 0 mem pos omega lo high
     (λ later kept. rw ({proofs}) argWidth{index}Code),
     encodeCount cs dst limit mem lo high)
+"""
+
+
+def end_claim(data, index, entry):
+    """Fetch the encoder back edge and both returns after modeled output writes."""
+    pc = entry + 1521
+    raw = data[pc : pc + 12]
+    if len(raw) != 12:
+        raise ValueError("truncated encoder return sequence")
+    source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(12))
+    reads = ", ".join(f"after (p.base + {pc + i})" for i in range(12))
+    proofs = ",\n      ".join(
+        f"kept (p.base + {pc + i}) lo high omega ∙ stable {i} omega"
+        f" ∙ loaded {1521 + i} (inr (inr (omega, omega))) ∙ b{i}"
+        for i in range(12)
+    )
+    return f"""
+argEnd{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] encodeEndCode
+argEnd{index}Code = refl
+
+argEnd{index}Paths : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
+  → ((i : ℕ) → i < 12 → mem (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → (cs : List ArgPoint) (dst limit : ℕ)
+  → dst ≤ limit → limit + 4 < 2 ^ 64
+  → (p.base + {pc + 12} ≤ dst) ⊎ (limit ≤ p.base + {pc})
+  → let after = (encodeLoop cs dst limit 0 mem).1 in
+    encodeEndPaths [ {reads} ]
+argEnd{index}Paths room source p d a enough calls mem stable {params} cs dst limit lo high apart =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let kept = encodeOutside cs dst limit 0 mem in
+  let after = (encodeLoop cs dst limit 0 mem).1 in
+  encodeEnd [ {reads} ] (rw ({proofs}) argEnd{index}Code)
 """

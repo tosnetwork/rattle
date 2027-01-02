@@ -123,3 +123,42 @@ widthRepeat fetch (c ∷ cs) dst limit acc mem pos le lo high stable =
     widthRepeat fetch cs next limit total written omega omega valid high
       (λ later kept. stable later (λ q out. kept q omega
         ∙ argPutOutside mem dst width (argPayload c.value) q omega)))
+
+-- Entry + 1521. The fixed JNZ carries a negative rel32. Project the
+-- next PC up to (but not including) RET on either return path.
+abbrev encodeEndCode : List ℕ
+encodeEndCode = [ 0x85, 0xd2, 0x0f, 0x85, 0x4a, 255, 255, 255, 0xc3, 0x31, 0xc0, 0xc3 ]
+
+abbrev encodeNext : List ℕ → ℕ → ℕ
+encodeNext code rdx =
+  let edx = rdx % 2 ^ 32 in
+  let disp = readWord 4 4 (λ i. get_or code i 0) in
+  cond (eqb (bit_and edx edx) 0) 1529 (1529 + disp - 2 ^ 32)
+
+abbrev encodeFailAx : ℕ → ℕ
+encodeFailAx ax =
+  let eax = ax % 2 ^ 32 in
+  bit_xor eax eax % 2 ^ 32
+
+encodeNextPoint : (code : List ℕ) (edx : ℕ)
+  → code ≡ encodeEndCode → 0 < edx → edx < 2 ^ 32 → encodeNext code edx ≡ 1347
+unfolding readWord
+encodeNextPoint code edx fixed nz small =
+  let exact : edx % 2 ^ 32 ≡ edx = omega in
+  rw (fixed, exact, bit_and_self edx, (eqb-eq-false_iff edx 0).1 (λ h. omega)) refl
+
+abbrev encodeEndPaths : List ℕ → Type 0
+encodeEndPaths code =
+  (code ≡ encodeEndCode)
+    × (encodeNext code 0 ≡ 1529)
+    × ((p : ArgPoint) → (encodeNext code p.value ≡ 1347)
+        × (encodeNext code (argPayload p.value 0) ≡ 1347))
+    × ((ax : ℕ) → encodeFailAx ax ≡ 0)
+
+encodeEnd : (code : List ℕ) → code ≡ encodeEndCode → encodeEndPaths code
+encodeEnd code fixed =
+  (fixed, refl,
+    λ p. (encodeNextPoint code p.value fixed p.nonzero (omega only (p.bounded)),
+      encodeNextPoint code (argPayload p.value 0) fixed (argLeadNonzero p).0
+        (omega only ((argLeadNonzero p).1))),
+    λ ax. ap (◌% (2 ^ 32)) (bit_xor_self (ax % 2 ^ 32)))
