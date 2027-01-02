@@ -1201,3 +1201,28 @@ masks, the minimum string space, pointer scale and alignment, and the
 two branch displacements. It proves that both capacities must fit
 for reuse at entry + 353. Otherwise execution selects entry + 1116.
 The following VirtualFree and VirtualAlloc calls are outside this claim.
+
+### Growth requests and WinUser replay
+
+[Grow.antt](Grow.antt) uses the sizeResult from the two capacity
+guards when reuse is false. It checks the release setup at entry
++1116, the EAX test at +1139 and, only after successful release, the
+allocation setup at +1143 and the RAX test at +1164. The generated
+claim fetches each template in its own memory phase. It assumes the
+code in that range is unchanged by the intervening API call.
+
+The request uses the initial stack address, zero size and MEM_RELEASE.
+Only the low 32 bits of the release reply select the next branch.
+Failure selects entry +1198. Success requests a null base, the computed
+replacement length, MEM_RESERVE | MEM_COMMIT and PAGE_READWRITE. A
+null allocation selects +1198 and a non-null result selects +1169.
+
+[GrowReplay.antt](GrowReplay.antt) extends the temporary WinUser.Tests
+module. The pinned model and its API rows are unchanged. The projection
+constructs events for the decoded request values and proves the length
+equals argTotal. The closed WinUser cases use a synthetic initial stack
+at 0x10000 and a 67,174,448-byte replacement. They check same-address
+reuse, allocation failure, release failure with nonzero upper bits,
+an interior release and a misaligned replacement. The replay checks
+those examples only. Register transfer to the API, effects on memory
+and the post-success limit store require separate proofs.

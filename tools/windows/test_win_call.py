@@ -717,6 +717,37 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.measure_claim", changed), b"Lib.antt:", claim
         )
 
+    def reject_growth_byte(self, offset, value, claim):
+        from argument_layout import grow_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return grow_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.grow_claim", changed), b"Lib.antt:", claim
+        )
+
+    def test_grow_release_slot(self):
+        self.reject_growth_byte(1138, 8, b"`argGrow0_1116`")
+
+    def test_grow_alloc_flags(self):
+        self.reject_growth_byte(1151, 16, b"`argGrow0_1143`")
+
+    def test_grow_null_target(self):
+        self.reject_growth_byte(1168, 28, b"`argGrow0_1164`")
+
+    def test_grow_free_width(self):
+        self.reject_fragment(
+            "Grow.antt",
+            "not (eqb (result % 2 ^ 32) 0)",
+            "not (eqb result 0)",
+            b"`growExamples`",
+            b"TypeMismatch",
+        )
+
     def reject_size_byte(self, offset, value):
         from argument_layout import size_claim
 

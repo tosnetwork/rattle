@@ -191,6 +191,7 @@ argFetch{index} room source p d a enough calls i site =
         + reader_claim(data, index, entry)
         + measure_claim(data, index, entry)
         + size_claim(data, index, entry)
+        + grow_claim(data, index, entry)
         + width_claim(data, index, entry)
         + end_claim(data, index, entry)
         + scratch_claim(data, index, entry)
@@ -665,6 +666,73 @@ argScratch{index} room source p d a enough calls mem stable {params}
     run.0, run.1, λ i valid. run.2 i valid ∙ ap (λ byte. byte i) (bitsPayloadEq code v fixed bounded),
     run.3)
 """
+
+
+def grow_claim(data, index, entry):
+    """Bind the release request and both post-call branches to the linked image."""
+    blocks = (
+        (1116, 23, "growFreeCode", "mem", ""),
+        (1139, 4, "growCheckCode", "released", "check"),
+        (1143, 21, "growAllocCode", "released", "setup"),
+        (1164, 5, "growResultCode", "allocated", "result"),
+    )
+    closed, source, params, checks, terms = [], [], [], [], []
+    for start, length, template, phase, keep in blocks:
+        raw = data[entry + start : entry + start + length]
+        if len(raw) != length:
+            raise ValueError("truncated growth call")
+        name = f"argGrow{index}_{start}"
+        closed.append(f"""
+{name} : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] {template}
+{name} = refl
+""")
+        reads, proofs = [], []
+        for i, value in enumerate(raw, start):
+            params.append(f"g{i}")
+            source.append(f"  → source.byte {entry + i} ≡ {value}\n")
+            reads.append(f"{phase} (p.base + {entry + i})")
+            preserved = f"{keep} {i} omega omega ∙ " if keep else ""
+            proofs.append(
+                preserved
+                + f"stable {i} omega omega ∙ loaded {i} (inr (inl (omega, omega))) ∙ g{i}"
+            )
+        checks.append(f"(◌≡◌ {{A = List ℕ}} [ {', '.join(reads)} ] {template})")
+        terms.append("rw (" + ",\n      ".join(proofs) + f") {name}")
+    return (
+        "".join(closed)
+        + f"""
+argGrow{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p)
+{"".join(source)}  → (mem : ℕ → ℕ) (sp argc envc total reply : ℕ)
+  → ((i : ℕ) → 1116 ≤ i → i < 1169 → mem (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+  → argc < 2 ^ 31 → envc < 2 ^ 47 → total < 2 ^ 50
+  → sizeResult mem sp argc envc total → argSmall (envc + argc) total ≡ false
+  → let ptrs = sizeTable sizeCode (readWord 4 (sp + 64) mem) (readWord 8 (sp + 80) mem) in
+    let strings = sizeStrings sizeCode (readWord 8 (sp + 104) mem) in
+    (sizeTarget sizeCode ptrs strings ≡ 1116)
+      × {checks[0]}
+      × growEffect (envc + argc) total ptrs strings calls.ptr reply
+      × ((released : ℕ → ℕ)
+        → ((i : ℕ) → 1139 ≤ i → i < 1143 → released (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
+        → {checks[1]}
+          × (0 < reply % 2 ^ 32
+            → ((i : ℕ) → 1143 ≤ i → i < 1164 → released (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
+            → {checks[2]}
+              × ((allocated : ℕ → ℕ)
+                → ((i : ℕ) → 1164 ≤ i → i < 1169 → allocated (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
+                → {checks[3]})))
+argGrow{index} room source p d a enough calls {" ".join(params)} mem sp argc envc total reply stable ac ec limit sizes large =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let ptrs = sizeTable sizeCode (readWord 4 (sp + 64) mem) (readWord 8 (sp + 80) mem) in
+  let strings = sizeStrings sizeCode (readWord 8 (sp + 104) mem) in
+  (sizes.5 ∙ rw large refl, {terms[0]},
+    growRun argc envc total ptrs strings calls.ptr reply ac ec limit sizes.4 sizes.3 large,
+    λ released check. ({terms[1]},
+      λ ok setup. ({terms[2]}, λ allocated result. {terms[3]})))
+"""
+    )
 
 
 def size_claim(data, index, entry):

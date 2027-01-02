@@ -1,0 +1,83 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Entry + 1116. Keep each post-call TEST in its own memory phase.
+abbrev growFreeCode : List ℕ
+growFreeCode =
+  [ 0x48, 0x8d, 0xbc, 0x30, 0, 0, 240, 3, 0x4c, 0x89, 0xe1,
+    0x31, 0xd2, 0x41, 0xb8, 0, 128, 0, 0, 0x41, 0xff, 0x57, 16 ]
+
+abbrev growCheckCode : List ℕ
+growCheckCode = [ 0x85, 0xc0, 0x74, 55 ]
+
+abbrev growAllocCode : List ℕ
+growAllocCode =
+  [ 0x31, 0xc9, 0x48, 0x89, 0xfa, 0x41, 0xb8, 0, 48, 0, 0,
+    0x41, 0xb9, 4, 0, 0, 0, 0x41, 0xff, 0x57, 8 ]
+
+abbrev growResultCode : List ℕ
+growResultCode = [ 0x48, 0x85, 0xc0, 0x74, 29 ]
+
+abbrev growImmediate : List ℕ → ℕ → ℕ
+growImmediate code offset = readWord 4 offset (λ i. get_or code i 0)
+
+abbrev growLength : ℕ → ℕ → ℕ
+growLength ptrs strings = encodeWrap (strings + ptrs + growImmediate growFreeCode 4)
+
+abbrev growAgain : ℕ → Bool
+growAgain result = not (eqb (result % 2 ^ 32) 0)
+
+abbrev growNext : ℕ → ℕ → ℕ
+growNext result new =
+  cond (growAgain result)
+    (cond (eqb new 0) (1169 + get_or growResultCode 4 0) 1169)
+    (1143 + get_or growCheckCode 3 0)
+
+-- Feed the decoded request values and the EAX branch to WinUser.
+abbrev growReplay : ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+growReplay old target bytes result new =
+  growAllowed stack_size old target (growImmediate growFreeCode 15)
+    (result % 2 ^ 32) (growAgain result) bytes
+    (growImmediate growAllocCode 7) (growImmediate growAllocCode 13) new
+
+abbrev growExample : ℕ
+growExample = growLength (argPointers 1) (argSpace 983042)
+
+growExamples :
+  (growReplay 65536 65536 growExample 1 65536 ≡ true)
+    × (growReplay 65536 65536 growExample 1 0 ≡ true)
+    × (growReplay 65536 65536 growExample 4294967296 0 ≡ true)
+    × (growReplay 65536 69632 growExample 1 65536 ≡ false)
+    × (growReplay 65536 65536 growExample 1 69632 ≡ false)
+unfolding readWord
+growExamples = (growReuse, growNoMemory, growNoRelease, growInterior, growMisaligned)
+
+abbrev growEffect : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+growEffect n total ptrs strings old result =
+  let bytes = growLength ptrs strings in
+  (bytes ≡ argTotal n total)
+    × (get_or growFreeCode 22 0 ≡ 16)
+    × (get_or growAllocCode 20 0 ≡ 8)
+    × ((new : ℕ) → growReplay old old bytes result new ≡
+        growAllowed 67108864 old old 32768 (result % 2 ^ 32)
+          (not (eqb (result % 2 ^ 32) 0)) (argTotal n total) 12288 4 new)
+    × (result % 2 ^ 32 ≡ 0 → (new : ℕ) → (growAgain result ≡ false) × (growNext result new ≡ 1198))
+    × (0 < result % 2 ^ 32 → (growAgain result ≡ true)
+      × (growNext result 0 ≡ 1198)
+      × ((new : ℕ) → 0 < new → growNext result new ≡ 1169))
+
+growRun : (argc envc total ptrs strings old result : ℕ)
+  → argc < 2 ^ 31 → envc < 2 ^ 47 → total < 2 ^ 50
+  → ptrs ≡ argPointers (envc + argc) → strings ≡ argSpace total
+  → argSmall (envc + argc) total ≡ false
+  → growEffect (envc + argc) total ptrs strings old result
+unfolding readWord
+growRun argc envc total ptrs strings old result ac ec limit table space large =
+  let n = envc + argc in
+  let bounds = argArithmetic argc envc total ac ec limit in
+  let size : growLength ptrs strings ≡ argTotal n total =
+    rw (table, space, large) (omega only bounds.2) in
+  (size, refl, refl, λ new. rw size refl,
+    λ zero new. rw zero (refl, refl),
+    λ ok. let nz = (eqb-eq-false_iff (result % 2 ^ 32) 0).1 (λ h. omega) in
+      (rw nz refl, rw nz refl, λ new pos. rw (nz, (eqb-eq-false_iff new 0).1 (λ h. omega)) refl))
