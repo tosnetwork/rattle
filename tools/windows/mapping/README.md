@@ -1112,3 +1112,11 @@ here still includes the outer return address. The following RET byte
 at entry + 1344 is checked in memory after that write. The outer RET
 reads the address saved by the selected CALL and restores caller RSP.
 Pointer preparation and visit order remain separate from this proof.
+
+The measureMemory conclusion compares the entire memory after the
+outer RET with one measureOne step of the traversal model. The caller
+memory must equal the initial memory after measureSave. For arguments
+and the program path this is the identity. For an environment entry
+the premise includes the cursor store at caller RSP + 96. Equality
+includes both popped return words, the updated total and all other
+bytes. The environment store itself remains a premise.
