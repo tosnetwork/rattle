@@ -330,3 +330,22 @@ class WinCallTests(unittest.TestCase):
             "ptr + 8 * argEntries items ≤ 2 ^ 64",
             b"`walkEnd`",
         )
+
+    def test_convert_branch(self):
+        # Reverse JZ to JNZ at entry + 593.
+        self.reject_store(593, 0x75, b"`argConvert0Code`")
+
+    def test_convert_stack_discard(self):
+        self.reject_store(602, 16, b"`argConvert0Code`")
+
+    def test_convert_failure_target(self):
+        self.reject_store(604, 0x4F, b"`argConvert0Code`")
+
+    def test_convert_zero_count(self):
+        # Treating every return as zero would discard successful conversions.
+        self.reject_fragment(
+            "StoreBridge.antt",
+            "convertCount cs dst limit = argAdvance cs dst limit - dst",
+            "convertCount cs dst limit = 0",
+            b"`convertRun`",
+        )

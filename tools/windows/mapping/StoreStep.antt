@@ -92,3 +92,61 @@ advanceDi s = set_register Rdi (nextDi (s.register Rdi)) s
 
 pub nextDiFits : (ptr : ℕ) → ptr + 8 < 2 ^ 64 → nextDi ptr ≡ ptr + 8
 nextDiFits ptr fits = omega
+
+-- At entry + 590, TEST RAX,RAX supplies only ZF to the adjacent JZ.
+-- Both paths leave memory unchanged. On failure ADD RSP,8 discards
+-- the helper's return address instead of reading it with RET.
+abbrev convertZero : Core → Bool
+convertZero s = eqb (bit_and (s.register Rax) (s.register Rax)) 0
+
+abbrev convertBranch : Core → ℕ → ℕ
+convertBranch s pc = cond (convertZero s) (pc + 5 + 4) (pc + 5)
+
+abbrev convertAdd : Core → Core
+convertAdd s = set_register R13 (wrap (s.register R13 + s.register Rax + 0)) s
+
+abbrev convertDiscard : Core → Core
+convertDiscard s = set_register Rsp (wrap (s.register Rsp + 8 + 0)) s
+
+abbrev pub convertOK : Core → ℕ → ℕ → ℕ → Type 0
+convertOK s pc back count =
+  let added = convertAdd s in
+  let after = execute Ret (pc + 9) 0 added in
+  (convertBranch s pc ≡ pc + 5)
+    × CanExecute Ret (pc + 9) added
+    × (destination Ret (pc + 9) added ≡ back)
+    × (after.register Rsp ≡ s.register Rsp + 8)
+    × (after.register R13 ≡ s.register R13 + count)
+    × (after.register Rdi ≡ s.register Rdi)
+    × ((q : ℕ) → after.bytes q ≡ s.bytes q)
+
+pub convertSuccess : (s : Core) (pc back count : ℕ)
+  → s.register Rax ≡ count → 0 < count → s.register R13 + count < 2 ^ 64
+  → load 8 (s.register Rsp) s.bytes ≡ back → back < 2 ^ 47
+  → convertOK s pc back count
+convertSuccess s pc back count result positive fits saved user =
+  let clear : convertZero s ≡ false =
+    rw (bit_and_self (s.register Rax), (eqb-eq-false_iff (s.register Rax) 0).1 (λ h. omega)) refl in
+  let ok : IsUserAddress (load 8 (s.register Rsp) s.bytes) = rw saved user in
+  let end : wrap (s.register R13 + s.register Rax + 0) ≡ s.register R13 + count = omega in
+  (rw clear refl, ok, saved, refl, end, refl, λ q. refl)
+
+abbrev pub convertBad : Core → ℕ → ℕ → Type 0
+convertBad s pc failed =
+  let after = convertDiscard s in
+  (convertBranch s pc ≡ pc + 9)
+    × (displace (pc + 18) 590 ≡ failed)
+    × (after.register Rsp ≡ s.register Rsp + 8)
+    × (after.register R13 ≡ s.register R13)
+    × (after.register Rdi ≡ s.register Rdi)
+    × ((q : ℕ) → after.bytes q ≡ s.bytes q)
+
+pub convertFailure : (s : Core) (pc failed : ℕ)
+  → s.register Rax ≡ 0 → s.register Rsp + 8 < 2 ^ 64
+  → pc + 18 + 590 ≡ failed → failed < 2 ^ 47 → convertBad s pc failed
+unfolding sign_extend
+convertFailure s pc failed zero room target user =
+  let taken : convertZero s ≡ true = rw (bit_and_self (s.register Rax), zero) refl in
+  let jump : displace (pc + 18) 590 ≡ failed = omega in
+  let pop : wrap (s.register Rsp + 8 + 0) ≡ s.register Rsp + 8 = omega in
+  (rw taken omega, jump, pop, refl, refl, λ q. refl)
