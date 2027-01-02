@@ -12,12 +12,12 @@ outputs separate from releases and verified Linux builds.
 The [link workflow](../../.github/workflows/windows-links.yml) adapts
 [OpenRattle's SDK checks](https://github.com/openrattleorg/rattle/blob/5d5a6c028b/rattle/library/std/windows-sdk/check.py)
 to the Windows x64 runtime. From `tools/windows` on a Windows x64 host
-with Clang and the Windows SDK, run the following commands in PowerShell.
+with the Windows SDK, run these commands in an x64 Visual Studio Developer PowerShell.
 
 ```powershell
 python -B -m unittest -v test_sdk
 python -B check_sdk.py "$env:TEMP/sdk.inc"
-clang++ -std=c++17 -Wall -Werror -I "$env:TEMP" runtime/test_sdk.cpp -o "$env:TEMP/sdk.exe"
+cl /nologo /std:c++17 /EHsc /W4 /WX /I "$env:TEMP" runtime/test_sdk.cpp "/Fo$env:TEMP/sdk.obj" "/Fe$env:TEMP/sdk.exe"
 & "$env:TEMP/sdk.exe"
 ```
 
