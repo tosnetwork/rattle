@@ -630,12 +630,30 @@ TEB slots remains a platform assumption.
 
 The local `prestart.S` includes the instruction after the TlsAlloc
 call from proposal 1704 at `5cb489f86`. This inserts two bytes at offset 50 of the
-937-byte routine. No other bytes change. The bootstrap checks the
+original 937-byte routine. The current startup also measures the argument and environment storage described below. The bootstrap checks the
 linked sequence in stages 2 and 3 and all nine bank programs. The
 external seed supplies the runtime in stage 1, so the stage 1 executable
 itself is outside this check. In addition to the byte regression,
 the workflow applies the [conditional AnTT return model](mapping/README.md#return-from-tlsalloc)
 to stages 2 and 3 and the three final bank images.
+
+## Argument and environment storage on x64
+
+Startup reuses the [community two-pass conversion](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/prestart.S#L102-L131).
+It measures every argument, the environment and the extra copy of the
+program name before installing pointers. Paired UTF-16 surrogates become
+a single UTF-8 character. Lone halves keep their three-byte spelling.
+File lookup of such names still depends on the path converter.
+
+The first allocation remains 64 MiB. When strings with headroom or
+their pointer table exceed 1 MiB, startup releases that unused block and
+allocates enough space for both plus 63 MiB of stack. The Windows call
+stack remains separate. Failure to obtain the input, grow the stack or
+encode a string stops startup with status 1. The Windows test runs the
+assembly with injected failures and a child with 40 real environment
+variables of 30,000 three-byte characters each. The PE mapping checks
+still cover the initial allocation and CPU branches. They do not prove
+the subsequent resizing or encoding loop.
 
 ## Heap segment alignment on x64
 

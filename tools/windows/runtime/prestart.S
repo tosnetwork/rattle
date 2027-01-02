@@ -15,9 +15,9 @@
         .include "offsets.inc"
 
         .set STACK_BYTES, 0x4000000         # 64 MiB, all committed, so that nothing probes it
-        .set STRINGS_BYTES, 0x100000        # the top 1 MiB holds the strings
+        .set STRINGS_BYTES, 0x100000        # initial space for the strings
         .set ABOVE_PATH, 9216 + 8192        # what Linux's start assumes, and some
-        .set CP_UTF8, 65001
+        .set F_BYTES, 0x68                  # measured string bytes including terminators
 
         # The frame, from rsp after the setup.
         .set F_ARGC, 0x40
@@ -90,20 +90,20 @@ prestart:
         mov     [rsp+F_LIMIT], rax          # the strings end before this
 
         call    [r15+IAT_GetCommandLineW]
+        test    rax, rax
+        jz      start_failed
         mov     rcx, rax
         lea     rdx, [rsp+F_ARGC]
         mov     dword ptr [rdx], 0
         call    [r15+IAT_CommandLineToArgvW]
         mov     r14, rax                    # the arguments, as UTF-16
         test    rax, rax
-        jnz     1f
-        mov     dword ptr [rsp+F_ARGC], 0
-1:
+        jz      start_failed
         call    [r15+IAT_GetEnvironmentStringsW]
         mov     [rsp+F_ENV], rax
         xor     ecx, ecx                    # count the variables
         test    rax, rax
-        jz      3f
+        jz      start_failed
 2:      cmp     word ptr [rax], 0
         je      3f
         inc     rcx
@@ -112,6 +112,9 @@ prestart:
         jne     4b
         jmp     2b
 3:      mov     [rsp+F_ENVC], rcx
+        jmp     prepare_strings
+strings_ready:
+        mov     rcx, [rsp+F_ENVC]
 
         # The pointers go just below the strings: argc, the arguments and a null, the variables and
         # a null, and two nulls for the auxiliary vector.
@@ -180,36 +183,26 @@ prestart:
         xor     edx, edx
         jmp     linux_start
 
+# Adapted from vromanov/rattle-windows ac1b43c499.
 # Converts the UTF-16 string at rcx to UTF-8 at r13, stores its address at rdi and advances both.
-# A string that doesn't fit is left empty. Keeps rbx, rsi, rdi (moved on), rbp and r12-r15.
+# Keeps rbx, rsi, rdi (moved on), rbp and r12-r15.
 convert:
-        sub     rsp, 0x48
         mov     [rdi], r13
         add     rdi, 8
-        mov     r8, rcx                     # lpWideCharStr
-        mov     ecx, CP_UTF8
-        xor     edx, edx                    # dwFlags
-        mov     r9d, -1                     # cchWideChar: up to the null
-        mov     [rsp+0x20], r13             # lpMultiByteStr
-        mov     rax, [rsp+0x48+0x08+F_LIMIT]
-        sub     rax, r13
-        cmp     rax, 1
-        jle     2f                          # full: with no room, Windows would only say how much it needs
-        mov     [rsp+0x28], rax             # cbMultiByte
-        mov     qword ptr [rsp+0x30], 0     # lpDefaultChar
-        mov     qword ptr [rsp+0x38], 0     # lpUsedDefaultChar
-        call    [r15+IAT_WideCharToMultiByte]
-        test    eax, eax
-        jnz     1f
-        mov     byte ptr [r13], 0
-        mov     eax, 1
-1:      add     r13, rax
-        add     rsp, 0x48
+        mov     r8, r13
+        mov     r9, [rsp+0x08+F_LIMIT]
+        call    encode
+        test    rax, rax
+        jz      broken
+        add     r13, rax
         ret
-2:      mov     byte ptr [r13], 0           # all that follow share this one
-        add     rsp, 0x48
-        ret
+broken:
+        add     rsp, 8                      # out of the helper's frame
+        jmp     start_failed
 
+# The CPU and allocation proofs bind these destinations to entry+659
+# and entry+936. The PE entry prefix occupies the first seven bytes.
+        .org 652, 0xcc
 # Says it on standard error, or in a message box if there is none.
 old_processor:
         mov     ecx, -12                    # STD_ERROR_HANDLE
@@ -254,5 +247,158 @@ failed:
         mov     ecx, 1
         call    [r15+IAT_ExitProcess]
         ud2
+
+# Keep the proven initial allocation and the Windows call stack separate.
+# Adapt the two passes from vromanov/rattle-windows ac1b43c499.
+prepare_strings:
+        mov     qword ptr [rsp+F_BYTES], 0
+        xor     esi, esi                    # the arguments
+12:     movsxd  rax, dword ptr [rsp+F_ARGC]
+        cmp     rsi, rax
+        jae     13f
+        mov     rcx, [r14+rsi*8]
+        call    measure
+        inc     rsi
+        jmp     12b
+13:     cmp     dword ptr [rsp+F_ARGC], 0   # the program's path comes twice
+        je      14f
+        mov     rcx, [r14]
+        call    measure
+14:     mov     rcx, [rsp+F_ENV]            # the variables
+        mov     rsi, [rsp+F_ENVC]
+15:     test    rsi, rsi
+        jz      16f
+        mov     [rsp+0x60], rcx
+        call    measure
+        mov     rcx, [rsp+0x60]
+17:     add     rcx, 2
+        cmp     word ptr [rcx-2], 0
+        jne     17b
+        dec     rsi
+        jmp     15b
+16:     mov     rax, [rsp+F_BYTES]
+        add     rax, 0x1ffff                # and 64 KiB to spare, rounded up to 64 KiB
+        and     rax, -0x10000
+        mov     ecx, STRINGS_BYTES
+        cmp     rax, rcx
+        cmovb   rax, rcx
+        # Reserve room for many pointers too. Keep ordinary starts on
+        # the original allocation. A larger block has the same amount
+        # of usable stack below the argument table.
+        mov     rsi, [rsp+F_ENVC]
+        mov     ecx, [rsp+F_ARGC]
+        add     rsi, rcx
+        lea     rsi, [rsi*8+55]            # five slots and alignment
+        and     rsi, -16
+        cmp     rsi, STRINGS_BYTES
+        ja      grow
+        cmp     rax, STRINGS_BYTES
+        jbe     strings_ready
+grow:
+        lea     rdi, [rax+rsi+STACK_BYTES-STRINGS_BYTES]
+        # No argument pointers have been published. Release the empty
+        # block before allocating its replacement to limit peak commit.
+        mov     rcx, r12
+        xor     edx, edx
+        mov     r8d, 0x8000                # MEM_RELEASE
+        call    [r15+IAT_VirtualFree]
+        test    eax, eax
+        jz      start_failed
+        xor     ecx, ecx
+        mov     rdx, rdi
+        mov     r8d, 0x3000
+        mov     r9d, 4
+        call    [r15+IAT_VirtualAlloc]
+        test    rax, rax
+        jz      start_failed
+        mov     r12, rax
+        lea     r13, [r12+rsi+STACK_BYTES-STRINGS_BYTES]
+        lea     rax, [r12+rdi-ABOVE_PATH]
+        mov     [rsp+F_LIMIT], rax
+        jmp     strings_ready
+
+start_failed:
+        mov     ecx, -12
+        call    [r15+IAT_GetStdHandle]
+        test    rax, rax
+        jz      failed
+        cmp     rax, -1
+        je      failed
+        mov     rcx, rax
+        lea     rdx, [rip+start_text]
+        .set start_size, start_end - start_text
+        mov     r8d, offset start_size
+        lea     r9, [rsp+F_ARGC]
+        mov     qword ptr [rsp+0x20], 0
+        call    [r15+IAT_WriteFile]
+        jmp     failed
+start_text:
+        .ascii "This program could not start with its arguments and environment.\r\n"
+start_end:
+# Adds to F_BYTES what the UTF-16 string at rcx takes as UTF-8. Keeps rbx, rsi, rdi, rbp and r12-r15.
+measure:
+        xor     r8d, r8d
+        call    encode
+        add     [rsp+0x08+F_BYTES], rax
+        ret
+
+# Writes the UTF-16 string at rcx, with its zero, as UTF-8 at r8, up to r9; with r8 = 0 it only counts. Returns the
+# count in rax, or 0 when there is no room. A half of a surrogate pair without its other half becomes the three bytes
+# that its value takes, as in the names of files (emu.c): Windows' own conversion puts U+FFFD there, and the argument
+# then names something else. Uses rcx, rdx, r8, r10 and r11.
+encode:
+        xor     eax, eax
+1:      movzx   edx, word ptr [rcx]
+        add     rcx, 2
+        mov     r10d, edx
+        and     r10d, 0xfc00
+        cmp     r10d, 0xd800
+        jne     2f
+        movzx   r10d, word ptr [rcx]
+        sub     r10d, 0xdc00
+        cmp     r10d, 0x3ff
+        ja      2f                          # a high half alone
+        sub     edx, 0xd800
+        shl     edx, 10
+        lea     edx, [rdx+r10+0x10000]
+        add     rcx, 2
+2:      mov     r10d, 1                     # how many bytes the character takes
+        cmp     edx, 0x80
+        jb      3f
+        inc     r10d
+        cmp     edx, 0x800
+        jb      3f
+        inc     r10d
+        cmp     edx, 0x10000
+        jb      3f
+        inc     r10d
+3:      add     rax, r10
+        test    r8, r8
+        jz      6f
+        lea     r11, [r8+r10]
+        cmp     r11, r9
+        ja      7f
+        push    r10
+4:      cmp     r10d, 1                     # the bytes after the first, from the last
+        je      5f
+        dec     r10d
+        mov     r11d, edx
+        and     r11b, 0x3f
+        or      r11b, 0x80
+        mov     [r8+r10], r11b
+        shr     edx, 6
+        jmp     4b
+5:      pop     r10
+        lea     r11, [rip+first_marks]
+        or      dl, [r11+r10-1]
+        mov     [r8], dl
+        add     r8, r10
+6:      test    edx, edx                    # the zero is the only character that gives a zero
+        jnz     1b
+        ret
+7:      xor     eax, eax
+        ret
+first_marks:
+        .byte   0, 0xc0, 0xe0, 0xf0
 
 linux_start:

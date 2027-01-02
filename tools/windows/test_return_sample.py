@@ -25,7 +25,7 @@ class TestReturn(unittest.TestCase):
         start, dispatch = check_linked_runtime(data, read_routines(blobs))
         opt = unpack_from("<I", data, 60)[0] + 24
         text = unpack_from("<I", data, opt + 292)[0]
-        call = start - 7 + 1543
+        call = start - 7 + 2134
         cases = (
             ("mov opcode", text, "TypeMismatch: in `returnBody0`"),
             ("ret opcode", text + 5, "TypeMismatch: in `returnBody0`"),
@@ -412,7 +412,7 @@ class TestReturn(unittest.TestCase):
 
     def test_baseline_trap_byte(self):
         # Final UD2 byte at the common trap.
-        self.reject_file_change(1744 + 2, trap=True)
+        self.reject_file_change(2336 + 2, trap=True)
 
     def reject_file_change(self, offset, *, trap=False):
         from functools import partial
@@ -473,7 +473,7 @@ class TestReturn(unittest.TestCase):
                 main + 32,
                 "ValueError: unexpected Baseline call or conversion",
             ),
-            ("trap", text + 1744, "ValueError: unexpected stack trap"),
+            ("trap", text + 2336, "ValueError: unexpected stack trap"),
         )
         self.replay(image, "--baseline-return", cases)
 
