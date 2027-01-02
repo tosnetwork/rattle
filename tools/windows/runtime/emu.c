@@ -2620,6 +2620,33 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
     struct fd *f = fd_of(st, A0);
     if (f)
       copy = *f;
+    if (f && copy.kind == K_PIPE && !sockets) {
+      /* The descriptor can close between partial transfers. Keep a
+       * private handle across all retries without locking over I/O. */
+      i64 result = -EBADF;
+      HANDLE kept = 0;
+      if (!file_denied(&copy, writes)) {
+        HANDLE self = CALL(fn_GetCurrentProcess, GetCurrentProcess)();
+        if (!CALL(fn_DuplicateHandle, DuplicateHandle)(self, copy.handle, self,
+                                                       &kept, 0, 0, 2)) {
+          result = errno_of(CALL(fn_GetLastError, GetLastError)());
+          kept = 0;
+        }
+      }
+      CALL(fn_SRWLock, ReleaseSRWLockShared)(&st->lock);
+      if (!kept)
+        return result;
+      copy.handle = kept;
+      if (nr == 0)
+        result = do_read(iat, &copy, (u8 *)A1, (u64)A2, -1);
+      else if (nr == 1)
+        result = do_write(iat, &copy, (const u8 *)A1, (u64)A2, -1);
+      else
+        result = reads ? do_vector(iat, &copy, (struct iovec *)A1, A2, -1, 0)
+                       : pipe_vector(iat, &copy, (struct iovec *)A1, A2);
+      CALL(fn_CloseHandle, CloseHandle)(kept);
+      return result;
+    }
     CALL(fn_SRWLock, ReleaseSRWLockShared)(&st->lock);
     if (!f)
       return -EBADF;
@@ -2640,14 +2667,6 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
         if (v[i].len)
           return console_read(iat, st, copy.handle, v[i].base, v[i].len);
       return 0;
-    }
-    if (copy.kind == K_PIPE) {
-      if (nr == 0)
-        return do_read(iat, &copy, (u8 *)A1, (u64)A2, -1);
-      if (nr == 1)
-        return do_write(iat, &copy, (const u8 *)A1, (u64)A2, -1);
-      return reads ? do_vector(iat, &copy, (struct iovec *)A1, A2, -1, 0)
-                   : pipe_vector(iat, &copy, (struct iovec *)A1, A2);
     }
   }
   CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);

@@ -9,7 +9,24 @@ static struct state st;
 static void *iat[256];
 #define REQUEST(nr, ...)                                                       \
   call_locked(iat, &st, nr, &(struct args){{__VA_ARGS__}})
-static int closed, modes, reject;
+static int closed, modes, reject, held, kept, attempts, bad;
+static u64 cell[2];
+static void API acquire(void *p) {
+  if (held++)
+    ++bad;
+}
+static void API release(void *p) {
+  if (--held)
+    ++bad;
+}
+static HANDLE API self(void) { return &st; }
+static i32 API duplicate(HANDLE from, HANDLE h, HANDLE to, HANDLE *out,
+                         u32 access, i32 inherit, u32 flags) {
+  if (!held || h != &modes || inherit || flags != 2)
+    ++bad;
+  *out = &kept;
+  return 1;
+}
 static i32 API create_pipe(HANDLE *r, HANDLE *w, void *sa, u32 size) {
   *r = &closed;
   *w = &modes;
@@ -21,12 +38,20 @@ static i32 API set_mode(HANDLE h, u32 *mode, u32 *count, u32 *timeout) {
 }
 static void *API lookup(HANDLE h, const char *name) { return set_mode; }
 static i32 API close_handle(HANDLE h) {
+  if (h == &kept)
+    ++kept;
   ++closed;
   return 1;
 }
 static u32 API denied(void) { return 5; }
 static i32 API write_pipe(HANDLE h, const void *buf, u32 n, u32 *done,
                           void *over) {
+  if (held || kept || h != &kept)
+    ++bad;
+  if (!attempts++) {
+    if (REQUEST(3, 1) || new_fd(&st, &modes, K_PIPE, O_WRONLY) != 1)
+      ++bad;
+  }
   *done = n <= 4096 ? n : 0;
   return 1;
 }
@@ -49,6 +74,8 @@ static int native_pipe(void) {
   IMPORT(GetLastError);
   IMPORT(DuplicateHandle);
   IMPORT(GetCurrentProcess);
+  IMPORT(AcquireSRWLockShared);
+  IMPORT(ReleaseSRWLockShared);
   i32 ends[2];
   if (REQUEST(293, (i64)ends, O_NONBLOCK | O_CLOEXEC))
     return 12;
@@ -62,7 +89,7 @@ static int native_pipe(void) {
   static u8 block[4096];
   if (do_read(iat, &st.fds[alias], block, 0, -1) != 0)
     return 20;
-  if (do_read(iat, &st.fds[alias], block, 1, -1) != -EAGAIN)
+  if (emulate(0, &(struct args){{alias, (i64)block, 1}}, iat, cell) != -EAGAIN)
     return 14;
   block[0] = 42;
   if (do_write(iat, &st.fds[w], block, 1, -1) != 1)
@@ -72,7 +99,8 @@ static int native_pipe(void) {
     return 16;
   int filled = 0;
   for (int i = 0; i < 1024; i++) {
-    i64 n = do_write(iat, &st.fds[w], block, sizeof block, -1);
+    i64 n =
+        emulate(1, &(struct args){{w, (i64)block, sizeof block}}, iat, cell);
     if (n == -EAGAIN && i) {
       filled = 1;
       break;
@@ -110,7 +138,14 @@ int main(void) {
   if (REQUEST(72, ends[1], 4, O_NONBLOCK))
     return 4;
   static u8 block[8192];
-  if (do_write(iat, &st.fds[ends[1]], block, sizeof block, -1) != sizeof block)
+  iat[SLOT_AcquireSRWLockShared] = acquire;
+  iat[SLOT_ReleaseSRWLockShared] = release;
+  iat[SLOT_GetCurrentProcess] = self;
+  iat[SLOT_DuplicateHandle] = duplicate;
+  cell[0] = (u64)&st;
+  struct args a = {{ends[1], (i64)block, sizeof block}};
+  if (emulate(1, &a, iat, cell) != sizeof block || attempts != 3 || kept != 1 ||
+      held || bad)
     return 5;
   if (REQUEST(3, ends[0]) || REQUEST(3, ends[1]))
     return 6;

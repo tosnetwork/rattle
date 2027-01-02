@@ -669,6 +669,11 @@ share the mode of one endpoint. Each descriptor keeps its own close-on-exec
 flag. A missing API returns ENOSYS. If either endpoint fails during setup,
 both are closed and the caller's descriptor array stays unchanged.
 
+Each scalar or vectored pipe transfer duplicates the handle while holding
+the descriptor lock, releases the lock before I/O and closes the private
+handle after the last transfer. This keeps a retry on the original pipe
+even if another thread replaces the descriptor.
+
 A nonblocking empty read with a live writer and a full write that makes no
 progress return EAGAIN. Closing the last writer allows a drained pipe to
 return EOF. The runtime retries large writes in smaller pieces while keeping
