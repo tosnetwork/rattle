@@ -162,3 +162,50 @@ encodeEnd code fixed =
       encodeNextPoint code (argPayload p.value 0) fixed (argLeadNonzero p).0
         (omega only ((argLeadNonzero p).1))),
     λ ax. ap (◌% (2 ^ 32)) (bit_xor_self (ax % 2 ^ 32)))
+
+-- RSP here is the encoder entry RSP. Its caller's slot is eight
+-- bytes higher. Reserve space for both pops, including the failure
+-- case in which convert discards its own return address.
+abbrev encodeRetSite : List ArgPoint → ℕ → ℕ → ℕ → ℕ
+encodeRetSite cs dst limit entry =
+  cond (leb (dst + argMeasure cs) limit) (entry + 1529) (entry + 1532)
+
+abbrev encodeToConvert : List ArgPoint → StoreCore → ℕ → ℕ → Type 0
+encodeToConvert cs s limit entry =
+  let site = encodeRetSite cs (s.register Store13) limit entry in
+  let done = encodeState cs s limit in
+  let popped = encoderPop done site in
+  encoderReturns done site (entry + 590)
+    × (popped.register StoreAx ≡ convertCount cs (s.register Store13) limit)
+    × (readWord 8 (popped.register StoreSp) popped.bytes
+        ≡ readWord 8 (s.register StoreSp + 8) s.bytes)
+    × convertOutcome cs popped limit (entry + 590) (entry + 1198)
+
+encodeToCaller : (cs : List ArgPoint) (s : StoreCore) (limit entry : ℕ)
+  → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → s.register StoreSp + 16 < 2 ^ 64 → entry + 1532 < 2 ^ 47
+  → (s.register StoreSp + 16 ≤ s.register Store13) ⊎ (limit ≤ s.register StoreSp)
+  → readWord 8 (s.register StoreSp) s.bytes ≡ entry + 590
+  → encodeToConvert cs s limit entry
+encodeToCaller cs s limit entry lo high room user apart back =
+  let dst = s.register Store13 in
+  let sp = s.register StoreSp in
+  let site = encodeRetSite cs dst limit entry in
+  let done = encodeState cs s limit in
+  let popped = encoderPop done site in
+  let saved = encodeSaved cs s limit lo high omega ∙ back in
+  let outer = load_cong 8 (sp + 8) (sp + 8) s.bytes done.bytes
+    (λ i valid. ap (◌% 256) (encodeOutside cs dst limit 0 s.bytes (sp + 8 + i) lo high omega)) in
+  let count = encodeCount cs dst limit s.bytes lo high in
+  let stack : popped.register StoreSp ≡ sp + 8 = refl in
+  (encoderReturn done site (entry + 590) saved omega, count, outer,
+    convertRun cs popped limit (entry + 590) (entry + 1198) count omega omega omega omega)
+
+encodeRetByte : (mem : ℕ → ℕ) (entry : ℕ) (cs : List ArgPoint) (dst limit : ℕ)
+  → mem (entry + 1529) ≡ 0xc3 → mem (entry + 1532) ≡ 0xc3
+  → mem (encodeRetSite cs dst limit entry) ≡ 0xc3
+encodeRetByte mem entry cs dst limit ok bad = split (leb (dst + argMeasure cs) limit)
+  where
+    split : (fits : Bool) → mem (cond fits (entry + 1529) (entry + 1532)) ≡ 0xc3
+    split true = ok
+    split false = bad

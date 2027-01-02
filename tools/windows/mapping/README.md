@@ -844,4 +844,23 @@ mode and its leading payload byte in write mode take that branch.
 A zero EDX reaches the RET at entry + 1529. The failure path at entry
 + 1530 clears the entire count through the 32-bit register write.
 The projection assumes the indicated EDX inputs. It does not establish
-the intervening payload instructions, scratch stack or return transfer.
+the intervening payload instructions or scratch stack effects.
+
+### Returning from encode to convert
+
+The argEnd claim starts with RSP at the encoder's saved return address.
+It assumes this address is entry + 590, immediately after the call in
+convert. Both eight-byte return slots must be disjoint from the output
+range. The stack must have room for two pops without wrapping.
+
+The model selects entry + 1529 on a fit and entry + 1532 on overflow.
+It checks the selected RET byte in memory after the modeled writes,
+executes the projected RET and proves that RSP advances by eight while
+the count, R13, RDI and memory are preserved. The second saved address
+still has its initial value. The resulting state feeds convertOutcome.
+Success requires a user address in the second slot. Failure discards it.
+
+This composition uses the measured size to select the return site.
+It assumes the initial call frame and the write-mode loop summary.
+Actual CALL setup, stack access permissions, temporary pushes and
+execution of the intervening encoder instructions remain separate.

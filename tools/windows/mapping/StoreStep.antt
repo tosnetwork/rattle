@@ -150,3 +150,25 @@ convertFailure s pc failed zero room target user =
   let jump : displace (pc + 18) 590 ≡ failed = omega in
   let pop : wrap (s.register Rsp + 8 + 0) ≡ s.register Rsp + 8 = omega in
   (rw taken omega, jump, pop, refl, refl, λ q. refl)
+
+-- The encoder's RET pops its own slot before convert inspects RAX.
+abbrev pub encoderPop : Core → ℕ → Core
+encoderPop s pc = execute Ret pc 0 s
+
+abbrev pub encoderReturns : Core → ℕ → ℕ → Type 0
+encoderReturns s pc back =
+  let after = encoderPop s pc in
+  CanExecute Ret pc s
+    × (destination Ret pc s ≡ back)
+    × (after.register Rsp ≡ s.register Rsp + 8)
+    × (after.register Rax ≡ s.register Rax)
+    × (after.register R13 ≡ s.register R13)
+    × (after.register Rdi ≡ s.register Rdi)
+    × ((q : ℕ) → after.bytes q ≡ s.bytes q)
+
+pub encoderReturn : (s : Core) (pc back : ℕ)
+  → load 8 (s.register Rsp) s.bytes ≡ back → back < 2 ^ 47
+  → encoderReturns s pc back
+encoderReturn s pc back saved user =
+  let ok : IsUserAddress (load 8 (s.register Rsp) s.bytes) = rw saved user in
+  (ok, saved, refl, refl, refl, refl, λ q. refl)

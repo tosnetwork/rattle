@@ -461,3 +461,23 @@ class WinCallTests(unittest.TestCase):
             b"`encodeNextPoint`",
             b"TypeMismatch",
         )
+
+    def test_encoder_failure_return(self):
+        self.reject_end(1532, 0x90)
+
+    def test_encoder_outer_overlap(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "s.register StoreSp + 16 ≤ s.register Store13",
+            "s.register StoreSp + 15 ≤ s.register Store13",
+            b"`encodeToCaller`",
+        )
+
+    def test_encoder_saved_target(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "s.bytes ≡ entry + 590",
+            "s.bytes ≡ entry + 591",
+            b"`encodeToCaller`",
+            b"TypeMismatch",
+        )

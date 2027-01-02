@@ -541,17 +541,34 @@ argEnd{index}Code = refl
 
 argEnd{index}Paths : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
-  → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
-  → ((i : ℕ) → i < 12 → mem (p.base + ({pc} + i))
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → i < 12 → s.bytes (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
-{source}  → (cs : List ArgPoint) (dst limit : ℕ)
-  → dst ≤ limit → limit + 4 < 2 ^ 64
-  → (p.base + {pc + 12} ≤ dst) ⊎ (limit ≤ p.base + {pc})
-  → let after = (encodeLoop cs dst limit 0 mem).1 in
+{source}  → (cs : List ArgPoint) (limit : ℕ)
+  → 0 < s.register Store13 → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → (p.base + {pc + 12} ≤ s.register Store13) ⊎ (limit ≤ p.base + {pc})
+  → s.register StoreSp + 16 < 2 ^ 64 → p.base + {entry} + 1532 < 2 ^ 47
+  → (s.register StoreSp + 16 ≤ s.register Store13) ⊎ (limit ≤ s.register StoreSp)
+  → readWord 8 (s.register StoreSp) s.bytes ≡ p.base + {entry} + 590
+  → let after = (encodeState cs s limit).bytes in
     encodeEndPaths [ {reads} ]
-argEnd{index}Paths room source p d a enough calls mem stable {params} cs dst limit lo high apart =
+    × (after (encodeRetSite cs (s.register Store13) limit (p.base + {entry})) ≡ 0xc3)
+    × encodeToConvert cs s limit (p.base + {entry})
+argEnd{index}Paths room source p d a enough calls s stable {params} cs limit pos lo high apart stack user slots back =
+  let dst = s.register Store13 in
+  let mem = s.bytes in
   let loaded = argFetch{index} room source p d a enough calls in
   let kept = encodeOutside cs dst limit 0 mem in
   let after = (encodeLoop cs dst limit 0 mem).1 in
-  encodeEnd [ {reads} ] (rw ({proofs}) argEnd{index}Code)
+  let addr1529 : p.base + {entry} + 1529 ≡ p.base + {pc + 8} = omega in
+  let addr1532 : p.base + {entry} + 1532 ≡ p.base + {pc + 11} = omega in
+  let ok = kept (p.base + {pc + 8}) lo high omega ∙ stable 8 omega
+    ∙ loaded 1529 (inr (inr (omega, omega))) ∙ b8 in
+  let bad = kept (p.base + {pc + 11}) lo high omega ∙ stable 11 omega
+    ∙ loaded 1532 (inr (inr (omega, omega))) ∙ b11 in
+  (encodeEnd [ {reads} ] (rw ({proofs}) argEnd{index}Code),
+    encodeRetByte after (p.base + {entry}) cs dst limit
+      (ap after addr1529 ∙ ok)
+      (ap after addr1532 ∙ bad),
+    encodeToCaller cs s limit (p.base + {entry}) lo high stack user slots back)
 """
