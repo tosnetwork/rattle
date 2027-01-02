@@ -1,0 +1,138 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Lift a string's postcondition through later writes outside its span.
+argSpellsSame : (cs : List ArgPoint) (dst : ℕ) (before after : ℕ → ℕ)
+  → argSpells cs dst before → argSameSpan before after dst (dst + argMeasure cs)
+  → argSpells cs dst after
+argSpellsSame [] dst before after spelled same =
+  same dst omega omega ∙ spelled
+argSpellsSame (c ∷ rest) dst before after spelled same =
+  let width = argWidth c.value in
+  let count = (argEmitEq c.value c.bounded).1 in
+  ((λ i valid. same (dst + i) omega (omega only (count, valid)) ∙ spelled.0 i valid),
+    argSpellsSame rest (dst + width) before after spelled.1
+      (λ q lo hi. same q omega omega))
+
+abbrev argSlot : (ℕ → ℕ) → ℕ → ℕ → Type 0
+argSlot mem addr value =
+  (i : ℕ) → i < 8 → mem (addr + i) ≡ little value i
+
+abbrev argContents : ArgStrings → ℕ → ℕ → (ℕ → ℕ) → Type 0
+argContents [] ptr dst mem = ptr ≤ dst
+argContents (s ∷ rest) ptr dst mem =
+  (dst < 2 ^ 64) × argSlot mem ptr dst × argSpells s dst mem
+    × argContents rest (ptr + 8) (dst + argMeasure s) mem
+
+-- The final memory may differ from this batch's result everywhere
+-- except the two intervals occupied by its pointers and strings.
+argBatchContents : (items : ArgStrings) (ptr dst : ℕ) (mem final : ℕ → ℕ)
+  → ptr + 8 * argEntries items ≤ dst → dst + argSum items < 2 ^ 64
+  → let written = argBatch items ptr dst mem argPayload in
+    argSameSpan written final ptr (ptr + 8 * argEntries items)
+    → argSameSpan written final dst (dst + argSum items)
+    → argContents items ptr dst final
+argBatchContents [] ptr dst mem final space fits slots strings = omega
+argBatchContents (s ∷ rest) ptr dst mem final space fits slots strings =
+  let saved = put8 mem ptr (little dst) in
+  let next = argWrite s dst saved argPayload in
+  let later = argBatchOutside rest (ptr + 8) (dst + argMeasure s) next argPayload in
+  let pointer : argSlot final ptr dst =
+    λ i valid. slots (ptr + i) omega omega
+      ∙ later (ptr + i) (inl omega) (inl omega)
+      ∙ argWriteOutside s dst saved argPayload (ptr + i) (inl omega)
+      ∙ put8_inside mem ptr (little dst) i valid in
+  let same : argSameSpan next final dst (dst + argMeasure s) =
+    λ q lo hi. strings q lo omega ∙ later q (inr omega) (inl hi) in
+  (omega, pointer, argSpellsSame s dst next final (argStringCorrect s dst saved) same,
+    argBatchContents rest (ptr + 8) (dst + argMeasure s) next final omega omega
+      (λ q lo hi. slots q omega omega) (λ q lo hi. strings q omega omega))
+
+abbrev argTableContents : ArgStrings → ArgStrings → ℕ → ℕ → (ℕ → ℕ) → Type 0
+argTableContents args env table first final =
+  let sep = table + 8 + 8 * argEntries args in
+  let tail = sep + 8 + 8 * argEntries env in
+  let vars = first + argSum args in
+  (argEntries args < 2 ^ 64) × argSlot final table (argEntries args)
+    × argContents args (table + 8) first final
+    × argSlot final sep 0
+    × argContents env (sep + 8) vars final
+    × argSlot final tail 0
+    × argSlot final (tail + 8) 0
+    × argSlot final (tail + 16) 0
+    × argSpells (argPath args) (vars + argSum env) final
+
+argFillCorrect : (args env : ArgStrings) (table first : ℕ) (mem : ℕ → ℕ)
+  → table + argWords (argEntries args + argEntries env) ≤ first
+  → first + argUsed args env < 2 ^ 64
+  → argTableContents args env table first (argFill args env table first mem argPayload)
+argFillCorrect args env table first mem space fits =
+  let sep = table + 8 + 8 * argEntries args in
+  let tail = sep + 8 + 8 * argEntries env in
+  let vars = first + argSum args in
+  let path = vars + argSum env in
+  let m0 = put8 mem table (little (argEntries args)) in
+  let m1 = argBatch args (table + 8) first m0 argPayload in
+  let m2 = put8 m1 sep (little 0) in
+  let m3 = argBatch env (sep + 8) vars m2 argPayload in
+  let m4 = put8 m3 tail (little 0) in
+  let m5 = put8 m4 (tail + 8) (little 0) in
+  let m6 = put8 m5 (tail + 16) (little 0) in
+  let final = argWrite (argPath args) path m6 argPayload in
+  let pathKeeps = argWriteOutside (argPath args) path m6 argPayload in
+  let z2 = put8_outside m5 (tail + 16) (little 0) in
+  let z1 = put8_outside m4 (tail + 8) (little 0) in
+  let z0 = put8_outside m3 tail (little 0) in
+  let envKeeps = argBatchOutside env (sep + 8) vars m2 argPayload in
+  let earlier : (q : ℕ) → q < tail → final q ≡ m3 q =
+    λ q low. pathKeeps q (inl omega) ∙ z2 q (inl omega) ∙ z1 q (inl omega) ∙ z0 q (inl low) in
+  let text : argSameSpan m3 final first path =
+    λ q lo hi. pathKeeps q (inl hi) ∙ z2 q (inr omega) ∙ z1 q (inr omega) ∙ z0 q (inr omega) in
+  let leading : argSameSpan m1 final table sep =
+    λ q lo hi. earlier q omega ∙ envKeeps q (inl omega) (inl omega)
+      ∙ put8_outside m1 sep (little 0) q (inl hi) in
+  let argv : argSameSpan m1 final first vars =
+    λ q lo hi. text q lo omega ∙ envKeeps q (inr omega) (inl hi)
+      ∙ put8_outside m1 sep (little 0) q (inr omega) in
+  let count : argSlot final table (argEntries args) =
+    λ i valid. leading (table + i) omega omega
+      ∙ argBatchOutside args (table + 8) first m0 argPayload (table + i) (inl omega) (inl omega)
+      ∙ put8_inside mem table (little (argEntries args)) i valid in
+  let separator : argSlot final sep 0 =
+    λ i valid. earlier (sep + i) omega ∙ envKeeps (sep + i) (inl omega) (inl omega)
+      ∙ put8_inside m1 sep (little 0) i valid in
+  (omega, count, argBatchContents args (table + 8) first m0 final omega omega
+      (λ q lo hi. leading q omega hi) argv,
+    separator, argBatchContents env (sep + 8) vars m2 final omega omega
+      (λ q lo hi. earlier q hi) (λ q lo hi. text q omega hi),
+    (λ i valid. pathKeeps (tail + i) (inl omega) ∙ z2 (tail + i) (inl omega)
+      ∙ z1 (tail + i) (inl omega) ∙ put8_inside m3 tail (little 0) i valid),
+    (λ i valid. pathKeeps (tail + 8 + i) (inl omega) ∙ z2 (tail + 8 + i) (inl omega)
+      ∙ put8_inside m4 (tail + 8) (little 0) i valid),
+    (λ i valid. pathKeeps (tail + 16 + i) (inl omega)
+      ∙ put8_inside m5 (tail + 16) (little 0) i valid),
+    argStringCorrect (argPath args) path m6)
+
+-- Instantiate the result at the actual table and string offsets chosen
+-- by either allocation path. The same snapshot supplies both input lists.
+argTableFromSpans : (mem : ℕ → ℕ) (argv envp : List (ArgSpan mem)) (base : ℕ)
+  → let args = argDecodeAll mem argv in
+    let env = argDecodeAll mem envp in
+    let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → argSpanReads mem argv × argSpanReads mem envp
+      × argTableContents args env table first (argFill args env table first mem argPayload)
+argTableFromSpans mem argv envp base aligned fits =
+  let args = argDecodeAll mem argv in
+  let env = argDecodeAll mem envp in
+  let n = argEntries args + argEntries env in
+  let size = argBudget args env in
+  let first = argFirst base n size in
+  let table = argTable first n in
+  let space = (argPlacement base n size aligned fits).2 in
+  let bound = (argVector args env base aligned fits).4 in
+  (argReadAll mem argv, argReadAll mem envp,
+    argFillCorrect args env table first mem space (omega only (bound, fits)))

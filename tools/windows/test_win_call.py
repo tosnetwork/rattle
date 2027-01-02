@@ -218,3 +218,30 @@ class WinCallTests(unittest.TestCase):
 
     def test_payload_prefix(self):
         self.reject_argument_byte(1536, b"`argBytes0_1470`")
+
+    def test_shifted_string_pointer(self):
+        self.reject_fragment(
+            "Vector.antt",
+            "little dst",
+            "little (dst + 1)",
+            b"`argBatchContents`",
+            b"TypeMismatch",
+        )
+
+    def test_wrong_argc(self):
+        self.reject_fragment(
+            "Vector.antt",
+            "little (argEntries args)",
+            "little (argEntries args + 1)",
+            b"`argFillCorrect`",
+            b"TypeMismatch",
+        )
+
+    def test_nonzero_auxiliary_value(self):
+        self.reject_fragment(
+            "Vector.antt",
+            "(tail + 16) (little 0)",
+            "(tail + 16) (little 1)",
+            b"`argFillCorrect`",
+            b"TypeMismatch",
+        )
