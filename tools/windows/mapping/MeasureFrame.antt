@@ -1,0 +1,156 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Per-call memory projection. The environment pass saves its cursor
+-- before CALL. All three sites enter measure, which calls encode with
+-- R8 zero. Neither RET clears the eight bytes it popped.
+pub data MeasureSite : Type 0 where
+  measureArg : MeasureSite
+  measurePath : MeasureSite
+  measureEnv : MeasureSite
+
+abbrev measureBack : MeasureSite → ℕ
+measureBack measureArg = 976
+measureBack measurePath = 996
+measureBack measureEnv = 1021
+
+abbrev measureSave : MeasureSite → ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+measureSave measureArg sp cursor mem = mem
+measureSave measurePath sp cursor mem = mem
+measureSave measureEnv sp cursor mem = stored 8 (sp + 96) cursor mem
+
+measureSaveKeeps : (site : MeasureSite) (sp cursor : ℕ) (mem : ℕ → ℕ) (q : ℕ)
+  → (q < sp + 96) ⊎ (sp + 104 ≤ q) → measureSave site sp cursor mem q ≡ mem q
+measureSaveKeeps measureArg sp cursor mem q out = refl
+measureSaveKeeps measurePath sp cursor mem q out = refl
+measureSaveKeeps measureEnv sp cursor mem q out =
+  (stored_writes 8 (sp + 96) cursor mem).keeps q omega
+
+abbrev measurePush : MeasureSite → ℕ → ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+measurePush site entry sp cursor mem =
+  let saved = measureSave site sp cursor mem in
+  let outer = stored 8 (sp - 8) (entry + measureBack site) saved in
+  stored 8 (sp - 16) (entry + 1339) outer
+
+abbrev measureOne : MeasureSite → ℕ → ℕ → ℕ → List ArgPoint → (ℕ → ℕ) → ℕ → ℕ
+measureOne site entry sp cursor cs mem =
+  let pushed = measurePush site entry sp cursor mem in
+  let addr = encodeWrap (sp - 8 + 112) in
+  stored 8 addr (encodeWrap (readWord 8 addr pushed + argMeasure cs)) pushed
+
+measureOneRun : (site : MeasureSite) (entry sp cursor : ℕ) (cs : List ArgPoint) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47 → measureBack site ≤ 1021
+  → let pushed = measurePush site entry sp cursor mem in
+    let done = measureOne site entry sp cursor cs mem in
+    (readWord 8 (sp - 16) pushed ≡ entry + 1339)
+      × (readWord 8 (sp - 8) done ≡ entry + measureBack site)
+      × (readWord 8 (sp + 104) done ≡ encodeWrap (readWord 8 (sp + 104) mem + argMeasure cs))
+      × argSameSpan mem done (sp + 72) (sp + 88)
+measureOneRun site entry sp cursor cs mem room high user back =
+  let saved = measureSave site sp cursor mem in
+  let outer = stored 8 (sp - 8) (entry + measureBack site) saved in
+  let pushed = measurePush site entry sp cursor mem in
+  let first = stored_writes 8 (sp - 8) (entry + measureBack site) saved in
+  let second = stored_writes 8 (sp - 16) (entry + 1339) outer in
+  let kept : (q : ℕ) → sp ≤ q → (q < sp + 96) ⊎ (sp + 104 ≤ q) → pushed q ≡ mem q =
+    λ q low out. second.keeps q omega ∙ first.keeps q omega ∙ measureSaveKeeps site sp cursor mem q out in
+  let addr : encodeWrap (sp - 8 + 112) ≡ sp + 104 = omega in
+  let original = load_cong 8 (sp + 104) (sp + 104) mem pushed
+    (λ i valid. ap (◌% 256) (kept (sp + 104 + i) omega omega)) in
+  let total = encodeWrap (readWord 8 (sp + 104) mem + argMeasure cs) in
+  let added = stored 8 (sp + 104) total pushed in
+  let write = stored_writes 8 (sp + 104) total pushed in
+  let effect : measureOne site entry sp cursor cs mem ≡ added = rw (addr, original) refl in
+  (read_back (sp - 16) (entry + 1339) outer omega,
+    rw effect (load_cong 8 (sp - 8) (sp - 8) outer added
+      (λ i ok. ap (◌% 256) (write.keeps (sp - 8 + i) omega ∙ second.keeps (sp - 8 + i) omega))
+      ∙ read_back (sp - 8) (entry + measureBack site) saved omega),
+    rw effect (read_back (sp + 104) total pushed omega),
+    λ q lo hi. rw effect (write.keeps q omega ∙ kept q omega omega))
+
+abbrev measureMany : MeasureSite → ℕ → ℕ → (ℕ → ℕ) → ArgStrings → (ℕ → ℕ) → ℕ → ℕ
+measureMany site entry sp cursors [] mem = mem
+measureMany site entry sp cursors (cs ∷ rest) mem =
+  let after = measureOne site entry sp (cursors (argEntries rest)) cs mem in
+  measureMany site entry sp cursors rest after
+
+measureManyRun : (site : MeasureSite) (entry sp : ℕ) (cursors : ℕ → ℕ)
+  (items : ArgStrings) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47 → measureBack site ≤ 1021
+  → readWord 8 (sp + 104) mem + argSum items < 2 ^ 64
+  → let done = measureMany site entry sp cursors items mem in
+    (readWord 8 (sp + 104) done ≡ readWord 8 (sp + 104) mem + argSum items)
+      × argSameSpan mem done (sp + 72) (sp + 88)
+measureManyRun site entry sp cursors [] mem room high user back bound =
+  (omega, λ q lo hi. refl)
+measureManyRun site entry sp cursors (cs ∷ rest) mem room high user back bound =
+  let cursor = cursors (argEntries rest) in
+  let after = measureOne site entry sp cursor cs mem in
+  let one = measureOneRun site entry sp cursor cs mem room high user back in
+  let count : readWord 8 (sp + 104) after ≡ readWord 8 (sp + 104) mem + argMeasure cs =
+    omega only (one.2, bound) in
+  let tail = measureManyRun site entry sp cursors rest after room high user back omega in
+  (omega only (count, tail.0), λ q lo hi. tail.1 q lo hi ∙ one.3 q lo hi)
+
+abbrev measureCopy : ArgStrings → ArgStrings
+measureCopy [] = []
+measureCopy (cs ∷ rest) = [ cs ]
+
+measureCopySize : (args : ArgStrings) → argSum (measureCopy args) ≡ argCountPath args
+measureCopySize [] = refl
+measureCopySize (cs ∷ rest) = omega
+
+abbrev measurePass : ℕ → ℕ → (ℕ → ℕ) → ArgStrings → ArgStrings → (ℕ → ℕ) → ℕ → ℕ
+measurePass entry sp cursors args env mem =
+  let init = stored 8 (sp + 104) 0 mem in
+  let argv = measureMany measureArg entry sp cursors args init in
+  let path = measureMany measurePath entry sp cursors (measureCopy args) argv in
+  measureMany measureEnv entry sp cursors env path
+
+measurePassRun : (entry sp : ℕ) (cursors : ℕ → ℕ) (args env : ArgStrings) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47 → argBudget args env < 2 ^ 64
+  → let done = measurePass entry sp cursors args env mem in
+    (readWord 8 (sp + 104) done ≡ argBudget args env)
+      × argSameSpan mem done (sp + 72) (sp + 88)
+measurePassRun entry sp cursors args env mem room high user bound =
+  let init = stored 8 (sp + 104) 0 mem in
+  let zeroed = read_back (sp + 104) 0 mem omega in
+  let copy = measureCopySize args in
+  let argv = measureMany measureArg entry sp cursors args init in
+  let path = measureMany measurePath entry sp cursors (measureCopy args) argv in
+  let a = measureManyRun measureArg entry sp cursors args init room high user omega omega in
+  let b = measureManyRun measurePath entry sp cursors (measureCopy args) argv room high user
+    omega (omega only (a.0, bound, zeroed, copy)) in
+  let c = measureManyRun measureEnv entry sp cursors env path room high user
+    omega (omega only (a.0, b.0, bound, zeroed, copy)) in
+  (omega only (a.0, b.0, c.0, zeroed, copy),
+    λ q lo hi. c.1 q lo hi ∙ b.1 q lo hi ∙ a.1 q lo hi
+      ∙ (stored_writes 8 (sp + 104) 0 mem).keeps q omega)
+
+-- Only allocation and conversion remain between the projected pass
+-- and the argv terminator. Do not assume preservation by measurement.
+abbrev measuredHandoff : StoreCore → ℕ → (ℕ → ℕ) → ArgStrings → ArgStrings → Type 0
+measuredHandoff s entry cursors args env =
+  let sp = s.register StoreSp in
+  let n = argEntries env in
+  let done = envFinish (envSave s entry) entry n in
+  let measured = measurePass entry sp cursors args env done.bytes in
+  (readWord 8 (sp + 104) measured ≡ argBudget args env)
+    × ((later : StoreCore) → later.register StoreSp ≡ sp
+      → argSameSpan measured later.bytes (sp + 72) (sp + 88)
+      → later.register StoreDi + 8 < 2 ^ 64
+      → (later.register StoreDi + 8 ≤ sp + 72) ⊎ (sp + 88 ≤ later.register StoreDi)
+      → let caller = envBegin later entry in
+        (caller.register StoreCx ≡ s.register StoreAx)
+        × (caller.register StoreSi ≡ n)
+        × (n ≡ 0 → envGate (caller.register StoreSi) ≡ 482)
+        × (0 < n → envGate (caller.register StoreSi) ≡ 451))
+
+measureTransfer : (s : StoreCore) (entry : ℕ) (cursors : ℕ → ℕ) (args env : ArgStrings)
+  → 16 ≤ s.register StoreSp → s.register StoreSp + 112 ≤ 2 ^ 64
+  → entry + 1532 < 2 ^ 47 → argBudget args env < 2 ^ 64
+  → envHandoff s entry (argEntries env) → measuredHandoff s entry cursors args env
+measureTransfer s entry cursors args env room high user bound transfer =
+  let done = envFinish (envSave s entry) entry (argEntries env) in
+  let pass = measurePassRun entry (s.register StoreSp) cursors args env done.bytes room high user bound in
+  (pass.0, λ later stack same. transfer later stack (λ q lo hi. same q lo hi ∙ pass.1 q lo hi))
