@@ -326,3 +326,12 @@ pub inputSp : (path : InputPath) (s : Core) (entry : ℕ)
 inputSp inputArg s entry = refl
 inputSp inputEnv s entry = refl
 inputSp inputPath s entry = refl
+
+-- On success the outer RET is immediately followed at its destination
+-- by MOV RCX,[RSP+96] for the environment path.
+abbrev pub convertFinish : Core → ℕ → Core
+convertFinish s pc = execute Ret (pc + 9) 0 (convertAdd s)
+
+abbrev pub envReload : Core → ℕ → Core
+envReload s entry =
+  execute (Mov Rcx (Mem (record { base = Rsp; offset = pos 96 }))) (entry + 466) 0 s

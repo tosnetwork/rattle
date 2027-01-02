@@ -980,7 +980,7 @@ environment entry or a nonempty argument table for the program path.
 The argument path loads the pointer at R14 + 8 * RSI. The path copy
 loads the first pointer at R14 and uses RSP + 112 as scratch space.
 The environment path saves the current RCX at RSP + 96. This model
-starts with that cursor and leaves the environment scan to the caller.
+starts with that cursor after the caller selects an environment entry.
 
 For each selection the projected CALL reaches entry + 570, decreases
 RSP by eight and preserves R13. The store of R13 and advance of RDI
@@ -995,5 +995,31 @@ code bytes in the half-open range [entry + 411, entry + 1414).
 When that interval misses the environment save slot, outer return
 address and table write, inputKeeps proves that each stage preserves
 those bytes. The linked claim uses the resulting memory for each
-subsequent fetch. The loop guards and preservation of the saved
-cursor across conversion remain separate obligations.
+subsequent fetch. The argument and path selection guards remain external inputs.
+
+### Environment cursor on successful conversion
+
+[EnvScan.antt](EnvScan.antt) checks that the pointer table write
+misses the outer return address and saved cursor. It derives the
+return to entry + 461 when all output bytes including the terminator
+fit. The encoder's output, scratch and stack writes must preserve
+the cursor, the input span and the instructions they will access.
+The linked claim reads the 21 bytes of MOV, ADD, CMP, JNE, DEC and JMP
+from the resulting memory. MOV reloads RCX from the restored RSP + 96.
+
+The scan advances by two bytes per UTF-16 code unit. It tests the
+word at the previous address and returns to entry + 466 for a
+nonzero word. The terminating zero leaves RCX at the exclusive end
+of the input and reaches entry + 477. This also covers an empty
+entry and surrogate pairs. A short output takes the existing failure
+path and has no successful scan obligation. The initial environment
+pointer, count and OS access rights are still external inputs.
+
+The independent argGate claim checks the five bytes at entry + 446.
+A zero count skips to entry + 482 without requiring a readable string.
+For a positive count, the linked conversion preserves RSI. After the
+scan, DEC reduces the count by one and JMP returns to entry + 446.
+The proof checks the gate bytes again after the writes. A count of one
+exits on this next test. A larger count selects the next entry.
+This proves one iteration given a valid span. It does not establish
+that all remaining entries have valid spans.

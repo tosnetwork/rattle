@@ -673,6 +673,51 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
+    def test_env_count_branch(self):
+        self.reject_reader(450, 30, b"`argGate0Code`")
+
+    def test_env_loop_target(self):
+        self.reject_reader(481, 0xDD, b"`argEnv0Code`")
+
+    def test_env_double_decrement(self):
+        self.reject_fragment(
+            "EnvScan.antt",
+            "encodeWrap (n + 2 ^ 64 - 1)",
+            "encodeWrap (n + 2 ^ 64 - 2)",
+            b"`envCycleRun`",
+        )
+
+    def test_env_reload(self):
+        self.reject_reader(465, 88, b"`argEnv0Code`")
+
+    def test_env_scan_branch(self):
+        self.reject_reader(476, 0xF6, b"`argEnv0Code`")
+
+    def test_env_cursor_overlap(self):
+        self.reject_fragment(
+            "EnvScan.antt",
+            "(di + 8 ≤ sp + 96)",
+            "(di + 7 ≤ sp + 96)",
+            b"`envSlots`",
+        )
+
+    def test_env_short_return(self):
+        self.reject_fragment(
+            "EnvScan.antt",
+            "dst + argMeasure cs ≤ limit",
+            "dst + argMeasure cs ≤ limit + 1",
+            b"`envResume`",
+            b"TypeMismatch",
+        )
+
+    def test_env_scan_output_overlap(self):
+        self.reject_fragment(
+            "EnvScan.antt",
+            "(sp + 112 ≤ dst)",
+            "(sp + 111 ≤ dst)",
+            b"`envResume`",
+        )
+
     def test_input_arg(self):
         self.reject_reader(414, 0xB6, b"`argInput0Code`")
 

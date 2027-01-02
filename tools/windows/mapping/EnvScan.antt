@@ -1,0 +1,165 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Entry + 446 checks the remaining environment count.
+abbrev envGateCode : List ℕ
+envGateCode = [ 0x48, 0x85, 0xf6, 0x74, 0x1f ]
+
+-- Reload the cursor, scan to NUL, decrement RSI and jump back.
+abbrev envCode : List ℕ
+envCode = [ 0x48, 0x8b, 0x4c, 0x24, 96, 0x48, 0x83, 0xc1, 2,
+  0x66, 0x83, 0x79, 0xfe, 0, 0x75, 0xf5, 0x48, 0xff, 0xce, 0xeb, 0xdc ]
+
+abbrev envStep : (ℕ → ℕ) → ℕ → ℕ × ℕ
+envStep mem pos =
+  let next = encodeWrap (pos + 2) in
+  let word = argWord mem (encodeWrap (next + 2 ^ 64 - 2)) in
+  (cond (eqb word 0) 477 (477 - (256 - 0xf5)), next)
+
+abbrev envTrace : List ArgUnit → (ℕ → ℕ) → ℕ → ℕ → Type 0
+envTrace [] mem pos end = envStep mem pos ≡ (477, end)
+envTrace (u ∷ rest) mem pos end =
+  (envStep mem pos ≡ (466, pos + 2)) × envTrace rest mem (pos + 2) end
+
+envScan : (units : List ArgUnit) (mem : ℕ → ℕ) (pos end : ℕ)
+  → end < 2 ^ 64 → argSource units mem pos end → envTrace units mem pos end
+envScan [] mem pos end fits src =
+  let step : encodeWrap (pos + 2) ≡ end = omega only (src.0, fits) in
+  let addr : encodeWrap (end + 2 ^ 64 - 2) ≡ pos = omega only (src.0, fits) in
+  rw (step, addr, src.1) refl
+envScan (u ∷ rest) mem pos end fits src =
+  let room = argReadable rest mem (pos + 2) end src.1 in
+  let step : encodeWrap (pos + 2) ≡ pos + 2 = omega in
+  let addr : encodeWrap (pos + 2 + 2 ^ 64 - 2) ≡ pos = omega in
+  let nz = (eqb-eq-false_iff u.unit 0).1 (λ h. omega only (h, u.positive)) in
+  (rw (step, addr, src.0, nz) refl, envScan rest mem (pos + 2) end fits src.1)
+
+-- Before the inner CALL, both the saved cursor and the outer CALL's
+-- return address must survive the pointer table store.
+envSlots : (caller : StoreCore) (entry : ℕ)
+  → let sp = caller.register StoreSp in
+    let di = caller.register StoreDi in
+    let prior = inputPrior inputEnv caller entry in
+    8 ≤ sp → sp + 104 ≤ 2 ^ 64 → caller.register StoreCx < 2 ^ 64
+    → entry + 461 < 2 ^ 47 → di + 8 ≤ 2 ^ 64
+    → (di + 8 ≤ sp - 8) ⊎ (sp ≤ di)
+    → (di + 8 ≤ sp + 96) ⊎ (sp + 104 ≤ di)
+    → (readWord 8 (sp - 8) prior.bytes ≡ entry + 461)
+      × (readWord 8 (sp + 96) prior.bytes ≡ caller.register StoreCx)
+envSlots caller entry frame room fits user table outer cursor =
+  let sp = caller.register StoreSp in
+  let di = caller.register StoreDi in
+  let ready = inputReady inputEnv caller entry in
+  let called = inputCall inputEnv caller entry in
+  let prior = inputPrior inputEnv caller entry in
+  let addr : encodeWrap (sp + 96) ≡ sp + 96 = omega in
+  let saved : readWord 8 (sp + 96) ready.bytes ≡ caller.register StoreCx =
+    rw addr (read_back (sp + 96) (caller.register StoreCx) caller.bytes fits) in
+  let push = stored_writes 8 (sp - 8) (entry + 461) ready.bytes in
+  let effect = tableEffect (tableReg Store13 0) (entry + 573) called omega in
+  let write = stored_writes 8 (di + 0) (caller.register Store13) called.bytes in
+  (load_cong 8 (sp - 8) (sp - 8) called.bytes prior.bytes
+      (λ i ok. ap (◌% 256) (effect.2 (sp - 8 + i) ∙ write.keeps (sp - 8 + i) omega))
+      ∙ read_back (sp - 8) (entry + 461) ready.bytes omega,
+    load_cong 8 (sp + 96) (sp + 96) ready.bytes prior.bytes
+      (λ i ok. ap (◌% 256) (effect.2 (sp + 96 + i) ∙ write.keeps (sp + 96 + i) omega
+         ∙ push.keeps (sp + 96 + i) omega)) ∙ saved)
+
+abbrev envPopped : List ArgPoint → StoreCore → ℕ → ℕ → StoreCore
+envPopped cs prior limit entry =
+  let inner = encoderEnter (encoderSetup prior entry) entry in
+  encoderPop (scratchState cs inner limit) (encodeRetSite cs (inner.register Store13) limit entry)
+
+abbrev envReturned : List ArgPoint → StoreCore → ℕ → ℕ → StoreCore
+envReturned cs prior limit entry =
+  convertFinish (envPopped cs prior limit entry) (entry + 590)
+
+envResume : (prior : StoreCore) (entry limit : ℕ) (span : ArgSpan prior.bytes)
+  → let sp = prior.register StoreSp in
+    let dst = prior.register Store13 in
+    let cs = argDecode span.units in
+    let popped = envPopped cs prior limit entry in
+    let after = envReturned cs prior limit entry in
+    let loaded = envReload after entry in
+    16 ≤ sp → sp + 112 ≤ 2 ^ 64 → entry + 1532 < 2 ^ 47
+    → dst ≤ limit → dst + argMeasure cs ≤ limit → limit + 4 < 2 ^ 64
+    → (sp + 8 ≤ dst) ⊎ (limit ≤ sp - 16)
+    → (sp + 112 ≤ dst) ⊎ (limit ≤ sp + 104)
+    → (span.end ≤ dst) ⊎ (limit ≤ span.start)
+    → (span.end ≤ sp - 16) ⊎ (sp ≤ span.start)
+    → readWord 8 sp prior.bytes ≡ entry + 461
+    → readWord 8 (sp + 104) prior.bytes ≡ span.start
+    → convertOK popped (entry + 590) (entry + 461) (argMeasure cs)
+      × (after.register StoreSp ≡ sp + 8)
+      × (loaded.register StoreCx ≡ span.start)
+      × envTrace span.units loaded.bytes (loaded.register StoreCx) span.end
+      × ((q : ℕ) → (q < dst) ⊎ (limit ≤ q) → (q < sp - 16) ⊎ (sp ≤ q)
+          → after.bytes q ≡ prior.bytes q)
+envResume prior entry limit span space room user lo enough high apart cursor input slot back saved =
+  let cs = argDecode span.units in
+  let sp = prior.register StoreSp in
+  let dst = prior.register Store13 in
+  let prepared = encoderSetup prior entry in
+  let inner = encoderEnter prepared entry in
+  let popped = envPopped cs prior limit entry in
+  let after = envReturned cs prior limit entry in
+  let loaded = envReload after entry in
+  let push = encodePush prepared entry omega user in
+  let run = encodeToCaller cs inner limit entry omega lo high omega user omega push.1 in
+  let outer : readWord 8 (popped.register StoreSp) popped.bytes ≡ entry + 461 =
+    let at : inner.register StoreSp + 8 ≡ sp = omega in
+    run.2 ∙ (rw at (push.2 ∙ back)) in
+  let success = run.3.0 (entry + 461) enough outer omega in
+  let rsp : after.register StoreSp ≡ sp + 8 = omega in
+  let kept : (q : ℕ) → (q < dst) ⊎ (limit ≤ q) → (q < sp - 16) ⊎ (sp ≤ q)
+      → after.bytes q ≡ prior.bytes q =
+    λ q out other. scratchOutside cs inner limit omega omega high omega q out omega
+      ∙ push.3 q omega in
+  let addr : encodeWrap (after.register StoreSp + 96) ≡ sp + 104 = omega in
+  let restored : loaded.register StoreCx ≡ span.start =
+    rw addr (load_cong 8 (sp + 104) (sp + 104) prior.bytes after.bytes
+      (λ i ok. ap (◌% 256) (kept (sp + 104 + i) omega omega)) ∙ saved) in
+  let src = argSourceSame span.units prior.bytes loaded.bytes span.start span.end span.source
+    (λ q low high. kept q omega omega) in
+  (success, rsp, restored, rw restored (envScan span.units loaded.bytes span.start span.end span.fits src), kept)
+
+-- TEST RSI,RSI and JE +31 before each conversion. DEC wraps at
+-- zero on hardware, but the zero case branches around the loop.
+abbrev envGate : ℕ → ℕ
+envGate n = cond (eqb (bit_and n n) 0) (451 + 31) 451
+
+envGateDone : envGate 0 ≡ 482
+envGateDone = refl
+
+envGateMore : (n : ℕ) → 0 < n → envGate n ≡ 451
+envGateMore n pos =
+  rw (bit_and_self n, (eqb-eq-false_iff n 0).1 (λ h. omega)) refl
+
+abbrev envDec : ℕ → ℕ
+envDec n = encodeWrap (n + 2 ^ 64 - 1)
+
+abbrev envAgain : StoreCore → ℕ → StoreCore
+envAgain loaded end = encodeSet StoreSi (envDec (loaded.register StoreSi)) (encodeSet StoreCx end loaded)
+
+abbrev envCycle : StoreCore → StoreCore → ℕ → Type 0
+envCycle caller loaded end =
+  let n = caller.register StoreSi in
+  let next = envAgain loaded end in
+  (envGate n ≡ 451)
+    × (loaded.register StoreSi ≡ n)
+    × (next.register StoreSi + 1 ≡ n)
+    × (next.register StoreCx ≡ end)
+    × (482 - (256 - 0xdc) ≡ 446)
+    × (n ≡ 1 → envGate (next.register StoreSi) ≡ 482)
+    × (1 < n → envGate (next.register StoreSi) ≡ 451)
+
+envCycleRun : (caller loaded : StoreCore) (end : ℕ)
+  → loaded.register StoreSi ≡ caller.register StoreSi
+  → 0 < caller.register StoreSi → caller.register StoreSi < 2 ^ 64
+  → envCycle caller loaded end
+envCycleRun caller loaded end keep pos small =
+  let next = envAgain loaded end in
+  let dec : next.register StoreSi + 1 ≡ caller.register StoreSi = omega in
+  (envGateMore _ pos, keep, dec, refl, refl,
+    λ last. let zeroed : next.register StoreSi ≡ 0 = omega in rw zeroed envGateDone,
+    λ more. envGateMore _ omega)
