@@ -30,3 +30,7 @@ revision's emu.c and test/faults.h to TOS Network's lookup paths.
 Verbatim paths, directory changes and literal-name regressions adapt
 that revision's emu.c and test/faults.h with shared rename scratch space
 and the TOS Network UNC format.
+The Windows MADV_DONTNEED error path and fault test adapt dispatch.S
+and test/faults.h from vromanov/rattle-windows ac1b43c499ade15b2f35260e75e4c4e5426392ba,
+Copyright 2026 vromanov, Apache License 2.0. TOS Network added the
+two-region test, linked byte checks and conditional failure model.

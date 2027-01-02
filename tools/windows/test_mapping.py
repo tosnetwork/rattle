@@ -362,25 +362,28 @@ class MappingTests(unittest.TestCase):
             rows.append((f"mmap_result {ptr}", ptr if ptr else 2**64 - 12))
         rows.extend(
             [
-                ("thread_exit_entry 4294967356", 1530),
+                ("thread_exit_entry 4294967356", 1546),
                 ("thread_exit_entry 231", 269),
-                ("thread_exit_path 0 0", 1584),
-                ("thread_exit_path 4294967296 4294967296", 1562),
-                ("thread_exit_path 65536 4294967297", 1584),
+                ("thread_exit_path 0 0", 1600),
+                ("thread_exit_path 4294967296 4294967296", 1578),
+                ("thread_exit_path 65536 4294967297", 1600),
                 ("pending_words untouched 1024 65536 4096 1026", 1),
                 ("pending_words untouched 1024 65536 4096 1033", 16),
                 ("pending_words untouched 1024 65536 4096 1040", 170),
-                ("region_query 123 123 48", 978),
-                ("region_query 123 124 0", 978),
-                ("region_query 123 124 48", 889),
+                ("region_query 123 123 48", 994),
+                ("region_query 123 124 0", 994),
+                ("region_query 123 124 48", 898),
                 ("region_clip 8192 4096", 4096),
                 ("region_clip 8192 8192", 8192),
                 ("region_clip 8192 12288", 8192),
-                ("region_action 4096", 925),
-                ("region_action 8192", 973),
-                ("region_action 65536", 973),
-                ("region_after 4294967296", 973),
-                ("region_after 4294967297", 948),
+                ("region_action 4096", 934),
+                ("region_action 8192", 989),
+                ("region_action 65536", 989),
+                ("region_after 4294967296", 989),
+                ("region_after 4294967297", 957),
+                ("advice_next (advice_step 1 0)", 408),
+                ("advice_next (advice_step 1 4294967296)", 404),
+                ("advice_next (advice_step 2 65536)", 408),
                 ("release_stack 9 10 5", 666),
                 ("release_stack 10 10 5", 646),
                 ("release_stack 14 10 5", 646),
@@ -418,36 +421,37 @@ class MappingTests(unittest.TestCase):
             "73074181c80000100041b90400000041ff5708"
         )
         names = runtime_import_fixture(data)
-        dispatch = bytearray(1594)
+        dispatch = bytearray(1610)
         dispatch[175:188] = bytes.fromhex("4c8d791083f8090f8478010000")
         dispatch[408:417] = bytes.fromhex("48c7c0f4ffffffeb00")
         dispatch[564:613] = selector
         dispatch[613:627] = bytes.fromhex("4885c00f842affffffe92effffff")
         dispatch[188:197] = bytes.fromhex("83f80b0f84ae010000")
         dispatch[404:408] = bytes.fromhex("31c0eb09")
-        dispatch[627:983] = bytes.fromhex(
+        dispatch[627:999] = bytes.fromhex(
             "488b4c24604839f9721d488d14374839d17314488d8424c00100004889384889"
             "7008e9fafeffff4989fc4c8d2c374c89e1e8580000004c39e0753d498d4dffe8"
             "4a0000004c39e0752f498d8dff0f00004881e100f0ffffe8320000004c39e074"
             "174c89e131d241b80080000041ff571085c00f85a9feffff488b7c2468488b74"
-            "247031dbe853000000e993feffff4883ec28488d94246001000041b830000000"
+            "247031dbe85c000000e993feffff4883ec28488d94246001000041b830000000"
             "41ff57184885c0741631c081bc248001000000000100480f4584246801000048"
-            "83c428c383fa040f8554feffffbb01000000e805000000e945feffff4883ec28"
-            "4989fc4c8d2c374d39ec73734c89e1488d94246001000041b83000000041ff57"
-            "184885c074594c8bb424600100004c03b424780100004d39ee4d0f47f581bc24"
-            "800100000010000075304c89e14c89f24c29e241b80040000041ff571085db74"
-            "194c89e14c89f24c29e241b80010000041b90400000041ff57084d89f4eb8848"
-            "83c428c3"
+            "83c428c383fa040f8554feffffbb01000000e80e00000083fb020f8445feffff"
+            "e93cfeffff4883ec284989fc4c8d2c374d39ec737a4c89e1488d942460010000"
+            "41b83000000041ff57184885c074604c8bb424600100004c03b424780100004d"
+            "39ee4d0f47f581bc24800100000010000075374c89e14c89f24c29e241b80040"
+            "000041ff571085db74204c89e14c89f24c29e241b80010000041b90400000041"
+            "ff57084885c07502b3024d89f4eb814883c428c3"
         )
-        dispatch[1530:1594] = bytes.fromhex(
+        dispatch[1546:1610] = bytes.fromhex(
             "488d8424c0010000488b084885c9742631d241b80080000041ff571085c07516"
-            "488d8424c0010000488b38488b700831dbe81ffdffff8b4c246841ff57280f0b"
+            "488d8424c0010000488b38488b700831dbe818fdffff8b4c246841ff57280f0b"
         )
-        dispatch[1418:1459] = bytes.fromhex(
+        dispatch[1434:1475] = bytes.fromhex(
             "4883e4f04883ec4031c04889042448894424084889442410488b4170488b40f8"
             "65488924c580140000"
         )
-        dispatch[260:269] = bytes.fromhex("83f83c0f84ed040000")
+        dispatch[233:242] = bytes.fromhex("83f81c0f8445020000")
+        dispatch[260:269] = bytes.fromhex("83f83c0f84fd040000")
         dispatch[0:44] = bytes.fromhex(
             "4989e34889cc488b490865488b0ccd801400004887e14881ecc00100004c895c"
             "246048897c24684889742470"
@@ -457,7 +461,7 @@ class MappingTests(unittest.TestCase):
         claims += instance(data, 0) + heap_claims(data, routines, 0)
         from release_check import release_claims
 
-        for symbol in ("VirtualFree", "VirtualQuery", "ExitThread"):
+        for symbol in ("VirtualAlloc", "VirtualFree", "VirtualQuery", "ExitThread"):
             changed = data.copy()
             changed[names[symbol]] ^= 1
             with self.assertRaisesRegex(ValueError, "runtime import order"):
@@ -467,11 +471,12 @@ class MappingTests(unittest.TestCase):
         for i in (
             *range(44),
             *range(175, 197),
+            *range(233, 242),
             *range(260, 269),
             *range(404, 417),
-            *range(564, 983),
-            *range(1418, 1459),
-            *range(1530, 1594),
+            *range(564, 999),
+            *range(1434, 1475),
+            *range(1546, 1610),
         ):
             changed = data.copy()
             changed[0x2800 + i] ^= 1
@@ -503,12 +508,14 @@ class MappingTests(unittest.TestCase):
                 ("cpu_word mmap_forward", "cpu_word 375", "mmapGate"),
                 ("cpu_word mmap_errno", "cpu_word 12", "mmapFailure"),
                 ("cpu_word mmap_to_error", "cpu_word mmap_to_done", "mmapBranches"),
-                ("1530 - 269", "1531 - 269", "releaseBytes_exit_gate"),
-                ("1584 - 1562", "1583 - 1562", "releaseBytes_dispose"),
-                ("847 - 1584", "848 - 1584", "releaseBytes_retry"),
+                ("1546 - 269", "1547 - 269", "releaseBytes_exit_gate"),
+                ("1600 - 1578", "1599 - 1578", "releaseBytes_dispose"),
+                ("856 - 1600", "857 - 1600", "releaseBytes_retry"),
+                ("179, 2", "179, 1", "releaseBytes_recommit"),
+                ("408 - 851", "404 - 851", "releaseBytes_advice"),
                 ("cpu_word (16384)", "cpu_word (32768)", "releaseBytes_drop"),
                 ("352 + 24", "352 + 16", "releaseBytes_clip"),
-                ("256 + 858 - 978", "256 + 859 - 978", "releaseBytes_advance"),
+                ("256 + 867 - 994", "256 + 868 - 994", "releaseBytes_advance"),
                 ("cpu_word (32768)", "cpu_word (16384)", "releaseBytes_free"),
                 ("747 - 724", "746 - 724", "releaseBytes_end"),
                 ("cpu_word (352 + 8)", "cpu_word (352 + 16)", "releaseBytes_owner"),

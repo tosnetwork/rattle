@@ -35,7 +35,7 @@ class TestReturn(unittest.TestCase):
             ("selector", call + 9, "ValueError: unexpected main or exit call"),
             (
                 "handler",
-                dispatch + 1594,
+                dispatch + 1610,
                 "ValueError: expected one linked dispatch routine",
             ),
         )
@@ -107,13 +107,13 @@ class TestReturn(unittest.TestCase):
             (
                 # Change only the exit theorem's premise about the MOV immediate.
                 (None, 3, 7, b"exitRequest0"),
-                (1595, 250, 194, b"exitRequest0"),
-                (1598, 193, 192, b"exitRequest0"),  # MOV RAX instead of RCX
-                (1599, 255, 254, b"exitRequest0"),  # pseudo-handle -2
-                (1605, 151, 150, b"exitRequest0"),
-                (1611, 11, 10, b"exitRequest0"),  # missing UD2
+                (1611, 250, 194, b"exitRequest0"),
+                (1614, 193, 192, b"exitRequest0"),  # MOV RAX instead of RCX
+                (1615, 255, 254, b"exitRequest0"),  # pseudo-handle -2
+                (1621, 151, 150, b"exitRequest0"),
+                (1627, 11, 10, b"exitRequest0"),  # missing UD2
                 (288, 202, 231, b"exitChoice0"),
-                (1606, 176, 184, b"exitWord0"),
+                (1622, 176, 184, b"exitWord0"),
             )
         )
 
@@ -124,8 +124,8 @@ class TestReturn(unittest.TestCase):
             (
                 (
                     288,
-                    bytes.fromhex("ca0000000f84b602"),
-                    bytes.fromhex("e70000000f841005"),
+                    bytes.fromhex("ca0000000f84c602"),
+                    bytes.fromhex("e70000000f842005"),
                     b"exitChoice0",
                 ),
             )
