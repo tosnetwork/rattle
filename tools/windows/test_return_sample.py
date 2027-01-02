@@ -181,7 +181,9 @@ class TestReturn(unittest.TestCase):
             ("current (addr + i)", "current (addr + 1 + i)"),
         ):
             with self.subTest(old=old):
-                self.reject_projection_change(dispatch_entry, old, new, 1, b"exitTls0")
+                self.reject_projection_change(
+                    dispatch_entry, old, new, 1, b"tlsAcross0", b"exitTls0"
+                )
 
     def test_tls_stack_overlap(self):
         import dispatch_entry
@@ -205,7 +207,7 @@ class TestReturn(unittest.TestCase):
             dispatch_spills, "16 (sp + 288)", "16 (sp + 440)", 4, b"spillRun0"
         )
 
-    def reject_projection_change(self, module, old, new, count, failure):
+    def reject_projection_change(self, module, old, new, count, failure, *others):
         from functools import partial
         from unittest.mock import patch
 
@@ -232,9 +234,10 @@ class TestReturn(unittest.TestCase):
             )
         log = raised.exception.stdout + raised.exception.stderr
         self.assertEqual(raised.exception.returncode, 1, log)
-        self.assertIn(b"in `" + failure + b"`", log)
+        for name in (failure, *others):
+            self.assertIn(b"in `" + name + b"`", log)
         self.assertIn(b"was not checked: exitRequest0", log)
-        self.assertIn(b"2 rejected, 0 with holes", log)
+        self.assertIn(f"{2 + len(others)} rejected, 0 with holes".encode(), log)
 
     def check_dispatch(self, cases):
         from functools import partial
