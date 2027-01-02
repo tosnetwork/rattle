@@ -643,7 +643,10 @@ Startup reuses the [community two-pass conversion](https://github.com/vromanov/r
 It measures every argument, the environment and the extra copy of the
 program name before installing pointers. Paired UTF-16 surrogates become
 a single UTF-8 character. Lone halves keep their three-byte spelling.
-File lookup of such names still depends on the path converter.
+File lookup, directory entries and link targets use the same
+[WTF-8 conversion](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L297-L338).
+Lookup rejects malformed sequences and adjacent high and low halves
+encoded separately. Console conversion remains unchanged.
 
 The first allocation remains 64 MiB. When strings with headroom or
 their pointer table exceed 1 MiB, startup releases that unused block and

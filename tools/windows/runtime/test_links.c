@@ -171,6 +171,58 @@ int main(int argc, char **argv) {
   if (!set(key, 0))
     return 43;
   printf("Windows temporary directory mapping and relative open passed\n");
+  /* Adapt vromanov ac1b43c499 test/faults.h:469-485. */
+  const wchar high_name[] = {'a', 0xd800, 'z', 0};
+  HANDLE half_file = CALL(fn_CreateFileW, CreateFileW)(
+      high_name, GENERIC_WRITE, FILE_SHARE_ALL, 0, 1, 0x80, 0);
+  if (half_file == INVALID_HANDLE)
+    return 44;
+  u32 half_written = 0;
+  EXPECT(1,
+         CALL(fn_WriteFile, WriteFile)(half_file, "half", 4, &half_written, 0));
+  EXPECT(4, half_written);
+  EXPECT(1, CALL(fn_CloseHandle, CloseHandle)(half_file));
+  EXPECT(3, REQUEST(2, (i64) ".", O_DIRECTORY));
+  i64 listed = REQUEST(217, 3, (i64)buf, sizeof buf);
+  int found_half = 0;
+  for (i64 pos = 0; pos < listed;) {
+    if (listed - pos < 20)
+      return 45;
+    u32 len = rd32((u8 *)buf + pos + 16) & 65535;
+    if (len < 20 || len > listed - pos || buf[pos + len - 1])
+      return 46;
+    char *entry = buf + pos + 19;
+    if (same_text(entry, "a\xed\xa0\x80z")) {
+      EXPECT(4, REQUEST(257, 3, (i64)entry, 0));
+      char contents[5] = {0};
+      EXPECT(4, REQUEST(0, 4, (i64)contents, 4));
+      if (!same_text(contents, "half"))
+        return 47;
+      EXPECT(0, REQUEST(3, 4));
+      found_half++;
+    }
+    pos += len;
+  }
+  EXPECT(1, found_half);
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "a\xed\xa0\x80z"));
+  const wchar low_name[] = {'b', 0xdc00, 0},
+              pair_name[] = {'p', 0xd834, 0xdd1e, 0};
+  const wchar *wide_names[] = {low_name, pair_name};
+  const char *names[] = {"b\xed\xb0\x80", "p\xf0\x9d\x84\x9e"};
+  for (int i = 0; i < 2; i++) {
+    EXPECT(3, REQUEST(2, (i64)names[i], O_CREAT | O_WRONLY | O_EXCL));
+    EXPECT(0, REQUEST(3, 3));
+    if (CALL(fn_GetFileAttributesW, GetFileAttributesW)(wide_names[i]) ==
+        0xffffffffu)
+      return 48;
+    EXPECT(0, REQUEST(87, (i64)names[i]));
+  }
+  const char *invalid_names[] = {"q\xed\xa0\xb4\xed\xb4\x9e", "q\xc0\xaf",
+                                 "q\xff"};
+  for (int i = 0; i < 3; i++)
+    EXPECT(-EINVAL, REQUEST(2, (i64)invalid_names[i], O_CREAT | O_WRONLY));
+  printf("Windows filename units round trip passed\n");
   /* Adapt vromanov ac1b43c499 test/faults.h:427-439. */
   EXPECT(3, REQUEST(2, (i64) "ordinary", O_CREAT | O_WRONLY | O_EXCL));
   EXPECT(0, REQUEST(3, 3));
@@ -430,6 +482,11 @@ int main(int argc, char **argv) {
   EXPECT(1, link_target(iat, &state, 24, buf, 1));
   if (buf[0] != 'x')
     return 10;
+  wr16(raw + 22, 0xd800);
+  EXPECT(3, link_target(iat, &state, 24, buf, 3));
+  buf[3] = 0;
+  if (!same_text(buf, "\xed\xa0\x80"))
+    return 49;
   /* External links can exceed std's final 4096-byte buffer. */
   wr16(raw + 8, 0);
   for (int i = 0; i < 1500; ++i)
