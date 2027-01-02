@@ -665,6 +665,17 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Temporary files on x64
+
+When `TMPDIR` is unset, the standard library returns `/tmp`. Following
+the [community path conversion](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L394-L402),
+the runtime resolves this component through `GetTempPathW` at each lookup.
+Use `/c/tmp` to name the tmp directory at the root of drive C explicitly.
+Relative `tmp` and names like `/tmpnot` keep their usual meaning. A failed
+temporary directory lookup returns an error before opening a file.
+The native test sets TMP inside its process and checks creation, reading
+by the Windows path, directory-relative open, rename and removal.
+
 ### Truncation at open on x64
 
 Following the [community open implementation](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L791-L823),
