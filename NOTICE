@@ -22,3 +22,6 @@ The x64 argument and environment conversion adapts prestart.S from
 vromanov/rattle-windows commit ac1b43c499ade15b2f35260e75e4c4e5426392ba,
 Copyright 2026 vromanov, Apache License 2.0. TOS Network retained the
 separate call stack, measured pointer storage and added startup tests.
+The Windows filename converters and directory round-trip test also adapt
+that revision's emu.c and test/faults.h. TOS Network accepts exact-fit
+UTF-16 output and tests malformed input and link target conversion.

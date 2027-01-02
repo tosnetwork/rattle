@@ -360,6 +360,69 @@ static u64 cstrlen(const char *s) {
 static void *file_api(void **iat, struct state *st, const char *name);
 typedef u32(API *fn_GetTempPathW)(u32, wchar *);
 
+/* Adapted from vromanov/rattle-windows ac1b43c499. */
+/* A name of Windows is units of UTF-16, where half of a pair may stand alone.
+   std's names are bytes: such a half is the three bytes that its number takes
+   in UTF-8 ("WTF-8"), so that a name that was listed is the name that opens.
+   Other bytes that are no UTF-8 are no name, and nor is a pair written as two
+   halves, which would be a second spelling of a name. */
+static i64 name_units(const char *from, u64 count, wchar *out, u64 room) {
+  const u8 *s = (const u8 *)from;
+  u64 at = 0;
+  int high = 0;
+  for (u64 i = 0; i < count;) {
+    u32 c = s[i], more = c < 0x80             ? 0
+                         : (c & 0xe0) == 0xc0 ? 1
+                         : (c & 0xf0) == 0xe0 ? 2
+                         : (c & 0xf8) == 0xf0 ? 3
+                                              : 4;
+    if (more == 4 || i + more >= count)
+      return -EINVAL;
+    if (more)
+      c &= 0x3f >> more;
+    for (u32 k = 1; k <= more; k++) {
+      if ((s[i + k] & 0xc0) != 0x80)
+        return -EINVAL;
+      c = c << 6 | (s[i + k] & 0x3f);
+    }
+    if ((more == 1 && c < 0x80) || (more == 2 && c < 0x800) ||
+        (more == 3 && c < 0x10000) || c > 0x10ffff)
+      return -EINVAL;
+    if (high && c >= 0xdc00 && c < 0xe000)
+      return -EINVAL;
+    high = c >= 0xd800 && c < 0xdc00;
+    if (at + (c >= 0x10000 ? 2 : 1) > room)
+      return -ENAMETOOLONG;
+    if (c >= 0x10000) {
+      out[at++] = (wchar)(0xd800 + ((c - 0x10000) >> 10));
+      out[at++] = (wchar)(0xdc00 + ((c - 0x10000) & 0x3ff));
+    } else
+      out[at++] = (wchar)c;
+    i += more + 1;
+  }
+  return (i64)at;
+}
+
+/* The other way: the bytes of `count` units, or -ERANGE if `room` doesn't take
+ * them. */
+static i64 filename_bytes(const wchar *w, u64 count, char *out, u64 room) {
+  u64 at = 0;
+  for (u64 i = 0; i < count; i++) {
+    u32 c = w[i];
+    if (c >= 0xd800 && c < 0xdc00 && i + 1 < count && w[i + 1] >= 0xdc00 &&
+        w[i + 1] < 0xe000)
+      c = 0x10000 + ((c - 0xd800) << 10) + (w[++i] - 0xdc00);
+    u32 more = c < 0x80 ? 0 : c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+    if (at + more + 1 > room)
+      return -ERANGE;
+    out[at++] =
+        (char)(more ? (0xf00 >> (more + 1) & 0xff) | (c >> (6 * more)) : c);
+    for (u32 k = more; k; k--)
+      out[at++] = (char)(0x80 | ((c >> (6 * (k - 1))) & 0x3f));
+  }
+  return (i64)at;
+}
+
 /* Converts a Linux path to a Windows one in `out` (PATH_UNITS units). `base` is
  * the directory that a relative path is in, or 0 for the current directory.
  * Returns the length, or a negative errno. */
@@ -453,11 +516,11 @@ static i64 convert_path(void **iat, struct state *st, const char *path,
     if (at && out[at - 1] != '\\')
       out[at++] = '\\';
   }
-  i32 m = CALL(fn_MultiByteToWideChar, MultiByteToWideChar)(
-      65001, 8, p, -1, out + at, (i32)(PATH_UNITS - at));
-  if (m <= 0)
-    return -EINVAL;
-  at += (u64)m - 1;
+  i64 m = name_units(p, cstrlen(p), out + at, PATH_UNITS - at - 1);
+  if (m < 0)
+    return m;
+  at += (u64)m;
+  out[at] = 0;
   for (u64 i = 0; i < at; i++)
     if (out[i] == '/')
       out[i] = '\\';
@@ -526,11 +589,16 @@ static i64 linux_path(void **iat, const wchar *w, char *buf, u64 size) {
     w += 2;
   }
   u64 from = at;
-  i32 n = CALL(fn_WideCharToMultiByte, WideCharToMultiByte)(
-      65001, 0, w, -1, buf + at, (i32)(size - at), 0, 0);
-  if (n <= 0)
+  if (size <= at)
     return -ERANGE;
-  at += (u64)n - 1;
+  u64 units = 0;
+  while (w[units])
+    ++units;
+  i64 n = filename_bytes(w, units, buf + at, size - at - 1);
+  if (n < 0)
+    return n;
+  at += (u64)n;
+  buf[at] = 0;
   for (u64 i = from; i < at; i++) {
     if (buf[i] != '\\')
       continue;
@@ -1272,8 +1340,7 @@ static i64 link_target(void **iat, struct state *st, u32 bytes, char *buf,
   /* Even three bytes per UTF-16 unit fit in the other scratch path.
    * Convert before truncation: readlink can end inside a UTF-8 sequence. */
   char *text = (char *)st->path_a;
-  i32 count = CALL(fn_WideCharToMultiByte, WideCharToMultiByte)(
-      65001, 0x80, name, (i32)units, text, sizeof st->path_a, 0, 0);
+  i64 count = filename_bytes(name, units, text, sizeof st->path_a);
   if (count <= 0)
     return -EIO;
   if (!(rd32(raw + 16) & 1)) {
@@ -1691,10 +1758,9 @@ static i64 do_getdents(void **iat, struct fd *f, u8 *out, u64 size) {
     u64 file_id = rd64(e + 96);
     const wchar *name = (const wchar *)(e + 104);
     char utf8[1024];
-    i32 n = CALL(fn_WideCharToMultiByte, WideCharToMultiByte)(
-        65001, 0, name, (i32)(name_bytes / 2), utf8, sizeof utf8 - 1, 0, 0);
+    i64 n = filename_bytes(name, name_bytes / 2, utf8, sizeof utf8 - 1);
     if (n < 0)
-      n = 0;
+      return put ? (i64)put : -ENAMETOOLONG;
     u64 reclen = (19 + (u64)n + 1 + 7) & ~7ull;
     if (put + reclen > size) {
       if (put == 0)

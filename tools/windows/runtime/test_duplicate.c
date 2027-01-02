@@ -69,9 +69,11 @@ static i32 API release(void *ptr, u64 size, u32 mode) {
   ++freed;
   return 1;
 }
-static i32 API no_path(u32 cp, u32 flags, const char *src, i32 n, wchar *out,
-                       i32 room) {
-  return 0;
+static u32 API no_attrs(const wchar *path) { return 0xffffffffu; }
+static HANDLE API no_path(const wchar *path, u32 access, u32 share,
+                          void *security, u32 mode, u32 flags,
+                          HANDLE template_handle) {
+  return INVALID_HANDLE;
 }
 #define SYS(n, ...) call_locked(iat, &state, n, &(struct args){{__VA_ARGS__}})
 #define CHECK(x)                                                               \
@@ -88,7 +90,8 @@ int main(void) {
   iat[SLOT_GetLastError] = last_error;
   iat[SLOT_VirtualAlloc] = allocate;
   iat[SLOT_VirtualFree] = release;
-  iat[SLOT_MultiByteToWideChar] = no_path;
+  iat[SLOT_GetFileAttributesW] = no_attrs;
+  iat[SLOT_CreateFileW] = no_path;
   state.net[N_WSADuplicateSocketW] = duplicate_socket;
   state.net[N_WSASocketW] = make_socket;
   state.net[N_closesocket] = release_socket;
