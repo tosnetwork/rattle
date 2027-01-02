@@ -1,10 +1,10 @@
 -- Copyright 2026 TOS Network
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from WindowsMapping.Stack use ExitPush, load, stored
+from WindowsMapping.Stack use ExitPush, load, stored, read_back, stored_writes, load_cong
 from WinCall.Machine use Assumed, Moment, Program, bytesAt, gpr, returnAddress, seen, wordAt
 from WinCall.During use Rely, Starts, mustRest, LeftAlone
-from WinCall.Before use argumentsEnd, mxcsrControl, x87Control
+from WinCall.Before use argumentsEnd, mxcsrControl, x87Control, AllLent, spans, areApart
 from WinUser.Api use Api
 from WinUser.Bytes use number
 from WinUser.Signature use Arg
@@ -12,7 +12,9 @@ from X86.Base.Bits use toNat
 from X86.State.Regs use Gpr
 from std.Bool use true, false
 from std.List use List, [], ◌∷◌
+from native.List use length
 from std.Option use some
+from std.Logic use ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 abbrev pub View : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → Type 0
@@ -83,3 +85,97 @@ bind m sp pc back slot target table handle code pushed offset self P A rely t x 
       apart = refl;
     };
   }, ap (wordAt bytes) rsp ∙ atStack)
+
+-- Preserve the exact bytes in the read-only message across the CALL.
+sameBytes : (see m : ℕ → ℕ) (a n : ℕ)
+  → ((q : ℕ) → a ≤ q → q < a + n → see q ≡ m q)
+  → bytesAt see a n ≡ bytesAt m a n
+unfolding bytesAt
+sameBytes see m a zero same = refl
+sameBytes see m a (suc n) same =
+  rw (same a omega omega, sameBytes see m (suc a) n (λ q lo hi. same q omega omega)) refl
+
+abbrev pub writeArgs : ℕ → List ℕ → List Arg
+writeArgs h text = [ Arg.num h, Arg.bytes text, Arg.num 66, Arg.room 4, Arg.null ]
+
+abbrev pub WriteBound : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 1
+WriteBound m sp back table h msg text =
+  let pushed = stored 8 (sp - 8) back m in
+  let args = writeArgs h text in
+  (P : Program) (A : Assumed) (rely : Rely) (t : ℕ) (x : Moment)
+  → P.table ≡ table
+  → P.imports 11 ≡ some Api.WriteFile
+  → View (seen P t x.memory) pushed (table + 88) 8
+  → View (seen P t x.memory) pushed (sp - 8) 8
+  → View (seen P t x.memory) pushed (sp + 32) 8
+  → ((q : ℕ) → msg ≤ q → q < msg + 66 → seen P t x.memory q ≡ pushed q)
+  → toNat x.user.rip ≡ load 8 (table + 88) m
+  → gpr x.user Gpr.rsp ≡ sp - 8
+  → gpr x.user Gpr.rcx ≡ h
+  → gpr x.user Gpr.rdx ≡ msg
+  → gpr x.user Gpr.r8 % 4294967296 ≡ 66
+  → gpr x.user Gpr.r9 ≡ sp + 64
+  → x.user.flags.df ≡ false
+  → mxcsrControl x.user ≡ 0x1F80
+  → x87Control x.user ≡ 0x27F
+  → P.stackLow t + A.stackBytes Api.WriteFile ≤ sp - 8
+  → ((a : ℕ) → sp - 8 ≤ a + A.stackBytes Api.WriteFile → a < sp + 40
+     → (P.own a ≡ true) × (P.usable a ≡ true))
+  → AllLent P t x args (spans P t x args)
+  → areApart (spans P t x args) ≡ true
+  → ((a : ℕ) → mustRest P t x args a ≡ true → LeftAlone P rely t x.memory a)
+  → Starts P A rely t Api.WriteFile args x
+    × (returnAddress P t x ≡ back)
+    × (gpr x.user Gpr.r9 + 4 ≤ sp + 68)
+
+pub writeBind : (m : ℕ → ℕ) (sp back table h msg : ℕ) (text : List ℕ)
+  → 8 ≤ sp → sp % 16 ≡ 0 → back < 18446744073709551616 → h < 18446744073709551616
+  → ((q : ℕ) → table + 88 ≤ q → q < table + 96 → (q < sp - 8) ⊎ (sp - 8 + 8 ≤ q))
+  → ((q : ℕ) → msg ≤ q → q < msg + 66 → (q < sp - 8) ⊎ (sp - 8 + 8 ≤ q))
+  → load 8 (sp + 32) m ≡ 0 → length text ≡ 66 → bytesAt m msg 66 ≡ text
+  → WriteBound m sp back table h msg text
+unfolding returnAddress wordAt argumentsEnd WinUser.Bytes.larger WinUser.Rows.row WinCall.Before.argumentWord WinCall.Widths.paramBits WinCall.Widths.listedBits WinUser.Bytes.has WinCall.Widths.narrow WinCall.Widths.bitsFor
+writeBind m sp back table h msg text room aligned fits width disjoint clear fifth count contents
+    P A rely t x addr named iat ret arg5 message ip rsp rcx rdx r8 r9 df mx fp low space lent apart alone =
+  let pushed = stored 8 (sp - 8) back m in
+  let put = stored_writes 8 (sp - 8) back m in
+  let bytes = seen P t x.memory in
+  let atSlot = read_view bytes pushed (table + 88) 8 iat
+    ∙ load_cong 8 (table + 88) (table + 88) m pushed
+      (λ i valid. ap (◌% 256) (put.keeps (table + 88 + i) (disjoint (table + 88 + i) omega omega))) in
+  let atStack = read_view bytes pushed (sp - 8) 8 ret ∙ read_back (sp - 8) back m fits in
+  let null = read_view bytes pushed (sp + 32) 8 arg5
+    ∙ load_cong 8 (sp + 32) (sp + 32) m pushed
+      (λ i valid. ap (◌% 256) (put.keeps (sp + 32 + i) omega)) ∙ fifth in
+  let payload = sameBytes bytes m msg 66 (λ q lo hi. message q lo hi
+    ∙ put.keeps q (clear q lo hi)) ∙ contents in
+  let stackTop : argumentsEnd x (writeArgs h text) ≡ sp + 40 = omega only (rsp, room) in
+  let slotAddress : P.table + 8 * 11 ≡ table + 88 = omega only addr in
+  let offset : gpr x.user Gpr.rsp + 40 + 8 * 0 ≡ sp + 32 = omega only (rsp, room) in
+  (record {
+    slot = 11;
+    named = named;
+    at = ip ∙ sym (ap (wordAt bytes) slotAddress ∙ atSlot);
+    alone = alone;
+    before = record {
+      aligned = omega only (rsp, room, aligned);
+      direction = df;
+      mxcsr = mx;
+      x87 = fp;
+      low = omega only (low, rsp);
+      stack = λ a lo hi. space a (omega only (lo, rsp)) (omega only (hi, stackTop));
+      arguments = (omega only (rcx, width), (rw (rdx, count) payload,
+        (r8, (tt, (ap (wordAt bytes) offset ∙ null, tt)))));
+      lent = lent;
+      apart = apart;
+    };
+  }, ap (wordAt bytes) rsp ∙ atStack, omega only r9)
+
+-- A literal RVA can be expanded without reducing addition on a symbolic base.
+pub relativeBytes : (m : ℕ → ℕ) (b a n : ℕ)
+  → bytesAt m (b + a) n ≡ bytesAt (λ q. m (b + q)) a n
+unfolding bytesAt
+relativeBytes m b a zero = refl
+relativeBytes m b a (suc n) =
+  let step : suc (b + a) ≡ b + suc a = omega in
+  rw (step, relativeBytes m b (suc a) n) refl
