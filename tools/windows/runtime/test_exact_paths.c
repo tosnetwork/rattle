@@ -31,7 +31,26 @@ static u32 API drive(const wchar *s, u32 room, wchar *out, wchar **last) {
   here = save;
   return n;
 }
+static const char *probe, *original;
+static int classified;
+static int equals(const wchar *w, const char *s) {
+  while (*s) {
+    if (*w++ != (*s == '/' ? 92 : (u8)*s))
+      return 0;
+    ++s;
+  }
+  return !*w;
+}
+static u32 API attributes(const wchar *w) {
+  return equals(w, probe) ? FILE_ATTRIBUTE_DIRECTORY : 0xffffffffu;
+}
+static u8 API create_link(const wchar *link, const wchar *text, u32 flags) {
+  classified = (flags & 1) && equals(text, original);
+  return 1;
+}
 static void *API lookup(HANDLE h, const char *name) {
+  if (same_text(name, "CreateSymbolicLinkW"))
+    return create_link;
   return same_text(name, "GetFullPathNameW") ? drive : 0;
 }
 static i32 API change(const wchar *path) {
@@ -88,5 +107,23 @@ int main(void) {
   if (win_path(iat, &st, long_name, 0, st.path_a) !=
       6 + (i64)cstrlen(here) + 1 + 240)
     return 9;
+  iat[SLOT_GetFileAttributesW] = attributes;
+  here = "C:/a/b";
+  probe = "//?/C:/a/b/data";
+  original = "../data";
+  if (make_link(iat, &st, 1, AT_FDCWD, original, AT_FDCWD, "dot./link") ||
+      !classified)
+    return 10;
+  probe = "//?/C:/a/b/data.";
+  original = "data.";
+  if (make_link(iat, &st, 1, AT_FDCWD, original, AT_FDCWD, "link") ||
+      !classified)
+    return 11;
+  probe = "//?/UNC/srv/share/data";
+  original = "../../data/";
+  if (make_link(iat, &st, 1, AT_FDCWD, original, AT_FDCWD,
+                "/unc:/srv/share/dot./link") ||
+      !classified)
+    return 12;
   return 0;
 }

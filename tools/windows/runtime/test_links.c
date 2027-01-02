@@ -616,7 +616,31 @@ int main(int argc, char **argv) {
   EXPECT(0, REQUEST(83, (i64) "sub/trailing/child"));
   EXPECT(0, REQUEST(84, (i64) "data/child"));
   EXPECT(0, REQUEST(87, (i64) "sub/trailing"));
+  EXPECT(0, REQUEST(83, (i64) "dot."));
+  EXPECT(0, REQUEST(88, (i64) "../data", (i64) "dot./link"));
+  EXPECT(7, REQUEST(89, (i64) "dot./link", (i64)buf, sizeof buf));
+  buf[7] = 0;
+  if (!same_text(buf, "../data"))
+    return 52;
+  EXPECT(0, REQUEST(83, (i64) "dot./link/child"));
+  EXPECT(0, REQUEST(84, (i64) "data/child"));
+  EXPECT(0, REQUEST(87, (i64) "dot./link"));
+  EXPECT(0, REQUEST(84, (i64) "dot."));
   EXPECT(0, REQUEST(84, (i64) "data"));
+  EXPECT(3, REQUEST(2, (i64) "data", O_CREAT | O_EXCL | O_RDWR));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(83, (i64) "data."));
+  EXPECT(0, REQUEST(88, (i64) "data.", (i64) "dir-link"));
+  EXPECT(5, REQUEST(89, (i64) "dir-link", (i64)buf, sizeof buf));
+  buf[5] = 0;
+  if (!same_text(buf, "data."))
+    return 53;
+  EXPECT(0, REQUEST(83, (i64) "dir-link/child"));
+  EXPECT(0, REQUEST(84, (i64) "data./child"));
+  EXPECT(0, REQUEST(87, (i64) "dir-link"));
+  EXPECT(0, REQUEST(84, (i64) "data."));
+  EXPECT(0, REQUEST(87, (i64) "data"));
+  printf("Windows exact directory symlink probes passed\n");
   EXPECT(0, REQUEST(84, (i64) "sub"));
   EXPECT(0, REQUEST(266, (i64)target, AT_FDCWD, (i64) "broken"));
   buf[255] = '!';

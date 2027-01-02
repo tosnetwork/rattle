@@ -610,10 +610,8 @@ static u64 extended_root(const wchar *w) {
   return at;
 }
 
-static i64 exact_path(void **iat, struct state *st, wchar *w, u64 len) {
-  wchar *p = st->path_input;
-  for (u64 i = 0; i <= len; ++i)
-    p[i] = w[i];
+static i64 resolve_exact(void **iat, struct state *st, wchar *w,
+                         const wchar *p) {
   int unc = p[0] == '\\' && p[1] == '\\';
   int drive = p[0] && p[1] == ':';
   int rooted = p[0] == '\\';
@@ -685,7 +683,7 @@ static i64 exact_path(void **iat, struct state *st, wchar *w, u64 len) {
       ++p;
     if (!*p)
       break;
-    wchar *part = p;
+    const wchar *part = p;
     while (*p && *p != '\\')
       ++p;
     u64 n = (u64)(p - part);
@@ -708,6 +706,13 @@ static i64 exact_path(void **iat, struct state *st, wchar *w, u64 len) {
     w[at++] = '\\';
   w[at] = 0;
   return (i64)at;
+}
+
+static i64 exact_path(void **iat, struct state *st, wchar *w, u64 len) {
+  wchar *p = st->path_input;
+  for (u64 i = 0; i <= len; ++i)
+    p[i] = w[i];
+  return resolve_exact(iat, st, w, p);
 }
 
 /* SetCurrentDirectoryW and a later openat need an ordinary drive or UNC
@@ -1504,26 +1509,29 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
 
   /* Windows needs the target kind at creation. Probe a relative target
    * from the link's parent, but retain its original relative spelling. */
-  wchar *target = st->path_b;
-  if (target[0] != '\\' && target[1] != ':') {
+  wchar *probe = st->path_input;
+  if (st->path_b[0] != '\\' && st->path_b[1] != ':') {
     while (n && st->path_a[n - 1] != '\\')
       n--;
-    if (n + m >= PATH_UNITS)
-      return -ENAMETOOLONG;
-    for (i64 i = m; i >= 0; --i)
-      target[n + i] = target[i];
     for (i64 i = 0; i < n; ++i)
-      target[i] = st->path_a[i];
-    target += n;
-  }
-  i64 end = m;
-  while (end > 0 && target[end - 1] == '\\' && !(end == 3 && target[1] == ':'))
-    --end;
-  wchar saved = target[end];
-  if (end)
-    target[end] = 0;
-  u32 attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
-  target[end] = saved;
+      probe[i] = st->path_a[i];
+    probe[n] = 0;
+  } else
+    n = 0;
+  if (n + m >= PATH_UNITS)
+    return -ENAMETOOLONG;
+  wchar *target = probe + n;
+  for (i64 i = 0; i <= m; ++i)
+    target[i] = st->path_b[i];
+  /* Strip only the parent's generated prefix. The probe can contain both
+   * literal names and dot components. Resolve it into the other buffer. */
+  if (n)
+    probe = plain_path(probe);
+  u32 attrs = 0xffffffffu;
+  if (explicit_namespace(probe))
+    attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(probe);
+  else if (resolve_exact(iat, st, st->path_b, probe) >= 0)
+    attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
   u32 flags =
       attrs != 0xffffffffu && (attrs & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
   /* Permit unprivileged creation on hosts with Developer Mode enabled. */
