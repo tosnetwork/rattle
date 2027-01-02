@@ -723,6 +723,18 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Removing read-only names on x64
+
+After an access-denied result, the runtime opens the name with delete
+and attribute-read access without following the final reparse point.
+It checks the type on that handle. For a read-only entry or a directory
+link being unlinked, it requests FileDispositionInfoEx with POSIX deletion
+and the ignore-read-only flag. It leaves shared attributes untouched.
+If Windows denies delete access or the volume rejects the operation, the
+runtime reports an error. Nonempty directories must remain intact.
+The [community removal cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L359-L380)
+are extended here with a second hard link and a directory link.
+
 ### Nonblocking pipes on x64
 
 Following the [community pipe cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L127-L142),

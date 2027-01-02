@@ -75,6 +75,41 @@ int main(int argc, char **argv) {
     EXPECT(0, REQUEST(3, 3));
     return 0;
   }
+  /* Adapt vromanov/rattle-windows ac1b43c499 test/faults.h:359-380.
+   * A second name must keep its data and read-only attribute. */
+  EXPECT(3, REQUEST(2, (i64) "readonly", O_CREAT | O_WRONLY));
+  EXPECT(1, REQUEST(1, 3, (i64) "q", 1));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(86, (i64) "readonly", (i64) "other-name"));
+  EXPECT(0, REQUEST(90, (i64) "readonly", 0444));
+  EXPECT(-EACCES, REQUEST(2, (i64) "readonly", O_WRONLY | O_TRUNC));
+  EXPECT(0, REQUEST(263, AT_FDCWD, (i64) "readonly", 0));
+  EXPECT(-ENOENT, REQUEST(2, (i64) "readonly", 0));
+  EXPECT(-EACCES, REQUEST(2, (i64) "other-name", O_WRONLY));
+  EXPECT(3, REQUEST(2, (i64) "other-name", 0));
+  EXPECT(1, REQUEST(0, 3, (i64)buf, 1));
+  EXPECT('q', buf[0]);
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "other-name"));
+  EXPECT(0, REQUEST(83, (i64) "full"));
+  EXPECT(3, REQUEST(2, (i64) "full/child", O_CREAT | O_WRONLY));
+  EXPECT(0, REQUEST(3, 3));
+  /* Directory chmod is a no-op. Set and read back the actual Windows bit. */
+  typedef i32(API * mark_file)(const wchar *, u32);
+  mark_file mark = (mark_file)GetProcAddress(kernel, "SetFileAttributesW");
+  const wchar full_name[] = {'f', 'u', 'l', 'l', 0};
+  if (!mark || !mark(full_name, FILE_ATTRIBUTE_READONLY))
+    return 30;
+  u32 attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(full_name);
+  if (attrs == 0xffffffffu || !(attrs & FILE_ATTRIBUTE_READONLY))
+    return 31;
+  EXPECT(0, REQUEST(88, (i64) "full", (i64) "folder-link"));
+  EXPECT(0, REQUEST(87, (i64) "folder-link"));
+  EXPECT(-EISDIR, REQUEST(87, (i64) "full"));
+  EXPECT(-ENOTEMPTY, REQUEST(84, (i64) "full"));
+  EXPECT(0, REQUEST(87, (i64) "full/child"));
+  EXPECT(0, REQUEST(263, AT_FDCWD, (i64) "full", AT_REMOVEDIR));
+  printf("read-only unlink, hard link and directory removal passed\n");
   EXPECT(3, REQUEST(2, (i64) "append", O_CREAT | O_RDWR | O_APPEND));
   EXPECT(2, REQUEST(1, 3, (i64) "ab", 2));
   EXPECT(0, REQUEST(8, 3, 0, 0));
