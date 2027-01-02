@@ -246,7 +246,10 @@ def check(
     baseline_return=False,
     winuser_exit=None,
     contract_spec=None,
+    win_call=None,
 ):
+    if win_call is not None and (not images or not (return_sample or baseline_return)):
+        raise ValueError("WinCall requires return fixtures")
     if contract_spec is not None and not (return_sample or baseline_return):
         raise ValueError("contract specification requires a return fixture")
     if winuser_exit is not None and (
@@ -327,8 +330,17 @@ def check(
                     observed = observation(data, records[image])
                     if index == 0:
                         model = mount(stack, root, repository, data) + model
+                if win_call is not None and index == 0:
+                    from win_call import mount as mount_call
+
+                    model = mount_call(win_call, root) + model
                 model += claims(
-                    data, routines, index, baseline=baseline_return, observed=observed
+                    data,
+                    routines,
+                    index,
+                    baseline=baseline_return,
+                    observed=observed,
+                    win_call=win_call is not None,
                 )
             digests.append((image, hashlib.sha256(data).hexdigest()))
         (root / "src/Lib.antt").write_text(model, encoding="utf-8", newline="\n")
@@ -371,6 +383,11 @@ if __name__ == "__main__":
         action="store_true",
         help="require the Baseline return fixture and --heap",
     )
+    parser.add_argument(
+        "--win-call",
+        type=Path,
+        help="Foundation checkout for the return fixture WinCall entry proof",
+    )
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
     try:
@@ -383,6 +400,7 @@ if __name__ == "__main__":
             heap=args.heap,
             return_sample=args.return_sample,
             baseline_return=args.baseline_return,
+            win_call=args.win_call,
         )
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.returncode) from error

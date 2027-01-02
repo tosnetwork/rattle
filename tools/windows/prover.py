@@ -246,7 +246,13 @@ def main():
         raise SystemExit("Windows host required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--winuser-exit", type=Path, metavar="REPOSITORY")
-    repository = parser.parse_args().winuser_exit
+    parser.add_argument("--win-call", type=Path, metavar="FOUNDATION")
+    options = parser.parse_args()
+    repository = options.winuser_exit
+    if options.win_call is not None:
+        if repository is None:
+            parser.error("--win-call requires --winuser-exit")
+        options.win_call = options.win_call.resolve(strict=True)
     if repository is not None:
         repository = repository.resolve(strict=True)
     compiler, libraries = build_host()
@@ -279,7 +285,7 @@ def main():
         work,
         arguments,
         on_checked=lambda directory, source, spec: exercise(
-            directory, source, spec, repository=repository
+            directory, source, spec, repository=repository, win_call=options.win_call
         ),
     )
     output = work / "unsupported.contracts"

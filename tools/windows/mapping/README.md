@@ -467,3 +467,35 @@ The frame_lookup.rt fixture calls
 at the first and last instruction bytes of each range in the loaded
 Rattle image. These checks cover 45 C routines and two assembly helpers. The stack switch, child thread entry,
 decommit, startup and generated Rattle frames still need separate models.
+
+### Conditional WinCall entry
+
+The bootstrap workflow's WinUser option checks the same exit request against
+[Foundation WinCall](https://github.com/rattle-foundation/rattle/tree/7648dfaa94fc51c85e10a10ff0ff0ef341d45c69/win-model/win-call).
+The workflow checks out the model sources and verifies their normalized digest
+before mounting them. Both WinCall and the observed exit replay use the same
+WinUser module. No Windows API is invoked by the proof checker.
+
+For a local check of the entry condition alone, run this from the exported
+rattle directory after generating the three return fixtures. Set
+`$foundation` to a checkout at the revision above.
+
+```powershell
+$check = '../tools/windows/check_mapping.py'
+$common = @('--antt', '../antt/target/debug/antt.exe',
+            '--heap', 'compiler/backend/runtime_windows/src/blobs.rt',
+            '--win-call', $foundation)
+$dir = 'build/proof-host/return-sample'
+python -B $check @common --return-sample "$dir/dev.exe" "$dir/O3.exe"
+python -B $check @common --baseline-return "$dir/baseline.exe"
+```
+
+[ExitBridge](ExitBridge.antt) uses the linked dispatcher's table address,
+pseudo-handle, exit status and CALL stack write. Given a matching WinCall
+moment, it proves Starts for TerminateProcess at slot 54 and the exact return
+address. The two eight-byte views are the resolved import pointer and the
+pushed return address. The proof assumes the named import, matching registers
+and views, control state, stack permissions and absence of interference.
+It does not derive those premises from Windows loading or prove the entire
+execution. Three negative checks change the table offset, status and return
+address separately.
