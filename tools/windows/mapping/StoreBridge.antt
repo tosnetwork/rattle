@@ -46,3 +46,70 @@ storeMatchesModel op next s fits =
   let step = tableEffect op next s fits in
   (step.0, step.1, λ q. step.2 q ∙ storedTable (s.register StoreDi + tableOffset op)
     (tableValue op s) s.bytes q)
+
+-- Fetch each instruction from the state left by the preceding store.
+abbrev tailFirst : StoreCore → ℕ → Type 0
+tailFirst s pc =
+  decodeTable (s.bytes pc) (s.bytes (pc + 1)) (s.bytes (pc + 2)) 0 0 0 0
+    ≡ some (3, tableReg StoreAx 0)
+
+abbrev tailMore : StoreCore → ℕ → ℕ → Type 0
+tailMore s pc off =
+  decodeTable (s.bytes pc) (s.bytes (pc + 1)) (s.bytes (pc + 2)) (s.bytes (pc + 3)) 0 0 0
+    ≡ some (4, tableReg StoreAx off)
+
+abbrev tailTrace : StoreCore → ℕ → Type 0
+tailTrace s pc =
+  let addr = s.register StoreDi in
+  let one = tableStep (tableReg StoreAx 0) (pc + 3) s in
+  let two = tableStep (tableReg StoreAx 8) (pc + 7) one in
+  let final = tableStep (tableReg StoreAx 16) (pc + 11) two in
+  tailFirst s pc × (tableNext (tableReg StoreAx 0) (pc + 3) s ≡ pc + 3)
+    × tailMore one (pc + 3) 8 × (tableNext (tableReg StoreAx 8) (pc + 7) one ≡ pc + 7)
+    × tailMore two (pc + 7) 16 × (tableNext (tableReg StoreAx 16) (pc + 11) two ≡ pc + 11)
+    × ((r : StoreReg) → final.register r ≡ s.register r)
+    × argSlot final.bytes addr 0 × argSlot final.bytes (addr + 8) 0
+    × argSlot final.bytes (addr + 16) 0
+    × ((q : ℕ) → (q < addr) ⊎ (addr + 24 ≤ q) → final.bytes q ≡ s.bytes q)
+
+tailRun : (s : StoreCore) (pc : ℕ)
+  → s.register StoreAx ≡ 0 → s.register StoreDi + 24 ≤ 2 ^ 64
+  → (pc + 11 ≤ s.register StoreDi) ⊎ (s.register StoreDi + 24 ≤ pc)
+  → tailFirst s pc → tailMore s (pc + 3) 8 → tailMore s (pc + 7) 16
+  → tailTrace s pc
+tailRun s pc cleared fits apart first second third =
+  let addr = s.register StoreDi in
+  let one = tableStep (tableReg StoreAx 0) (pc + 3) s in
+  let two = tableStep (tableReg StoreAx 8) (pc + 7) one in
+  let a = storeMatchesModel (tableReg StoreAx 0) (pc + 3) s omega in
+  let b = storeMatchesModel (tableReg StoreAx 8) (pc + 7) one omega in
+  let c = storeMatchesModel (tableReg StoreAx 16) (pc + 11) two omega in
+  let same : addr + 0 ≡ addr = omega in
+  let writeA : (q : ℕ) → one.bytes q ≡ put8 s.bytes addr (little (s.register StoreAx)) q =
+    λ q. a.2 q ∙ ap (λ ptr. put8 s.bytes ptr (little (s.register StoreAx)) q) same in
+  let keepA : (q : ℕ) → (q < addr) ⊎ (addr + 8 ≤ q) → one.bytes q ≡ s.bytes q =
+    λ q out. writeA q ∙ put8_outside s.bytes addr (little (s.register StoreAx)) q out in
+  let keepB : (q : ℕ) → (q < addr + 8) ⊎ (addr + 8 + 8 ≤ q) → two.bytes q ≡ one.bytes q =
+    λ q out. b.2 q ∙ put8_outside one.bytes (addr + 8) (little (s.register StoreAx)) q out in
+  let keepC = put8_outside two.bytes (addr + 16) (little (s.register StoreAx)) in
+  let atB : (q : ℕ) → pc + 3 ≤ q → q < pc + 7 → one.bytes q ≡ s.bytes q =
+    λ q lo hi. keepA q omega in
+  let atC : (q : ℕ) → pc + 7 ≤ q → q < pc + 11 → two.bytes q ≡ s.bytes q =
+    λ q lo hi. keepB q omega ∙ keepA q omega in
+  let decodedB : tailMore one (pc + 3) 8 =
+    rw (atB (pc + 3) omega omega, atB (pc + 3 + 1) omega omega,
+        atB (pc + 3 + 2) omega omega, atB (pc + 3 + 3) omega omega) second in
+  let decodedC : tailMore two (pc + 7) 16 =
+    rw (atC (pc + 7) omega omega, atC (pc + 7 + 1) omega omega,
+        atC (pc + 7 + 2) omega omega, atC (pc + 7 + 3) omega omega) third in
+  (first, a.0, decodedB, b.0, decodedC, c.0, c.1,
+    (λ i valid. c.2 (addr + i) ∙ keepC (addr + i) (inl omega) ∙ keepB (addr + i) (inl omega)
+      ∙ writeA (addr + i) ∙ put8_inside s.bytes addr (little (s.register StoreAx)) i valid
+      ∙ ap (λ v. little v i) cleared),
+    (λ i valid. c.2 (addr + 8 + i) ∙ keepC (addr + 8 + i) (inl omega)
+      ∙ b.2 (addr + 8 + i) ∙ put8_inside one.bytes (addr + 8) (little (s.register StoreAx)) i valid
+      ∙ ap (λ v. little v i) cleared),
+    (λ i valid. c.2 (addr + 16 + i)
+      ∙ put8_inside two.bytes (addr + 16) (little (s.register StoreAx)) i valid
+      ∙ ap (λ v. little v i) cleared),
+    λ q out. c.2 q ∙ keepC q omega ∙ keepB q omega ∙ keepA q omega)

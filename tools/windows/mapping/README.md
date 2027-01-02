@@ -712,3 +712,12 @@ The proof assumes room for the eight-byte write without address wrap.
 It does not derive write permissions, the incoming register values or
 the execution path to each store. The model omits faults and concurrency.
 Mutations affect the source register, zero immediate and displacement.
+
+At offsets 484, 487 and 491 the checker also composes the three MOVs.
+It assumes RAX is zero, 24 bytes fit at RDI and that range is disjoint
+from the eleven instruction bytes. Only the initial code span must match
+the loaded bytes. Each later instruction is decoded from the state left
+by the preceding store. The trace checks fallthrough to offset 495,
+unchanged registers, three zero slots and preservation of every other
+byte. The proof does not yet execute the preceding XOR or derive RDI.
+The overlap and address-wrap tests weaken the respective bounds by one.
