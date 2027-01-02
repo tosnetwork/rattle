@@ -27,8 +27,8 @@ class WinCallTests(unittest.TestCase):
             win_call.mount(Path(temp) / "missing", Path(temp))
 
     def test_text_links(self):
-        with TemporaryDirectory() as temp:
-            root = Path(temp)
+        with TemporaryDirectory(dir=Path.cwd()) as temp:
+            root = Path(temp).relative_to(Path.cwd())
             source = root / "x86/antt"
             source.mkdir(parents=True)
             for name in ("xed", "lean4"):

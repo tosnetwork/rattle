@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 def materialize(source, target):
+    source = source.resolve()
     # Git for Windows can check out the XED and Lean links as files containing their target.
     for file in sorted(source.rglob("*")):
         if file.suffix not in (".antt", ".json"):
