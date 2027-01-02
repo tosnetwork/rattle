@@ -10,7 +10,7 @@ static void *iat[256];
 #define REQUEST(nr, ...)                                                       \
   call_locked(iat, &st, nr, &(struct args){{__VA_ARGS__}})
 static int closed, modes, reject, held, kept, attempts, bad;
-static int gated;
+static int gated, switching;
 static void API lock_writer(void *p) {
   if (gated++)
     ++bad;
@@ -33,6 +33,9 @@ static void API acquire(void *p) {
 }
 static void API release(void *p) {
   if (--held)
+    ++bad;
+  if (switching && (gated || REQUEST(72, 2, 4, O_NONBLOCK) != -EBUSY ||
+                    REQUEST(72, 1, 3) != O_WRONLY))
     ++bad;
 }
 static HANDLE API self(void) { return &st; }
@@ -64,6 +67,12 @@ static i32 API write_pipe(HANDLE h, const void *buf, u32 n, u32 *done,
                           void *over) {
   if (held || kept || h != &kept)
     ++bad;
+  if (switching) {
+    if (gated)
+      ++bad;
+    *done = n;
+    return 1;
+  }
   if (!attempts++) {
     if (REQUEST(3, 1) || new_fd(&st, &modes, K_PIPE, O_WRONLY) != 1)
       ++bad;
@@ -181,6 +190,18 @@ int main(void) {
   iat[SLOT_DuplicateHandle] = duplicate;
   cell[0] = (u64)&st;
   struct args a = {{ends[1], (i64)block, sizeof block}};
+  if (REQUEST(72, 1, 4, 0))
+    return 25;
+  st.fds[2] = st.fds[1];
+  st.fds[2].handle = &switching;
+  join_alias(&st, &st.fds[1], 2);
+  switching = 1;
+  if (emulate(1, &a, iat, cell) != sizeof block || bad || kept != 1)
+    return 26;
+  switching = kept = 0;
+  if (REQUEST(72, 2, 4, O_NONBLOCK) ||
+      REQUEST(72, 1, 3) != (O_WRONLY | O_NONBLOCK) || REQUEST(3, 2))
+    return 27;
   if (emulate(1, &(struct args){{ends[1], (i64)block, 4096}}, iat, cell) !=
           -EAGAIN ||
       attempts || kept != 1 || gated || held || bad)

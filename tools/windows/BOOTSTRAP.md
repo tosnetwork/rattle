@@ -680,7 +680,9 @@ return EOF. The runtime retries large writes in smaller pieces while keeping
 requests up to 4,096 bytes together. For those smaller requests the runtime
 queries WriteQuotaAvailable through ntdll.dll's NtQueryInformationFile
 before writing. A runtime-wide lock serializes nonblocking pipe writers
-through the quota check and transfer. Writers outside the runtime do not
+through the quota check and transfer. Enabling nonblocking mode while a
+blocking write is active on that endpoint returns EBUSY. The caller can
+retry after the write completes. Writers outside the runtime do not
 participate in this lock. Poll readiness remains a separate limitation.
 The direct-import checks do not cover these dynamic APIs.
 

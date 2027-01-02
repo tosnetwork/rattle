@@ -191,6 +191,7 @@ struct fd {
                      zero */
   u32 borrowed, cloexec;
   u32 datagrams; /* a socket of datagrams */
+  u64 pipe_id;   /* stable across duplicates and descriptor reuse */
   u64 endpoint;  /* 0 ordinary, 1 peer closed, otherwise a stream pair ID */
 };
 
@@ -209,6 +210,11 @@ struct socket_use {
   struct socket_use *next, **link;
   HANDLE handle;
   int closing;
+};
+
+struct pipe_write {
+  struct pipe_write *next;
+  u64 id;
 };
 
 struct state {
@@ -232,6 +238,8 @@ struct state {
   struct socket_use *active;
   u64 next_pair;
   HANDLE file_kernel;
+  u64 next_pipe;
+  struct pipe_write *blocking;
   void *pipe_query, *pipe_writer; /* NtQueryInformationFile and SRWLOCK */
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
@@ -289,6 +297,8 @@ static struct state *init(void **iat, u64 *cell) {
                       : type == 2                ? K_CONSOLE
                       : type == 3                ? K_PIPE
                                                  : K_FILE;
+    if (st->fds[i].kind == K_PIPE)
+      st->fds[i].pipe_id = ++st->next_pipe;
     st->fds[i].flags = i == 0 ? 0 : O_WRONLY;
   }
   CALL(fn_SetConsoleCP, SetConsoleOutputCP)(65001); /* UTF-8 on the console */
@@ -319,6 +329,8 @@ static i64 new_fd(struct state *st, HANDLE h, u32 kind, u32 flags) {
       zero(&st->fds[i], sizeof(struct fd));
       st->fds[i].handle = h;
       st->fds[i].kind = kind;
+      if (kind == K_PIPE)
+        st->fds[i].pipe_id = ++st->next_pipe;
       st->fds[i].flags = flags & ~(u32)O_CLOEXEC;
       st->fds[i].cloexec = !!(flags & O_CLOEXEC);
       return i;
@@ -1643,14 +1655,22 @@ static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
                      nt, "NtQueryInformationFile")))
       return -ENOSYS;
   }
-  /* Do not switch back to blocking during a quota check and write. */
-  int wait = !mode && (f->flags & O_WRONLY) && (f->flags & O_NONBLOCK);
-  if (wait)
+  /* Never wait for a blocking write while holding the descriptor lock.
+   * Its reader may be another thread waiting for that same lock. */
+  int writer = (f->flags & O_WRONLY) != 0;
+  if (writer) {
     CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
+    for (struct pipe_write *p = st->blocking; mode && p; p = p->next) {
+      if (p->id == f->pipe_id) {
+        CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
+        return -EBUSY;
+      }
+    }
+  }
   i64 error = set(f->handle, &mode, 0, 0)
                   ? 0
                   : errno_of(CALL(fn_GetLastError, GetLastError)());
-  if (wait)
+  if (writer)
     CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
   if (error)
     return error;
@@ -2679,8 +2699,16 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
         }
       }
       int gate = kept && writes && (copy.flags & O_NONBLOCK);
-      if (gate)
+      struct pipe_write pending;
+      if (kept && writes) {
         CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
+        if (!gate) {
+          pending.id = copy.pipe_id;
+          pending.next = st->blocking;
+          st->blocking = &pending;
+          CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
+        }
+      }
       CALL(fn_SRWLock, ReleaseSRWLockShared)(&st->lock);
       if (!kept)
         return result;
@@ -2695,8 +2723,16 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
           result = reads ? do_vector(iat, &copy, (struct iovec *)A1, A2, -1, 0)
                          : pipe_vector(iat, &copy, (struct iovec *)A1, A2);
       }
-      if (gate)
+      if (writes) {
+        if (!gate) {
+          CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
+          struct pipe_write **link = &st->blocking;
+          while (*link != &pending)
+            link = &(*link)->next;
+          *link = pending.next;
+        }
         CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
+      }
       CALL(fn_CloseHandle, CloseHandle)(kept);
       return result;
     }
