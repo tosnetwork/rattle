@@ -21,7 +21,7 @@ foreach ($key in @($config.mounts.Keys)) {
 }
 $config.mounts.arm64mir = '../../arm64-mir'
 $config.mounts.win64 = '../../arm64-user'
-[IO.File]::WriteAllText("$proof/antt-project.json", ($config | ConvertTo-Json))
+[IO.File]::WriteAllText("$proof/antt-project.json", ($config | ConvertTo-Json -Compress))
 $claim = @"
 from Prim.Native.Nat use ℕ, ◌<◌
 from std.Path use refl, ◌≡◌, ap, ◌∙◌
