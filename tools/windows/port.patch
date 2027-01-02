@@ -822,7 +822,7 @@ index 79a4fdb8ea95c13b18e96f08c258239207aba48c..64b37659b9a43215133f832cddea3b0e
 +        Step::Imports => target_steps::imports(&arguments, &pool),
 +        Step::Link => target_steps::link(&arguments, &pool),
 diff --git a/rattle/compiler/cli/src/arguments.rt b/rattle/compiler/cli/src/arguments.rt
-index c9685283758400fbacd0e9a59f6e168c58d5d598..2b85b3e4ee4d12638fa93e2633014e53c01f7410 100644
+index c9685283758400fbacd0e9a59f6e168c58d5d598..999b82467cf8863a1a7b270e928821f9c86d40f0 100644
 --- a/rattle/compiler/cli/src/arguments.rt
 +++ b/rattle/compiler/cli/src/arguments.rt
 @@ -9 +9 @@ use crate::disk;
@@ -950,20 +950,25 @@ index c9685283758400fbacd0e9a59f6e168c58d5d598..2b85b3e4ee4d12638fa93e2633014e53
 +            "--target" => (self.target_os, self.is_arm64) = parse_target(value)?,
 @@ -731,0 +814 @@ fn writes_unproved(step: Step) -> bool {
 +        | Step::Compile
-@@ -735,0 +819,10 @@ fn writes_unproved(step: Step) -> bool {
+@@ -735,0 +819,15 @@ fn writes_unproved(step: Step) -> bool {
 +// Classify ordinary Win32 suffixes without changing the path used for I/O.
 +#[unconfined]
-+pub fn output_name(path: &str) -> String {
++pub fn ordinary_output(path: &str) -> &str {
 +    let mut name = path;
 +    while name.ends_with(".") || name.ends_with(" ") {
 +        name = name.trim_end_matches('.').trim_end_matches(' ');
 +    }
-+    name.to_ascii_lowercase()
++    name
 +}
 +
-@@ -765,0 +859 @@ fn parse_step(word: &str) -> Result<Step, String> {
++#[unconfined]
++pub fn output_name(path: &str) -> String {
++    ordinary_output(path).to_ascii_lowercase()
++}
++
+@@ -765,0 +864 @@ fn parse_step(word: &str) -> Result<Step, String> {
 +        "compile" => Ok(Step::Compile),
-@@ -953,0 +1048,10 @@ fn parse_processor(word: &str) -> Result<bool, String> {
+@@ -953,0 +1053,10 @@ fn parse_processor(word: &str) -> Result<bool, String> {
 +/// The operating system of a target's name, and whether it is for ARM64.
 +fn parse_target(word: &str) -> Result<(TargetOs, bool), String> {
 +    match word {
@@ -975,12 +980,28 @@ index c9685283758400fbacd0e9a59f6e168c58d5d598..2b85b3e4ee4d12638fa93e2633014e53
 +}
 +
 diff --git a/rattle/compiler/cli/src/disk.rt b/rattle/compiler/cli/src/disk.rt
-index 355b2897a1c6375e976117d6fee6da5c72927fe8..995fcd8dff582d649708064f2e492cb4c2f73ceb 100644
+index 355b2897a1c6375e976117d6fee6da5c72927fe8..70ba7592e9bbd18be1f1c6518f18335262715ac8 100644
 --- a/rattle/compiler/cli/src/disk.rt
 +++ b/rattle/compiler/cli/src/disk.rt
-@@ -351 +351 @@ pub fn remove_old(path: &str) -> Result<(), String> {
+@@ -345,0 +346,15 @@ pub fn remove_old(path: &str) -> Result<(), String> {
++    // An exact path may be absent even when an ordinary Win32 caller
++    // sees a source module. Inspect both names, delete only the exact one.
++    let ordinary = crate::arguments::ordinary_output(path);
++    let rust = crate::arguments::output_name(path).ends_with(".rs");
++    if rust && ordinary != path {
++        match fs::metadata(ordinary) {
++            Ok(old) if old.is_file() => {
++                if !foreign::are_shims(&read(ordinary)?) {
++                    return Err(format!("error: writing {path} would overwrite a source file"));
++                }
++            }
++            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(cannot("read", ordinary, &error)),
++            _ => {}
++        }
++    }
+@@ -351 +366 @@ pub fn remove_old(path: &str) -> Result<(), String> {
 -    if path.ends_with(".rs") && !foreign::are_shims(&read(path)?) {
-+    if crate::arguments::output_name(path).ends_with(".rs") && !foreign::are_shims(&read(path)?) {
++    if rust && !foreign::are_shims(&read(path)?) {
 diff --git a/rattle/compiler/cli/src/messages.rt b/rattle/compiler/cli/src/messages.rt
 index ae1ea5861e4c2b6209d94265ddd03ba2bb52e08d..e3e677a9b4fb16b75a61e3c55c39db6242d521cf 100644
 --- a/rattle/compiler/cli/src/messages.rt
