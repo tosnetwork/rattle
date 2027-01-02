@@ -717,6 +717,42 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.measure_claim", changed), b"Lib.antt:", claim
         )
 
+    def test_measure_empty_exit(self):
+        self.reject_fragment(
+            "MeasureBlock.antt",
+            "(n ≡ 0) × (measureGate n ≡ 1042)",
+            "(n ≡ 0) × (measureGate n ≡ 1011)",
+            b"`measureVisitsRun`",
+            b"TypeMismatch",
+        )
+
+    def test_measure_cursor_table(self):
+        self.reject_fragment(
+            "MeasureBlock.antt",
+            "s.start (measureCursors base rest i)",
+            "s.end (measureCursors base rest i)",
+            b"`measureVisitsRun`",
+            b"TypeMismatch",
+        )
+
+    def test_measure_repeat_visit(self):
+        self.reject_fragment(
+            "MeasureBlock.antt",
+            "measureVisits base rest entry sp s.end (envDec n)",
+            "measureVisits base rest entry sp pos (envDec n)",
+            b"`measureVisitsRun`",
+            b"TypeMismatch",
+        )
+
+    def test_measure_stale_count(self):
+        self.reject_fragment(
+            "MeasureBlock.antt",
+            "measureVisits base rest entry sp s.end (envDec n)",
+            "measureVisits base rest entry sp s.end n",
+            b"`measureVisitsRun`",
+            b"TypeMismatch",
+        )
+
     def test_measure_env_gate(self):
         self.reject_measure_byte(1010, 30, b"`argMeasure0_1006`")
 

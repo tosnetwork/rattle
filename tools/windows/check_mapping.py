@@ -364,6 +364,7 @@ def check(
                     model += (PROJECT / "EnvScan.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "EnvCount.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "MeasureFrame.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "MeasureBlock.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,
