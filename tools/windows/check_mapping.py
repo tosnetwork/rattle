@@ -297,7 +297,7 @@ def check(
                 + model
             )
             (root / "src/Leaf.antt").write_text(
-                leaf_source(), encoding="utf-8", newline="\n"
+                leaf_source(stores=win_call is not None), encoding="utf-8", newline="\n"
             )
         if baseline_return:
             from leaf_step import leaf_source
@@ -307,7 +307,9 @@ def check(
                 + model
             )
             (root / "src/Frame.antt").write_text(
-                leaf_source(frames=True), encoding="utf-8", newline="\n"
+                leaf_source(frames=True, stores=win_call is not None),
+                encoding="utf-8",
+                newline="\n",
             )
         digests = []
         for index, image in enumerate(images):
@@ -333,7 +335,14 @@ def check(
                 if win_call is not None and index == 0:
                     from win_call import mount as mount_call
 
+                    step = "Frame" if baseline_return else "Leaf"
                     model = mount_call(win_call, root) + model
+                    model = (
+                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect\n"
+                        "from Prim.Native.Nat use zero, suc\n"
+                        "from native.Nat use div-div-eq-div-mul, pow-succ'\n"
+                        "from std.Option use some\n" + model
+                    )
                     model += (PROJECT / "Startup.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Arguments.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Encoding.antt").read_text(encoding="utf-8")
@@ -341,6 +350,7 @@ def check(
                     model += (PROJECT / "Utf16.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Payload.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Table.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "StoreBridge.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,

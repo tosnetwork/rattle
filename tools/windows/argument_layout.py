@@ -187,4 +187,61 @@ argFetch{index} room source p d a enough calls i site =
     ∙ resolved_text sample{index} source.byte 0 (replacementAt p sample{index}.imports)
         ({entry} + i) omega omega
 """
+        + table_claims(data, index, entry)
     )
+
+
+# Offsets from PE entry, instruction lengths and expected sources.
+# The C7 separator is the only supported immediate store.
+TABLE_STORES = (
+    (392, 3, "StoreAx", 0),
+    (425, 7, None, 0),
+    (484, 3, "StoreAx", 0),
+    (487, 4, "StoreAx", 8),
+    (491, 4, "StoreAx", 16),
+    (570, 3, "Store13", 0),
+)
+
+
+def table_claims(data, index, entry):
+    rows = []
+    for offset, length, register, disp in TABLE_STORES:
+        pc = entry + offset
+        raw = data[pc : pc + length]
+        if len(raw) != length:
+            raise ValueError("truncated argument store")
+        op = f"(tableReg {register} {disp})" if register else "tableZero"
+        value = f"(s.register {register})" if register else "0"
+        name = f"argStore{index}_{offset}"
+        # A closed check must succeed independently of the load premises.
+        literal = " ".join(map(str, raw.ljust(7, bytes(1))))
+        params = " ".join(f"b{i}" for i in range(length))
+        source = "".join(
+            f"  → source.byte {pc + i} ≡ {byte}\n" for i, byte in enumerate(raw)
+        )
+        fetch = " ".join(
+            [f"(s.bytes (p.base + {pc + i}))" for i in range(length)]
+            + ["0"] * (7 - length)
+        )
+        proofs = ",\n      ".join(
+            f"stable {i} omega ∙ loaded {offset + i} (inl (omega, omega)) ∙ b{i}"
+            for i in range(length)
+        )
+        rows.append(f"""
+{name}Decode : decodeTable {literal} ≡ some ({length}, {op})
+{name}Decode = refl
+
+{name} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → i < {length} → s.bytes (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → s.register StoreDi + {disp} + 8 ≤ 2 ^ 64
+  → (decodeTable {fetch} ≡ some ({length}, {op}))
+    × storeMatches {op} (p.base + {pc + length}) s (s.register StoreDi + {disp}) {value}
+{name} room source p d a enough calls s stable {params} fits =
+  let loaded = argFetch{index} room source p d a enough calls in
+  (rw ({proofs}) {name}Decode,
+    storeMatchesModel {op} (p.base + {pc + length}) s fits)
+""")
+    return "".join(rows)
