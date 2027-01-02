@@ -35,7 +35,7 @@ scratchLoop (c ∷ cs) sp dst limit acc mem =
   let w = argWidth c.value in
   let next = encodeWrap (dst + w) in
   let total = encodeWrap (acc + w) in
-  let written = scratchAfter sp dst w (argPayload c.value) mem in
+  let written = scratchAfter sp dst w (bitsPayload scratchCode c.value) mem in
   cond (leb next limit) (scratchLoop cs sp next limit total written) (0, mem)
 
 abbrev scratchAgrees : ℕ → ℕ × (ℕ → ℕ) → ℕ × (ℕ → ℕ) → Type 0
@@ -65,12 +65,13 @@ scratchRefines (c ∷ cs) sp dst limit acc real model q space lo high apart outs
   let w = argWidth c.value in
   let ptr : encodeWrap (dst + w) ≡ dst + w = omega only (lo, high, encodeWidth c.value) in
   let count = encodeWrap (acc + w) in
-  let a = scratchAfter sp dst w (argPayload c.value) real in
+  let a = scratchAfter sp dst w (bitsPayload scratchCode c.value) real in
   let b = argPut model dst w (argPayload c.value) in
   rw ptr (scratchGate (dst + w) limit q (scratchLoop cs sp (dst + w) limit count a)
     (encodeLoop cs (dst + w) limit count b) real model same
     (λ fits. scratchRefines cs sp (dst + w) limit count a b q space fits high omega outside
-      (scratchOne sp dst w (argPayload c.value) real model q space
+      (ap (λ byte. scratchAfter sp dst w byte real q) (bitsPayloadEq scratchCode c.value refl c.bounded)
+        ∙ scratchOne sp dst w (argPayload c.value) real model q space
         (scratchPositive c.value) (encodeWidth c.value) omega outside same)))
 
 abbrev scratchState : List ArgPoint → StoreCore → ℕ → StoreCore

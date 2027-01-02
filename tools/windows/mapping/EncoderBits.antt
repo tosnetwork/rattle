@@ -1,0 +1,71 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Fixed register projection for the linked scratchCode template.
+-- MOV R11D,EDX followed by AND/OR on R11B only.
+abbrev bitsTail : List ℕ → ℕ → ℕ
+bitsTail code edx =
+  bit_or (get_or code 21 0) (bit_and (edx % 256) (get_or code 17 0))
+
+-- LEA uses the PC after the instruction (40), then the OR addresses
+-- [R11+R10-1]. The projection omits 12 bytes between code and table.
+abbrev bitsLead : List ℕ → ℕ → ℕ → ℕ
+bitsLead code width edx =
+  let disp = readWord 4 36 (λ i. get_or code i 0) in
+  let index = 40 + disp - 12 + width - 1 in
+  bit_or (get_or code index 0) (edx % 256)
+
+-- Each SHR consumes the previous EDX. The last byte is produced first.
+abbrev bitsEmit : ℕ → List ℕ → ℕ → ℕ → List ℕ → List ℕ
+bitsEmit zero code width edx tail = bitsLead code width edx ∷ tail
+bitsEmit (suc n) code width edx tail =
+  let shift = get_or code 28 0 % 32 in
+  bitsEmit n code width (edx / 2 ^ shift) (bitsTail code edx ∷ tail)
+
+abbrev bitsBytes : List ℕ → ℕ → List ℕ
+bitsBytes code v =
+  let w = argWidth v in
+  bitsEmit (w - 1) code w (v % 2 ^ 32) []
+
+bitsLast : (edx : ℕ) → bitsTail scratchCode edx ≡ argTrail edx
+bitsLast edx =
+  let low : edx % 256 % 64 ≡ edx % 64 = omega in
+  rw (bit_and-two-pow-sub-one 6 (edx % 256), bit_and-two-pow-sub-one 6 edx, low) refl
+
+bitsMatch : (code : List ℕ) (v : ℕ) → code ≡ scratchCode → v < 1114112
+  → bitsBytes code v ≡ argEmit v (argWidth v)
+unfolding readWord
+bitsMatch code v fixed bounded =
+  let exact : v % 2 ^ 32 ≡ v = omega in
+  rw (fixed, exact) (cases (ltb v 128) (ltb v 2048) (ltb v 65536) refl refl refl)
+  where
+    cases : (x y z : Bool) → ltb v 128 ≡ x → ltb v 2048 ≡ y → ltb v 65536 ≡ z
+      → let w = cond x 1 (cond y 2 (cond z 3 4)) in
+        bitsEmit (w - 1) scratchCode w v [] ≡ argEmit v w
+    cases true _ _ h _ _ =
+      let small = (ltb-eq-true_iff v 128).0 h in
+      let low : v % 256 ≡ v = omega in
+      rw (low, argPrefix 7 0 v refl small) (ap (λ a. [ a ]) (omega))
+    cases false true _ _ h _ =
+      let small = (ltb-eq-true_iff v 2048).0 h in
+      let low : v / 64 % 256 ≡ v / 64 = omega in
+      rw (low, bitsLast v) refl
+    cases false false true _ _ h =
+      let small = (ltb-eq-true_iff v 65536).0 h in
+      let low : v / 64 / 64 % 256 ≡ v / 64 / 64 = omega in
+      rw (low, bitsLast (v / 64), bitsLast v) refl
+    cases false false false _ _ _ =
+      let low : v / 64 / 64 / 64 % 256 ≡ v / 64 / 64 / 64 = omega in
+      rw (low, bitsLast (v / 64 / 64), bitsLast (v / 64), bitsLast v) refl
+
+abbrev bitsPayload : List ℕ → ℕ → ℕ → ℕ
+bitsPayload code v i = get_or (bitsBytes code v) i 0
+
+bitsPayloadEq : (code : List ℕ) (v : ℕ) → code ≡ scratchCode → v < 1114112
+  → bitsPayload code v ≡ argPayload v
+bitsPayloadEq code v fixed bounded =
+  ap (λ bytes i. get_or bytes i 0) (bitsMatch code v fixed bounded)
+
+bitsExpected : (code : List ℕ) (v : ℕ) → code ≡ scratchCode → v < 1114112
+  → bitsBytes code v ≡ argExpected v
+bitsExpected code v fixed bounded = bitsMatch code v fixed bounded ∙ (argEmitEq v bounded).0

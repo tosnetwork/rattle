@@ -615,7 +615,12 @@ def scratch_claim(data, index, entry):
         for i, b in zip(offsets, raw, strict=True)
     )
     params = " ".join(f"b{i}" for i in offsets)
+    initial = ", ".join(f"mem (p.base + {entry + i})" for i in offsets)
     reads = ", ".join(f"after (p.base + {entry + i})" for i in offsets)
+    fetch = ",\n      ".join(
+        f"stable {i} omega omega ∙ loaded {i} (inr (inr (omega, omega))) ∙ b{i}"
+        for i in offsets
+    )
     proofs = ",\n      ".join(
         f"run.3 (p.base + {entry + i}) omega omega ∙ stable {i} omega omega"
         f" ∙ loaded {i} (inr (inr (omega, omega))) ∙ b{i}"
@@ -636,9 +641,11 @@ argScratch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → (p.base + {entry + 1537} ≤ sp - 8) ⊎ (sp ≤ p.base + {entry + 1470})
   → (p.base + {entry + 1537} ≤ dst) ⊎ (limit ≤ p.base + {entry + 1470})
   → let w = argWidth v in
-    let mid = scratchMid sp dst w (argPayload v) mem in
-    let after = scratchAfter sp dst w (argPayload v) mem in
+    let code = [ {initial} ] in
+    let mid = scratchMid sp dst w (bitsPayload code v) mem in
+    let after = scratchAfter sp dst w (bitsPayload code v) mem in
     (◌≡◌ {{A = List ℕ}} [ {reads} ] scratchCode)
+    × (bitsBytes code v ≡ argExpected v)
     × (readWord 8 (sp - 8) mid ≡ w)
     × (sp - 8 + 8 ≡ sp)
     × ((i : ℕ) → i < w → after (dst + i) ≡ argPayload v i)
@@ -647,7 +654,11 @@ argScratch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
 argScratch{index} room source p d a enough calls mem stable {params}
     sp dst limit v space pos fits high bounded separate slot output =
   let loaded = argFetch{index} room source p d a enough calls in
-  let run = scratchResult sp dst (argWidth v) (argPayload v) mem space
+  let code = [ {initial} ] in
+  let fixed : code ≡ scratchCode = rw ({fetch}) argScratch{index}Code in
+  let run = scratchResult sp dst (argWidth v) (bitsPayload code v) mem space
     (scratchPositive v) (encodeWidth v) omega in
-  (rw ({proofs}) argScratch{index}Code, run.0, run.1, run.2, run.3)
+  (rw ({proofs}) argScratch{index}Code, bitsExpected code v fixed bounded,
+    run.0, run.1, λ i valid. run.2 i valid ∙ ap (λ byte. byte i) (bitsPayloadEq code v fixed bounded),
+    run.3)
 """
