@@ -232,6 +232,7 @@ struct state {
   struct socket_use *active;
   u64 next_pair;
   HANDLE file_kernel;
+  void *pipe_query, *pipe_writer; /* NtQueryInformationFile and SRWLOCK */
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
   wchar path_b[PATH_UNITS];
@@ -1634,10 +1635,54 @@ static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
   if (!set)
     return -ENOSYS;
   u32 mode = (flags & O_NONBLOCK) != 0;
-  if (!set(f->handle, &mode, 0, 0))
-    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  if (mode && (f->flags & O_WRONLY) && !st->pipe_query) {
+    fn_GetModuleHandleA module =
+        (fn_GetModuleHandleA)file_api(iat, st, "GetModuleHandleA");
+    HANDLE nt = module ? module("ntdll.dll") : 0;
+    if (!nt || !(st->pipe_query = CALL(fn_GetProcAddress, GetProcAddress)(
+                     nt, "NtQueryInformationFile")))
+      return -ENOSYS;
+  }
+  /* Do not switch back to blocking during a quota check and write. */
+  int wait = !mode && (f->flags & O_WRONLY) && (f->flags & O_NONBLOCK);
+  if (wait)
+    CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
+  i64 error = set(f->handle, &mode, 0, 0)
+                  ? 0
+                  : errno_of(CALL(fn_GetLastError, GetLastError)());
+  if (wait)
+    CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
+  if (error)
+    return error;
   share_status(st, f, O_NONBLOCK, flags);
   return 0;
+}
+
+/* FILE_PIPE_LOCAL_INFORMATION (class 24), ten ULONG fields. Serialize
+ * our nonblocking writers across the quota check and the whole transfer.
+ * Byte-mode WriteFile alone may commit a prefix of a small request. */
+typedef i32(API *fn_PipeQuery)(HANDLE, void *, void *, u32, u32);
+static i64 pipe_room(struct state *st, HANDLE h, i64 nr, i64 data, i64 count) {
+  u64 length = (u64)count;
+  if (nr != 1) {
+    struct iovec *v = (struct iovec *)data;
+    length = 0;
+    for (i64 i = 0; i < count; ++i) {
+      if (v[i].len > 4096 - length)
+        return 0;
+      length += v[i].len;
+    }
+  }
+  if (!length || length > 4096)
+    return 0;
+  u64 status[2] = {0};
+  u32 info[10] = {0};
+  if (!st->pipe_query)
+    return -ENOSYS;
+  i32 rc = ((fn_PipeQuery)st->pipe_query)(h, status, info, sizeof info, 24);
+  if (rc || info[8] != 3) /* FILE_PIPE_CONNECTED_STATE */
+    return -EPIPE;
+  return info[7] < length ? -EAGAIN : 0; /* WriteQuotaAvailable */
 }
 
 static i64 set_nonblocking(struct state *st, HANDLE s, u32 on) {
@@ -2633,17 +2678,25 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
           kept = 0;
         }
       }
+      int gate = kept && writes && (copy.flags & O_NONBLOCK);
+      if (gate)
+        CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
       CALL(fn_SRWLock, ReleaseSRWLockShared)(&st->lock);
       if (!kept)
         return result;
       copy.handle = kept;
-      if (nr == 0)
-        result = do_read(iat, &copy, (u8 *)A1, (u64)A2, -1);
-      else if (nr == 1)
-        result = do_write(iat, &copy, (const u8 *)A1, (u64)A2, -1);
-      else
-        result = reads ? do_vector(iat, &copy, (struct iovec *)A1, A2, -1, 0)
-                       : pipe_vector(iat, &copy, (struct iovec *)A1, A2);
+      result = gate ? pipe_room(st, kept, nr, A1, A2) : 0;
+      if (!result) {
+        if (nr == 0)
+          result = do_read(iat, &copy, (u8 *)A1, (u64)A2, -1);
+        else if (nr == 1)
+          result = do_write(iat, &copy, (const u8 *)A1, (u64)A2, -1);
+        else
+          result = reads ? do_vector(iat, &copy, (struct iovec *)A1, A2, -1, 0)
+                         : pipe_vector(iat, &copy, (struct iovec *)A1, A2);
+      }
+      if (gate)
+        CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
       CALL(fn_CloseHandle, CloseHandle)(kept);
       return result;
     }
