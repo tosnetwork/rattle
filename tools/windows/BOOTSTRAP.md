@@ -649,6 +649,20 @@ and I/O using `O_PATH` return `EBADF`. The exact path `/dev/null` and
 its descriptor report a character device with major 1 and minor 3.
 The runtime supplies these values for Rattle's Linux-compatible interface.
 
+### Appending to regular files on x64
+
+For each synchronous [WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile)
+on an append descriptor, the runtime sets both offset words to all ones.
+Windows selects the end of the file during the write. Positioned writes
+on these descriptors follow Linux append behavior and restore the file
+position. A vector or a request split across multiple writes can still
+interleave with another writer between calls.
+
+`F_SETFL` changes `O_APPEND` for all duplicates of the same open file.
+Independent opens keep their own flags. The Windows link workflow tests
+positioned writes, truncation and flag changes, then checks every record
+from two processes appending 5,000 distinct records each.
+
 ### Flushing regular files on x64
 
 Both `fsync` and `fdatasync` use `FlushFileBuffers`. A failed flush reports

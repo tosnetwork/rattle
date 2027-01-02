@@ -173,7 +173,10 @@ struct fd {
   u8 *dir;   /* a directory's listing buffer or the bytes of a K_MEMORY file,
                 VirtualAlloc'd */
   u32 dir_used, dir_at;
-  u32 dir_done;
+  union {
+    u32 dir_done;
+    u32 next_file; /* K_FILE only, next duplicate's slot plus one, or zero */
+  };
   u32 datagrams; /* a socket of datagrams */
   u64 endpoint;  /* 0 ordinary, 1 peer closed, otherwise a stream pair ID */
 };
@@ -590,11 +593,32 @@ static int defer_close(struct state *st, HANDLE handle) {
   return 0;
 }
 
+/* A file's duplicates share status flags but each has a Windows handle.
+ * Keep a ring under the descriptor lock. Zero denotes a singleton, so a
+ * closed slot can be immediately reused without inheriting any aliases. */
+static void join_file(struct state *st, struct fd *f, i64 to) {
+  if (f->kind != K_FILE)
+    return;
+  st->fds[to].next_file = f->next_file ? f->next_file : (u32)(f - st->fds) + 1;
+  f->next_file = (u32)to + 1;
+}
+
+static void leave_file(struct state *st, struct fd *f) {
+  if (!f->next_file)
+    return;
+  struct fd *next = &st->fds[f->next_file - 1], *prev = next;
+  while (&st->fds[prev->next_file - 1] != f)
+    prev = &st->fds[prev->next_file - 1];
+  prev->next_file = prev == next ? 0 : f->next_file;
+}
+
 static i64 do_close(void **iat, struct state *st, i64 fd) {
   fd = (i32)fd;
   struct fd *f = fd_of(st, fd);
   if (!f)
     return -EBADF;
+  if (f->kind == K_FILE)
+    leave_file(st, f);
   if (f->endpoint > 1)
     close_endpoint(st, f);
   if (f->kind == K_SOCKET) {
@@ -709,20 +733,26 @@ static i64 do_write(void **iat, struct fd *f, const u8 *buf, u64 len,
     return -EBADF;
   if (offset >= 0 && f->kind != K_FILE)
     return -ESPIPE;
+  /* On synchronous file handles, both OVERLAPPED offset words set to
+   * all ones ask Windows to select EOF as part of the write. Linux
+   * pwrite on O_APPEND also appends but preserves the file position. */
+  int append = f->kind == K_FILE && (f->flags & O_APPEND);
   i64 saved = 0;
   if (offset >= 0) {
     if (!CALL(fn_SetFilePointerEx, SetFilePointerEx)(f->handle, 0, &saved, 1))
       return -ESPIPE;
-    CALL(fn_SetFilePointerEx, SetFilePointerEx)(f->handle, offset, 0, 0);
-  } else if (f->flags & O_APPEND) {
-    CALL(fn_SetFilePointerEx, SetFilePointerEx)(f->handle, 0, 0, 2);
+    if (!append &&
+        !CALL(fn_SetFilePointerEx, SetFilePointerEx)(f->handle, offset, 0, 0))
+      return errno_of(CALL(fn_GetLastError, GetLastError)());
   }
   u64 done = 0;
   i64 result = 0;
   while (done < len) {
     u32 part = len - done > 0x7fffffff ? 0x7fffffff : (u32)(len - done);
     u32 put = 0;
-    if (!CALL(fn_WriteFile, WriteFile)(f->handle, buf + done, part, &put, 0)) {
+    u64 at_end[4] = {0, 0, ~(u64)0, 0};
+    if (!CALL(fn_WriteFile, WriteFile)(f->handle, buf + done, part, &put,
+                                       append ? at_end : 0)) {
       result = errno_of(CALL(fn_GetLastError, GetLastError)());
       break;
     }
@@ -2740,6 +2770,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
       r = new_fd(st, copy, f->kind, f->flags);
       if (r < 0)
         CALL(fn_CloseHandle, CloseHandle)(copy);
+      else
+        join_file(st, f, r);
       return r;
     }
     A1 = (i32)A1;
@@ -2757,6 +2789,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     st->fds[A1].handle = copy;
     st->fds[A1].kind = f->kind == K_DIR ? K_FILE : f->kind;
     st->fds[A1].flags = f->flags;
+    join_file(st, f, A1);
     return A1;
   }
   case 22:
@@ -2784,6 +2817,18 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     case 2:
       return 0; /* F_GETFD, F_SETFD */
     case 4:     /* F_SETFL */
+      if (f->kind == K_FILE) {
+        if (f->flags & O_PATH)
+          return -EBADF;
+        struct fd *member = f;
+        do {
+          member->flags =
+              (member->flags & ~(u32)O_APPEND) | (u32)(A2 & O_APPEND);
+          if (!member->next_file)
+            break;
+          member = &st->fds[member->next_file - 1];
+        } while (member != f);
+      }
       if (f->kind == K_SOCKET) {
         set_blocking(st, f->handle, (A2 & O_NONBLOCK) != 0);
         f->flags = (f->flags & ~(u32)O_NONBLOCK) | (u32)(A2 & O_NONBLOCK);
