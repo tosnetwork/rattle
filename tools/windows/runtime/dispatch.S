@@ -211,8 +211,15 @@ sys_munmap:                                 # munmap(addr, len)
         jmp     ret_zero
 
 # The start of the allocation that the address in rcx is in, or 0.
+        .ifdef CHECK_UNWIND
+        .seh_proc allocation_of
+        .endif
 allocation_of:
         sub     rsp, 40
+        .ifdef CHECK_UNWIND
+        .seh_stackalloc 40
+        .seh_endprologue
+        .endif
         lea     rdx, [rsp+48+F_TMP]
         mov     r8d, 48
         call    [r15+IAT_VirtualQuery]
@@ -223,6 +230,9 @@ allocation_of:
         cmovne  rax, [rsp+48+F_TMP+8]       # AllocationBase
 1:      add     rsp, 40
         ret
+        .ifdef CHECK_UNWIND
+        .seh_endproc
+        .endif
 
 # Adapt vromanov/rattle-windows ac1b43c499 dispatch.S:215-222,258-261.
 # EBX stays nonzero for the entire advice walk, including after failure.
@@ -538,9 +548,19 @@ sys_getrandom:                              # getrandom(buffer, length, flags)
 # Windows calls a window procedure in a thunk that emu.c makes, which puts the state in r11. This
 # passes it on as the fifth argument of emu.c's window_procedure. rsp = 8 mod 16 at the entry.
         .globl  window_procedure_entry
+        .ifdef CHECK_UNWIND
+        .seh_proc window_procedure_entry
+        .endif
 window_procedure_entry:
         sub     rsp, 56
+        .ifdef CHECK_UNWIND
+        .seh_stackalloc 56
+        .seh_endprologue
+        .endif
         mov     [rsp+32], r11
         call    window_procedure
         add     rsp, 56
         ret
+        .ifdef CHECK_UNWIND
+        .seh_endproc
+        .endif
