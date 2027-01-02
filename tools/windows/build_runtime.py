@@ -11,7 +11,7 @@ from pathlib import Path
 
 DIGESTS = {
     "prestart": "3e144b2a44b8b613a7f4b187a7e872d4aade68ccbfcb1963e79315598d5bb1d5",
-    "system_call": "8241cfd7e25e09a56db1016a9e721f721d9a2a94737f203af01d03f933e76f6d",
+    "system_call": "6d4b293df4209552156aadc5c41419c54e56c9a3f6bbffb982f468ac95926fdc",
 }
 
 
@@ -185,9 +185,13 @@ def build(root):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         offsets((backend / "object/src/windows.rt").read_text(encoding="utf8"), work)
-        link_runtime(source, work)
+        link_runtime(source, work, unwind=True)
         startup = text_section((work / "prestart.o").read_bytes(), linked=False)
-        runtime = text_section((work / "emu.exe").read_bytes(), linked=True)
+        from unwind import linked, source_table
+
+        runtime, records = linked((work / "emu.exe").read_bytes())
+        table = source_table(runtime, records)
+
         body = (
             "// Copyright 2026 Anthropic PBC\n// Copyright 2026 TOS Network\n"
             "// SPDX-License-Identifier: Apache-2.0\n\n"
@@ -197,3 +201,5 @@ def build(root):
         )
         with output.open("xb") as dest:
             dest.write(body.encode())
+        with output.with_name("unwind.rt").open("xb") as dest:
+            dest.write(table.encode())

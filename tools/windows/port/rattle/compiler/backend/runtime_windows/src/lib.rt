@@ -22,7 +22,10 @@ mod pages;
 mod report;
 mod slots;
 mod thread;
+mod unwind;
 mod vdso;
+
+pub use unwind::{frame_rows, frame_info};
 
 use assembler::RelativeOp::LoadAddress;
 use assembler::{Address, Assembler, Instruction, Register, Width};

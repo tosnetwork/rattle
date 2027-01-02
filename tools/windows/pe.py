@@ -39,17 +39,19 @@ def check_manifest(section, base, directory):
     require(section == payload.ljust(PAGE, b"\0"), "manifest resource")
 
 
-def check_image(data, *, require_manifest=False):
+def check_image(data, *, require_manifest=False, require_unwind=False):
     require(len(data) >= PAGE and data[:2] == b"MZ", "DOS header")
     pe = unpack_from("<I", data, 60)[0]
     require(pe == 64 and data[pe : pe + 4] == b"PE\0\0", "PE signature")
     machine, count, timestamp, _, _, size, flags = unpack_from("<HHIIIHH", data, pe + 4)
     require(
-        (machine, timestamp, size, flags) == (0x8664, 0, 240, 0x22) and count in (4, 5),
+        (machine, timestamp, size, flags) == (0x8664, 0, 240, 0x22)
+        and count in (4, 5, 7),
         "x64 COFF header",
     )
     # The external seed still emits the four-section first stage.
-    require(not require_manifest or count == 5, "missing manifest")
+    require(not require_manifest or count >= 5, "missing manifest")
+    require(not require_unwind or count == 7, "missing runtime unwind sections")
     opt = pe + 24
     require(unpack_from("<H", data, opt)[0] == 0x20B, "PE32+ magic")
     require(unpack_from("<H", data, opt + 68)[0] == 3, "console subsystem")
@@ -59,7 +61,10 @@ def check_image(data, *, require_manifest=False):
     image_size, headers = unpack_from("<II", data, opt + 56)
     require(headers == PAGE, "header size")
     position = address = PAGE
-    sections = SECTIONS + ([(b".rsrc", 0x40000040)] if count == 5 else [])
+    code_end = 0
+    sections = SECTIONS + ([(b".rsrc", 0x40000040)] if count >= 5 else [])
+    if count == 7:
+        sections += [(b".pdata", 0x40000040), (b".xdata", 0x40000040)]
     directories = [unpack_from("<II", data, opt + 112 + 8 * i) for i in range(16)]
     for i, (name, rights) in enumerate(sections):
         section = opt + size + 40 * i
@@ -69,12 +74,31 @@ def check_image(data, *, require_manifest=False):
             unpack_from("<I", data, section + 36)[0] == rights, "section permissions"
         )
         require((offset, rva) == (position, address), "noncontiguous sections")
+        if name in (b".pdata", b".xdata"):
+            from unwind import check_table
+
+            require(
+                length == PAGE and virtual <= length and offset + length <= len(data),
+                "unwind extent",
+            )
+            require(not any(data[offset + virtual : offset + length]), "unwind padding")
+            if name == b".pdata":
+                require(directories[3] == (rva, virtual), "exception directory")
+                rows = data[offset : offset + virtual]
+            else:
+                check_table(
+                    data, code, code_end, rows, data[offset : offset + virtual], rva
+                )
+            position += PAGE
+            address += PAGE
+            continue
         require(
             virtual % PAGE == length % PAGE == 0 and length <= virtual, "section extent"
         )
         if name != b".data":
             require(virtual == length, "unexpected zero fill")
         if name == b".text":
+            code_end = rva + length
             require(code == rva and rva <= entry < rva + length, "entry point")
         if name == b".idata":
             imports = data[offset : offset + length]
@@ -86,7 +110,11 @@ def check_image(data, *, require_manifest=False):
         address += virtual
     require(position == len(data) and address == image_size, "file or image extent")
     for i, pair in enumerate(directories):
-        if i not in (1, 12) and not (count == 5 and i == 2):
+        if (
+            i not in (1, 12)
+            and not (count >= 5 and i == 2)
+            and not (count == 7 and i == 3)
+        ):
             require(pair == (0, 0), f"unexpected directory {i}")
     return check_imports(imports, imports_rva, directories[1], directories[12])
 

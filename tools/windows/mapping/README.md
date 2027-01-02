@@ -437,9 +437,12 @@ checks and the Linux executable theorem separate.
 
 With the pinned LLVM package on PATH and STREAM_PAIR_CC set as in
 prepare-x64.ps1, run `python -B -m unittest discover -s tools/windows -p test_unwind.py -v`.
-This makes a separate link with asynchronous unwind tables for emu.c
+This reproduces the runtime link with asynchronous unwind tables for emu.c
 and frame annotations for allocation_of and window_procedure_entry.
-The normal runtime digest and the single-section requirement are unchanged.
+The compiler export takes the new dispatch bytes and frame data from
+the same two-section link. The external seed can still generate older
+four- or five-section images. Compiler stages two and three, their bank
+samples and packaged images require the seven-section layout.
 
 The test binds the exception directory, the linked code and all its
 descriptors to one digest. Enabling unwind information can change branch
@@ -452,6 +455,15 @@ On Windows the test supplies the rebased table to
 [RtlVirtualUnwind](https://learn.microsoft.com/en-us/windows/win32/api/winnt/nf-winnt-rtlvirtualunwind)
 using a synthetic stack at entry and after each prologue operation.
 It checks the caller's instruction and stack pointers and saved registers.
-The sampled code stays in a read-only array. This does not exercise OS
-lookup in a final Rattle image. The stack switch, child thread entry,
+The sampled code stays in a read-only array.
+
+The linker writes read-only .pdata and .xdata sections after .rsrc.
+The exception directory covers just the sorted rows. Each section fits
+in one 4 KiB page. The checker verifies the exact ranges, descriptors,
+padding and associated dispatch bytes. AnTT checks byte preservation
+for both sections when import writes stop at the end of .idata.
+The frame_lookup.rt fixture calls
+[RtlLookupFunctionEntry](https://learn.microsoft.com/en-us/windows/win32/api/winnt/nf-winnt-rtllookupfunctionentry)
+at the first and last instruction bytes of each range in the loaded
+Rattle image. These checks cover 45 C routines and two assembly helpers. The stack switch, child thread entry,
 decommit, startup and generated Rattle frames still need separate models.

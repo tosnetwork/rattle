@@ -48,7 +48,7 @@ def prototype(destination):
         git("update-index", "-z", "--index-info", data=additions)
         tree = git("write-tree").decode().strip()
         for folder, expected in [
-            ("compiler", "7ee583a364e6ba037f59551c2caf0ec6e77cb8f2"),
+            ("compiler", "8549fe76cf28fcfc06d65dd99761b54042740887"),
             ("library", "9f82d224020db9bc65a0cae4225c4d5d786cb7d4"),
         ]:
             actual = git("rev-parse", f"{tree}:rattle/{folder}").decode().strip()

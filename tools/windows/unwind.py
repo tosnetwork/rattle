@@ -174,3 +174,73 @@ def place(records, code_size, code_rva, table_rva):
             )
         )
     return rows + infos, size
+
+
+TABLE = "515fbd7bda03e8a8b3664fdb6c15ed77050be9d79e0c0e5e1fc2dd2519ef05ea"
+
+
+def source_table(code, records):
+    """Generate the two relative domains from the same link as system_call."""
+    data, size = place(records, len(code), 8192, 65536)
+    if sha256(data).hexdigest() != TABLE:
+        raise ValueError("unexpected unwind table")
+    rows = [
+        f"        ({a - 8192}, {b - 8192}, {c - 65536 - size}),"
+        for a, b, c in iter_unpack("<III", data[:size])
+    ]
+    info = [
+        "        " + ", ".join(str(n) for n in data[i : i + 16]) + ","
+        for i in range(size, len(data), 16)
+    ]
+    return "\n".join(
+        [
+            "// Copyright 2026 TOS Network",
+            "// SPDX-License-Identifier: Apache-2.0",
+            "",
+            "pub fn frame_rows() -> Vec<(u32, u32, u32)> {",
+            "    vec![",
+            *rows,
+            "    ]",
+            "}",
+            "",
+            "pub fn frame_info() -> Vec<u8> {",
+            "    vec![",
+            *info,
+            "    ]",
+            "}",
+            "",
+        ]
+    )
+
+
+def check_table(data, code, code_end, rows, info, rva):
+    """Undo placement and match all rows and descriptor bytes to the checked link."""
+    from build_runtime import DIGESTS
+
+    if len(rows) != 564 or len(info) != 716:
+        raise ValueError("unwind extent")
+    # The first covered routine is allocation_of at dispatch + 769.
+    dispatch = unpack_from("<I", rows)[0] - 769
+    end = dispatch + 53212
+    if (
+        dispatch < code
+        or end > code_end
+        or sha256(data[dispatch:end]).hexdigest() != DIGESTS["system_call"]
+    ):
+        raise ValueError("expected one linked dispatch routine")
+    normalized = bytearray()
+    previous = dispatch
+    for a, b, c in iter_unpack("<III", rows):
+        if not previous <= a < b <= end or not rva <= c < rva + len(info) or c % 4:
+            raise ValueError("unwind range")
+        previous = b
+        normalized.extend(
+            pack(
+                "<III",
+                a - dispatch + 8192,
+                b - dispatch + 8192,
+                c - rva + 65536 + len(rows),
+            )
+        )
+    if sha256(normalized + info).hexdigest() != TABLE:
+        raise ValueError("unwind table")
