@@ -175,15 +175,6 @@ jobs:
           $options = @()
           if ('${{ inputs.winuser }}' -eq 'true') { $options = @('--winuser-exit', $PWD.Path, '--win-call', 'foundation') }
           python -B -u D:\rt\tools\windows\prover.py @options
-      - name: Fetch the pinned x64 linked comparison
-        if: inputs.winuser && steps.contracts.outcome == 'success'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: qubitpage/rattle-windows
-          ref: 31a6c67d5a6d033e9030105f54adb5ca9afe2735
-          path: linked-comparison
-          persist-credentials: false
-          sparse-checkout: rattle/tests/windows/proof
       - name: Compare linked return fixtures and reject changes to main
         if: inputs.winuser && steps.contracts.outcome == 'success'
         working-directory: D:/rt/rattle
@@ -194,7 +185,11 @@ jobs:
           python -m venv $venv
           $python = Join-Path $venv 'Scripts/python.exe'
           & $python -m pip install --only-binary=:all: --require-hashes -r ../tools/windows/linked-pair-requirements.txt
-          $script = Join-Path $env:GITHUB_WORKSPACE 'linked-comparison/rattle/tests/windows/proof/same_code.py'
+          # The comparator repository has Windows-reserved names outside the proof directory.
+          # linked_pair.py verifies the script's pinned SHA-256 before execution.
+          $script = Join-Path $env:RUNNER_TEMP 'same_code.py'
+          $url = 'https://raw.githubusercontent.com/qubitpage/rattle-windows/31a6c67d5a6d033e9030105f54adb5ca9afe2735/rattle/tests/windows/proof/same_code.py'
+          Invoke-WebRequest -Uri $url -OutFile $script -MaximumRetryCount 3 -RetryIntervalSec 5
           & $python -B ../tools/windows/linked_pair.py build/windows-native/stage3.exe build/proof-host/return-sample $script
       - name: Reject linked Dev and Baseline return sample mutations
         if: ${{ !cancelled() && steps.contracts.outcome == 'success' }}
