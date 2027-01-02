@@ -188,6 +188,7 @@ argFetch{index} room source p d a enough calls i site =
         ({entry} + i) omega omega
 """
         + table_claims(data, index, entry)
+        + reader_claim(data, index, entry)
         + width_claim(data, index, entry)
         + end_claim(data, index, entry)
         + scratch_claim(data, index, entry)
@@ -661,4 +662,37 @@ argScratch{index} room source p d a enough calls mem stable {params}
   (rw ({proofs}) argScratch{index}Code, bitsExpected code v fixed bounded,
     run.0, run.1, λ i valid. run.2 i valid ∙ ap (λ byte. byte i) (bitsPayloadEq code v fixed bounded),
     run.3)
+"""
+
+
+def reader_claim(data, index, entry):
+    """Bind the UTF-16 reader trace to the loaded MOVZX through final ADD."""
+    pc = entry + 1347
+    raw = data[pc : pc + 67]
+    if len(raw) != 67:
+        raise ValueError("truncated UTF-16 encoder reader")
+    source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(67))
+    reads = ", ".join(f"mem (p.base + {pc + i})" for i in range(67))
+    proofs = ",\n      ".join(
+        f"stable {i} omega ∙ loaded {1347 + i} (inr (inr (omega, omega))) ∙ b{i}"
+        for i in range(67)
+    )
+    return f"""
+argReader{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] readerCode
+argReader{index}Code = refl
+
+argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
+  → ((i : ℕ) → i < 67 → mem (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → (span : ArgSpan mem)
+  → readerTrace [ {reads} ] (argDecode span.units) mem span.start span.end
+argReader{index} room source p d a enough calls mem stable {params} span =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let fixed : ◌≡◌ {{A = List ℕ}} [ {reads} ] readerCode =
+    rw ({proofs}) argReader{index}Code in
+  rw fixed (readerRun (argDecode span.units) mem span.start span.end span.fits span.byteBound
+    (argDecodeReads span.units mem span.start span.end span.source))
 """

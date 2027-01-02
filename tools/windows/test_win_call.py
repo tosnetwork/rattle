@@ -567,3 +567,30 @@ class WinCallTests(unittest.TestCase):
             b"`bitsMatch`",
             b"TypeMismatch",
         )
+
+    def reject_reader(self, offset, value):
+        from argument_layout import reader_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return reader_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.reader_claim", changed),
+            b"Lib.antt:",
+            b"`argReader0Code`",
+        )
+
+    def test_reader_mask(self):
+        self.reject_reader(1361, 0xF8)
+
+    def test_reader_low_range(self):
+        self.reject_reader(1387, 0xFE)
+
+    def test_reader_pair_advance(self):
+        self.reject_reader(1413, 4)
+
+    def test_reader_skip(self):
+        self.reject_reader(1392, 20)

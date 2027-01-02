@@ -1,0 +1,126 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The 67 bytes from entry + 1347 to the width block at +1414.
+abbrev readerCode : List ℕ
+readerCode =
+  [ 0x0f, 0xb7, 0x11, 0x48, 0x83, 0xc1, 2, 0x41, 0x89, 0xd2,
+    0x41, 0x81, 0xe2, 0, 0xfc, 0, 0, 0x41, 0x81, 0xfa, 0, 0xd8, 0, 0,
+    0x75, 0x29, 0x44, 0x0f, 0xb7, 0x11,
+    0x41, 0x81, 0xea, 0, 0xdc, 0, 0, 0x41, 0x81, 0xfa, 0xff, 3, 0, 0,
+    0x77, 0x15, 0x81, 0xea, 0, 0xd8, 0, 0, 0xc1, 0xe2, 10,
+    0x42, 0x8d, 0x94, 0x12, 0, 0, 1, 0, 0x48, 0x83, 0xc1, 2 ]
+
+readerHigh : (a : ℕ) → a < 65536
+  → eqb (bit_and a 64512) argHigh ≡ (leb argHigh a && ltb a argLow)
+readerHigh a small = split (leb argHigh a) (ltb a argLow) refl refl
+  where
+    split : (x y : Bool) → leb argHigh a ≡ x → ltb a argLow ≡ y
+      → eqb (bit_and a 64512) argHigh ≡ (x && y)
+    split true true lo hi =
+      (eqb-eq-true_iff _ _).1 ((argHighMask a small).1
+        ((leb-eq-true_iff _ _).0 lo, (ltb-eq-true_iff _ _).0 hi))
+    split true false _ hi =
+      let big = (ltb-eq-false_iff a argLow).0 hi in
+      (eqb-eq-false_iff _ _).1 (λ h. omega only (big, ((argHighMask a small).0 h).1))
+    split false _ lo _ =
+      let low = (leb-eq-false_iff argHigh a).0 lo in
+      (eqb-eq-false_iff _ _).1 (λ h. omega only (low, ((argHighMask a small).0 h).0))
+
+readerLow : (b : ℕ) → b < 65536
+  → leb (argLowDelta b) 1023 ≡ (leb argLow b && ltb b 57344)
+readerLow b small = split (leb argLow b) (ltb b 57344) refl refl
+  where
+    split : (x y : Bool) → leb argLow b ≡ x → ltb b 57344 ≡ y
+      → leb (argLowDelta b) 1023 ≡ (x && y)
+    split true true lo hi =
+      (leb-eq-true_iff _ _).1 ((argLowBlock b small).1
+        ((leb-eq-true_iff _ _).0 lo, (ltb-eq-true_iff _ _).0 hi))
+    split true false _ hi =
+      let big = (ltb-eq-false_iff b 57344).0 hi in (leb-eq-false_iff _ _).1 omega
+    split false _ lo _ =
+      let low = (leb-eq-false_iff argLow b).0 lo in (leb-eq-false_iff _ _).1 omega
+
+-- Project PC relative to the block, EDX and RCX. Only the high-half
+-- branch uses the lookahead word. JA skips pairing on unsigned borrow.
+abbrev readerStep : List ℕ → ℕ → ℕ → ℕ → ℕ × ℕ × ℕ
+readerStep code a b pos =
+  let byte : ℕ → ℕ = λ i. get_or code i 0 in
+  let imm : ℕ → ℕ = λ i. readWord 4 i byte in
+  let next = encodeWrap (pos + byte 6) in
+  let delta = (b + 2 ^ 32 - imm 33) % 2 ^ 32 in
+  let shifted = ((a + 2 ^ 32 - imm 48) * 2 ^ (byte 54 % 32)) % 2 ^ 32 in
+  let joined = (shifted + delta + imm 59) % 2 ^ 32 in
+  cond (eqb (bit_and a (imm 13)) (imm 20))
+    (cond (leb delta (imm 40)) (67, joined, encodeWrap (next + byte 66))
+      (46 + byte 45, a, next))
+    (26 + byte 25, a, next)
+
+readerChoice : (a b pos : ℕ) → a < 65536 → b < 65536 → pos + 4 < 2 ^ 64
+  → readerStep readerCode a b pos ≡ cond (argPairTest a b)
+      (67, argPair a b, pos + 2 + 2) (67, a, pos + 2)
+unfolding readWord
+readerChoice a b pos sa sb room =
+  let next : encodeWrap (pos + 2) ≡ pos + 2 = omega in
+  let last : encodeWrap (pos + 2 + 2) ≡ pos + 2 + 2 = omega in
+  rw (readerHigh a sa, readerLow b sb, next, last)
+    (split (leb argHigh a && ltb a argLow) (leb argLow b && ltb b 57344) refl refl)
+  where
+    combined : ℕ
+    combined = (((a + 2 ^ 32 - argHigh) * 1024) % 2 ^ 32 + argLowDelta b + 65536) % 2 ^ 32
+    split : (x y : Bool)
+      → (leb argHigh a && ltb a argLow) ≡ x → (leb argLow b && ltb b 57344) ≡ y
+      → ◌≡◌ {A = ℕ × ℕ × ℕ}
+          (cond x (cond y (67, combined, pos + 2 + 2) (67, a, pos + 2)) (67, a, pos + 2))
+          (cond (x && y) (67, argPair a b, pos + 2 + 2) (67, a, pos + 2))
+    split false _ _ _ = refl
+    split true false _ _ = refl
+    split true true first second =
+      let hi = (and-eq-true_iff (leb argHigh a) (ltb a argLow)).0 first in
+      let lo = (and-eq-true_iff (leb argLow b) (ltb b 57344)).0 second in
+      let left = (leb-eq-true_iff argHigh a).0 hi.0 in
+      let right = (ltb-eq-true_iff a argLow).0 hi.1 in
+      let low = (leb-eq-true_iff argLow b).0 lo.0 in
+      let high = (ltb-eq-true_iff b 57344).0 lo.1 in
+      let result : combined ≡ argPair a b = omega only (left, right, low, high) in
+      rw result refl
+
+readerNul : (pos : ℕ) → pos + 2 < 2 ^ 64
+  → (unused : ℕ) → readerStep readerCode 0 unused pos ≡ (67, 0, pos + 2)
+unfolding readWord
+readerNul pos room unused =
+  let next : encodeWrap (pos + 2) ≡ pos + 2 = omega in
+  rw next refl
+
+-- For the terminator no lookahead is required. For nonzero units
+-- argReads supplies both bounds and the exact one- or two-unit path.
+abbrev readerTrace : List ℕ → List ArgPoint → (ℕ → ℕ) → ℕ → ℕ → Type 0
+readerTrace code [] mem pos end =
+  (pos + 2 ≡ end) × ((unused : ℕ) → readerStep code (argWord mem pos) unused pos ≡ (67, 0, end))
+readerTrace code (p ∷ ps) mem pos end =
+  let step = readerStep code (argWord mem pos) (argWord mem (pos + 2)) pos in
+  (pos + 4 ≤ end)
+    × (((step ≡ (67, p.value, pos + 2)) × readerTrace code ps mem (pos + 2) end)
+        ⊎ ((step ≡ (67, p.value, pos + 2 + 2)) × readerTrace code ps mem (pos + 2 + 2) end))
+
+readerBound : (mem : ℕ → ℕ) (pos end : ℕ) → pos + 2 ≤ end
+  → ((i : ℕ) → pos ≤ i → i < end → mem i < 256) → argWord mem pos < 65536
+readerBound mem pos end room bytes = omega only (bytes pos omega omega, bytes (pos + 1) omega omega)
+
+readerRun : (ps : List ArgPoint) (mem : ℕ → ℕ) (pos end : ℕ)
+  → end < 2 ^ 64 → ((i : ℕ) → pos ≤ i → i < end → mem i < 256)
+  → argReads ps mem pos end → readerTrace readerCode ps mem pos end
+readerRun [] mem pos end fits bytes src =
+  (src.0, λ unused. rw (src.1, ← src.0) (readerNul pos (omega only (src.0, fits)) unused))
+readerRun (p ∷ ps) mem pos end fits bytes (room, inl one) =
+  let a = readerBound mem pos end omega bytes in
+  let b = readerBound mem (pos + 2) end omega (λ i lo hi. bytes i omega hi) in
+  let step = readerChoice (argWord mem pos) (argWord mem (pos + 2)) pos a b omega in
+  (room, inl (rw (step, one.0, one.1) refl,
+    readerRun ps mem (pos + 2) end fits (λ i lo hi. bytes i omega hi) one.2))
+readerRun (p ∷ ps) mem pos end fits bytes (room, inr two) =
+  let a = readerBound mem pos end omega bytes in
+  let b = readerBound mem (pos + 2) end omega (λ i lo hi. bytes i omega hi) in
+  let step = readerChoice (argWord mem pos) (argWord mem (pos + 2)) pos a b omega in
+  (room, inr (rw (step, two.0, two.1) refl,
+    readerRun ps mem (pos + 2 + 2) end fits (λ i lo hi. bytes i omega hi) two.2))

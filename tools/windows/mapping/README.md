@@ -928,3 +928,21 @@ after writing. The loop uses the fixed template and proves agreement
 with argPayload. Its terminating NUL still uses the explicit zero case.
 This projection does not model a general instruction decoder or derive
 the decoded input from execution of the UTF-16 reader.
+
+### UTF-16 reader and surrogate lookahead
+
+[EncoderRead.antt](EncoderRead.antt) checks the 67 bytes starting at
+entry + 1347. The fixed MOVZX, AND and CMP projection uses the loaded
+immediates to recognize a high surrogate. Only that path needs a second
+word. The unsigned 32-bit difference from 0xdc00 selects a low half
+when it is at most 1023. The SHL and LEA projection then combines the
+two halves. Both short branches and the pair path meet at entry + 1414.
+
+The generated argReader claim takes a stable terminated ArgSpan.
+For its decoded list the projected EDX values agree with argDecode.
+RCX advances four bytes for a pair and two for a lone unit. A failed
+lookahead leaves the next word available. At the terminator the proof
+allows any unused lookahead value and requires only the final two bytes.
+It checks the entire input against one memory snapshot. It does not
+yet interleave those reads with output writes or stop the trace at the
+first capacity failure.
