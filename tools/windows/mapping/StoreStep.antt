@@ -153,13 +153,13 @@ convertFailure s pc failed zero room target user =
 
 -- The encoder's RET pops its own slot before convert inspects RAX.
 abbrev pub encoderPop : Core → ℕ → Core
-encoderPop s pc = execute Ret pc 0 s
+encoderPop s pc = execute Ret (pc + 1) 0 s
 
 abbrev pub encoderReturns : Core → ℕ → ℕ → Type 0
 encoderReturns s pc back =
   let after = encoderPop s pc in
-  CanExecute Ret pc s
-    × (destination Ret pc s ≡ back)
+  CanExecute Ret (pc + 1) s
+    × (destination Ret (pc + 1) s ≡ back)
     × (after.register Rsp ≡ s.register Rsp + 8)
     × (after.register Rax ≡ s.register Rax)
     × (after.register R13 ≡ s.register R13)
@@ -172,3 +172,28 @@ pub encoderReturn : (s : Core) (pc back : ℕ)
 encoderReturn s pc back saved user =
   let ok : IsUserAddress (load 8 (s.register Rsp) s.bytes) = rw saved user in
   (ok, saved, refl, refl, refl, refl, λ q. refl)
+
+-- E8 F3 02 00 00 at entry + 585. The displacement is relative
+-- to the first byte after the CALL.
+abbrev pub encoderEnter : Core → ℕ → Core
+encoderEnter s entry = execute (Relative Call 755) (entry + 590) 0 s
+
+abbrev pub encoderCalls : Core → ℕ → Type 0
+encoderCalls s entry =
+  let call = Relative Call 755 in
+  let next = entry + 590 in
+  let inner = encoderEnter s entry in
+  CanExecute call next s
+    × (destination call next s ≡ entry + 1345)
+    × (inner.register Rsp + 8 ≡ s.register Rsp)
+    × (inner.register R13 ≡ s.register R13)
+    × (inner.register Rdi ≡ s.register Rdi)
+
+pub encoderCall : (s : Core) (entry : ℕ)
+  → 8 ≤ s.register Rsp → entry + 1345 < 2 ^ 47 → encoderCalls s entry
+unfolding sign_extend
+encoderCall s entry room user =
+  let dest : displace (entry + 590) 755 ≡ entry + 1345 = omega in
+  let ok : IsUserAddress (displace (entry + 590) 755) = rw dest user in
+  let top : s.register Rsp - 8 + 8 ≡ s.register Rsp = omega in
+  ((ok, room), dest, top, refl, refl)

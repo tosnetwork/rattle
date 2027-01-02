@@ -190,6 +190,7 @@ argFetch{index} room source p d a enough calls i site =
         + table_claims(data, index, entry)
         + width_claim(data, index, entry)
         + end_claim(data, index, entry)
+        + scratch_claim(data, index, entry)
     )
 
 
@@ -523,6 +524,18 @@ argWidth{index}Step room source p d a enough calls mem stable {params} cs dst li
 
 def end_claim(data, index, entry):
     """Fetch the encoder back edge and both returns after modeled output writes."""
+    call = entry + 585
+    instr = data[call : call + 5]
+    if len(instr) != 5:
+        raise ValueError("truncated encoder call")
+    call_source = "".join(
+        f"  → source.byte {call + i} ≡ {b}\n" for i, b in enumerate(instr)
+    )
+    call_reads = ", ".join(f"prior.bytes (p.base + {call + i})" for i in range(5))
+    call_proofs = ",\n      ".join(
+        f"atCall {i} omega ∙ loaded {585 + i} (inl (omega, omega)) ∙ c{i}"
+        for i in range(5)
+    )
     pc = entry + 1521
     raw = data[pc : pc + 12]
     if len(raw) != 12:
@@ -536,25 +549,42 @@ def end_claim(data, index, entry):
         for i in range(12)
     )
     return f"""
+argCall{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, instr))} ] [ 232, 243, 2, 0, 0 ]
+argCall{index}Code = refl
+
 argEnd{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] encodeEndCode
 argEnd{index}Code = refl
 
 argEnd{index}Paths : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
-  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
-  → ((i : ℕ) → i < 12 → s.bytes (p.base + ({pc} + i))
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (prior : StoreCore)
+  → ((i : ℕ) → i < 5 → prior.bytes (p.base + ({call} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({call} + i)))
+{call_source}  → 8 ≤ prior.register StoreSp → prior.register StoreSp + 8 < 2 ^ 64
+  → (p.base + {pc + 12} ≤ prior.register StoreSp - 8) ⊎ (prior.register StoreSp ≤ p.base + {pc})
+  → ((i : ℕ) → i < 12 → prior.bytes (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
 {source}  → (cs : List ArgPoint) (limit : ℕ)
-  → 0 < s.register Store13 → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
-  → (p.base + {pc + 12} ≤ s.register Store13) ⊎ (limit ≤ p.base + {pc})
-  → s.register StoreSp + 16 < 2 ^ 64 → p.base + {entry} + 1532 < 2 ^ 47
-  → (s.register StoreSp + 16 ≤ s.register Store13) ⊎ (limit ≤ s.register StoreSp)
-  → readWord 8 (s.register StoreSp) s.bytes ≡ p.base + {entry} + 590
-  → let after = (encodeState cs s limit).bytes in
-    encodeEndPaths [ {reads} ]
+  → 0 < prior.register Store13 → prior.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → (p.base + {pc + 12} ≤ prior.register Store13) ⊎ (limit ≤ p.base + {pc})
+  → p.base + {entry} + 1532 < 2 ^ 47
+  → (prior.register StoreSp + 8 ≤ prior.register Store13) ⊎ (limit ≤ prior.register StoreSp - 8)
+  → let s = encoderEnter prior (p.base + {entry}) in
+    let after = (encodeState cs s limit).bytes in
+    (◌≡◌ {{A = List ℕ}} [ {call_reads} ] [ 232, 243, 2, 0, 0 ])
+    × encoderCalls prior (p.base + {entry})
+    × (readWord 8 (prior.register StoreSp) s.bytes ≡ readWord 8 (prior.register StoreSp) prior.bytes)
+    × encodeEndPaths [ {reads} ]
     × (after (encodeRetSite cs (s.register Store13) limit (p.base + {entry})) ≡ 0xc3)
     × encodeToConvert cs s limit (p.base + {entry})
-argEnd{index}Paths room source p d a enough calls s stable {params} cs limit pos lo high apart stack user slots back =
+argEnd{index}Paths room source p d a enough calls prior atCall c0 c1 c2 c3 c4 space stack disjoint before {params} cs limit pos lo high apart user slots =
+  let s = encoderEnter prior (p.base + {entry}) in
+  let push = encodePush prior (p.base + {entry}) space user in
+  let sp : s.register StoreSp ≡ prior.register StoreSp - 8 = refl in
+  let reg : s.register Store13 ≡ prior.register Store13 = refl in
+  let stable : (i : ℕ) → i < 12 → s.bytes (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)) =
+    λ i valid. push.3 (p.base + ({pc} + i)) omega ∙ before i valid in
   let dst = s.register Store13 in
   let mem = s.bytes in
   let loaded = argFetch{index} room source p d a enough calls in
@@ -566,9 +596,59 @@ argEnd{index}Paths room source p d a enough calls s stable {params} cs limit pos
     ∙ loaded 1529 (inr (inr (omega, omega))) ∙ b8 in
   let bad = kept (p.base + {pc + 11}) lo high omega ∙ stable 11 omega
     ∙ loaded 1532 (inr (inr (omega, omega))) ∙ b11 in
-  (encodeEnd [ {reads} ] (rw ({proofs}) argEnd{index}Code),
+  (rw ({call_proofs}) argCall{index}Code, push.0, push.2,
+    encodeEnd [ {reads} ] (rw ({proofs}) argEnd{index}Code),
     encodeRetByte after (p.base + {entry}) cs dst limit
       (ap after addr1529 ∙ ok)
       (ap after addr1532 ∙ bad),
-    encodeToCaller cs s limit (p.base + {entry}) lo high stack user slots back)
+    encodeToCaller cs s limit (p.base + {entry}) lo high omega user omega push.1)
+"""
+
+
+def scratch_claim(data, index, entry):
+    """Bind the write-mode instruction template and the separate prefix table."""
+    offsets = [*range(1470, 1521), *range(1533, 1537)]
+    if entry + offsets[-1] >= len(data):
+        raise ValueError("truncated encoder write sequence")
+    raw = [data[entry + i] for i in offsets]
+    source = "".join(
+        f"  → source.byte {entry + i} ≡ {b}\n"
+        for i, b in zip(offsets, raw, strict=True)
+    )
+    params = " ".join(f"b{i}" for i in offsets)
+    reads = ", ".join(f"after (p.base + {entry + i})" for i in offsets)
+    proofs = ",\n      ".join(
+        f"run.3 (p.base + {entry + i}) omega omega ∙ stable {i} omega omega"
+        f" ∙ loaded {i} (inr (inr (omega, omega))) ∙ b{i}"
+        for i in offsets
+    )
+    return f"""
+argScratch{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] scratchCode
+argScratch{index}Code = refl
+
+argScratch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
+  → ((i : ℕ) → 1470 ≤ i → i < 1537 → mem (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+{source}  → (sp dst limit v : ℕ)
+  → 8 ≤ sp → 0 < dst → dst + argWidth v ≤ limit → limit < 2 ^ 64 → v < 1114112
+  → (sp ≤ dst) ⊎ (limit ≤ sp - 8)
+  → (p.base + {entry + 1537} ≤ sp - 8) ⊎ (sp ≤ p.base + {entry + 1470})
+  → (p.base + {entry + 1537} ≤ dst) ⊎ (limit ≤ p.base + {entry + 1470})
+  → let w = argWidth v in
+    let mid = scratchMid sp dst w (argPayload v) mem in
+    let after = scratchAfter sp dst w (argPayload v) mem in
+    (◌≡◌ {{A = List ℕ}} [ {reads} ] scratchCode)
+    × (readWord 8 (sp - 8) mid ≡ w)
+    × (sp - 8 + 8 ≡ sp)
+    × ((i : ℕ) → i < w → after (dst + i) ≡ argPayload v i)
+    × ((q : ℕ) → (q < dst) ⊎ (dst + w ≤ q)
+        → (q < sp - 8) ⊎ (sp ≤ q) → after q ≡ mem q)
+argScratch{index} room source p d a enough calls mem stable {params}
+    sp dst limit v space pos fits high bounded separate slot output =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let run = scratchResult sp dst (argWidth v) (argPayload v) mem space
+    (scratchPositive v) (encodeWidth v) omega in
+  (rw ({proofs}) argScratch{index}Code, run.0, run.1, run.2, run.3)
 """

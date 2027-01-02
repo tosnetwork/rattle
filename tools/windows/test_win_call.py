@@ -429,7 +429,7 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
-    def reject_end(self, offset, value):
+    def reject_end(self, offset, value, claim=b"`argEnd0Code`"):
         from argument_layout import end_claim
 
         def changed(data, index, entry):
@@ -441,7 +441,7 @@ class WinCallTests(unittest.TestCase):
         self.reject_model(
             patch("argument_layout.end_claim", changed),
             b"Lib.antt:",
-            b"`argEnd0Code`",
+            claim,
         )
 
     def test_encoder_back_edge(self):
@@ -480,4 +480,54 @@ class WinCallTests(unittest.TestCase):
             "s.bytes ≡ entry + 591",
             b"`encodeToCaller`",
             b"TypeMismatch",
+        )
+
+    def test_encoder_call_opcode(self):
+        self.reject_end(585, 0xE9, b"`argCall0Code`")
+
+    def test_encoder_call_displacement(self):
+        self.reject_end(586, 0xF4, b"`argCall0Code`")
+
+    def test_encoder_push_underflow(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "8 ≤ prior.register StoreSp",
+            "7 ≤ prior.register StoreSp",
+            b"`encodePush`",
+            b"TypeMismatch",
+        )
+
+    def reject_scratch(self, offset, value):
+        from argument_layout import scratch_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return scratch_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.scratch_claim", changed),
+            b"Lib.antt:",
+            b"`argScratch0Code`",
+        )
+
+    def test_scratch_push(self):
+        self.reject_scratch(1471, 0x53)
+
+    def test_scratch_pop(self):
+        self.reject_scratch(1502, 0x5B)
+
+    def test_scratch_store(self):
+        self.reject_scratch(1495, 0x18)
+
+    def test_scratch_mark(self):
+        self.reject_scratch(1536, 0xE0)
+
+    def test_scratch_overlap(self):
+        self.reject_fragment(
+            "EncoderScratch.antt",
+            "dst + width ≤ sp - 8",
+            "dst + width ≤ sp - 7",
+            b"`scratchRestore`",
         )
