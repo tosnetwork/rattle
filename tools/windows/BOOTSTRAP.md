@@ -414,9 +414,12 @@ A test makes the earlier 202 case match 231 and jump to the same handler.
 Checking just the final destination would accept that change.
 
 For the seven-byte indirect CALL, AnTT models the eight-byte push
-on memory after all 19 register saves. Assume the pre-call RSP is
-16-byte aligned, at least eight, and the 448-byte frame plus the new
-return slot fits the address space and is disjoint from the image.
+on memory after all 19 register saves. As in `tls_stack`, assume an
+aligned Windows stack top of `16 * blocks` below 2^64, with at least
+33 blocks. Assume the 520 bytes below that top are disjoint from the
+image and the indexed TLS slot still points 64 bytes below the top.
+The dispatcher's TLS read and 448-byte subtraction then determine
+the pre-call RSP. AnTT derives its alignment and room for the push.
 The saved continuation must point to the fallback UD2. Entry RSP is
 eight modulo 16. The 32-byte shadow space ends before the first spill.
 The push preserves all bytes at and above the old RSP and the termination
