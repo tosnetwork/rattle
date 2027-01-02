@@ -15,3 +15,6 @@ Its file flush handling adapts vromanov/rattle-windows commit
 4ec6f62f81a929aef1b2185b2223b1800a2baaec, Copyright 2026 vromanov,
 Apache License 2.0. TOS Network changed the error handling for reopening
 a file and integrated the code with the runtime's module cache.
+Descriptor duplication adapts the same project's commit
+c1737e83ec6bf182fc51c9f874b3fb83621aef2b. TOS Network added shared
+buffer cursors, descriptor flags and explicit handle ownership.

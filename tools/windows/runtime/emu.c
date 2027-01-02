@@ -166,17 +166,28 @@ enum {
 
 #define NET_FUNCTIONS 21
 
+/* Shared by directory and memory-file duplicates. Access, including
+ * the reference count, is serialized by the descriptor lock. */
+struct buffered {
+  u32 refs, used, at, done;
+  u8 data[];
+};
+
+static struct buffered *new_buffer(void **iat, u64 bytes) {
+  struct buffered *b =
+      CALL(fn_VirtualAlloc, VirtualAlloc)(0, sizeof(*b) + bytes, 0x3000, 4);
+  if (b)
+    b->refs = 1;
+  return b;
+}
+
 struct fd {
   HANDLE handle;
   u32 kind;
   u32 flags; /* Linux open flags */
-  u8 *dir;   /* a directory's listing buffer or the bytes of a K_MEMORY file,
-                VirtualAlloc'd */
-  u32 dir_used, dir_at;
-  union {
-    u32 dir_done;
-    u32 next_file; /* K_FILE only, next duplicate's slot plus one, or zero */
-  };
+  struct buffered *buffer;
+  u32 next_file; /* K_FILE only, next duplicate's slot plus one, or zero */
+  u32 borrowed, cloexec;
   u32 datagrams; /* a socket of datagrams */
   u64 endpoint;  /* 0 ordinary, 1 peer closed, otherwise a stream pair ID */
 };
@@ -230,6 +241,7 @@ struct state {
 #define O_TRUNC 0x200
 #define O_APPEND 0x400
 #define O_DIRECTORY 0x10000
+#define O_CLOEXEC 0x80000
 #define O_PATH 0x200000
 #define AT_FDCWD (-100)
 #define AT_REMOVEDIR 0x200
@@ -265,6 +277,7 @@ static struct state *init(void **iat, u64 *cell) {
   for (u32 i = 0; i < 3; i++) {
     HANDLE h = CALL(fn_GetStdHandle, GetStdHandle)((u32)(-10 - (i32)i));
     st->fds[i].handle = h;
+    st->fds[i].borrowed = 1;
     u32 type = h ? CALL(fn_GetFileType, GetFileType)(h) : 0;
     /* A program with windows has no standard streams: like /dev/null then. */
     st->fds[i].kind = !h || h == (HANDLE)(i64)-1 ? K_NULL
@@ -301,7 +314,8 @@ static i64 new_fd(struct state *st, HANDLE h, u32 kind, u32 flags) {
       zero(&st->fds[i], sizeof(struct fd));
       st->fds[i].handle = h;
       st->fds[i].kind = kind;
-      st->fds[i].flags = flags;
+      st->fds[i].flags = flags & ~(u32)O_CLOEXEC;
+      st->fds[i].cloexec = !!(flags & O_CLOEXEC);
       return i;
     }
   }
@@ -400,12 +414,12 @@ static const wchar *dir_base(struct state *st, i64 dirfd, i64 *error) {
     *error = -EBADF;
     return 0;
   }
-  if (f->kind != K_DIR || !f->dir) {
+  if (f->kind != K_DIR || !f->buffer) {
     *error = -ENOTDIR;
     return 0;
   }
-  return (const wchar *)(f->dir + DIR_BUFFER); /* the path is kept after the
-                                                  listing buffer */
+  return (const wchar *)(f->buffer->data + DIR_BUFFER); /* the path is kept
+                                                  after the listing buffer */
 }
 
 /* Windows path -> "/c/x" form, UTF-8, into buf. Returns length without the null
@@ -554,17 +568,16 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
   }
   if (is_dir) {
     /* The listing buffer, then the directory's path for openat and friends. */
-    u8 *d = CALL(fn_VirtualAlloc, VirtualAlloc)(0, DIR_BUFFER + PATH_UNITS * 2,
-                                                0x3000, 4);
+    struct buffered *d = new_buffer(iat, DIR_BUFFER + PATH_UNITS * 2);
     if (!d) {
       CALL(fn_CloseHandle, CloseHandle)(h);
       st->fds[fd].kind = K_FREE;
       return -ENOMEM;
     }
-    wchar *keep = (wchar *)(d + DIR_BUFFER);
+    wchar *keep = (wchar *)(d->data + DIR_BUFFER);
     for (i64 i = 0; i <= len; i++)
       keep[i] = w[i];
-    st->fds[fd].dir = d;
+    st->fds[fd].buffer = d;
   }
   return fd;
 }
@@ -624,10 +637,10 @@ static i64 do_close(void **iat, struct state *st, i64 fd) {
   if (f->kind == K_SOCKET) {
     if (!f->datagrams || !defer_close(st, f->handle))
       close_socket(st, f->handle);
-  } else if (fd > 2 && f->handle)
+  } else if (!f->borrowed && f->handle)
     CALL(fn_CloseHandle, CloseHandle)(f->handle);
-  if (f->dir)
-    CALL(fn_VirtualFree, VirtualFree)(f->dir, 0, 0x8000);
+  if (f->buffer && !--f->buffer->refs)
+    CALL(fn_VirtualFree, VirtualFree)(f->buffer, 0, 0x8000);
   zero(f, sizeof *f);
   return 0;
 }
@@ -651,14 +664,14 @@ static i64 do_read(void **iat, struct fd *f, u8 *buf, u64 len, i64 offset) {
   if (offset >= 0 && f->kind != K_FILE && f->kind != K_MEMORY)
     return -ESPIPE;
   if (f->kind == K_MEMORY) {
-    u64 at = offset >= 0 ? (u64)offset : f->dir_at;
-    u64 n = at >= f->dir_used ? 0 : f->dir_used - at;
+    u64 at = offset >= 0 ? (u64)offset : f->buffer->at;
+    u64 n = at >= f->buffer->used ? 0 : f->buffer->used - at;
     if (n > len)
       n = len;
     for (u64 i = 0; i < n; i++)
-      buf[i] = f->dir[at + i];
+      buf[i] = f->buffer->data[at + i];
     if (offset < 0)
-      f->dir_at += (u32)n;
+      f->buffer->at += (u32)n;
     return (i64)n;
   }
   if (len > 0x7fffffff)
@@ -839,7 +852,7 @@ static i64 meta_of(void **iat, struct fd *f, struct meta *m) {
       m->mode = 0020666;
       m->rdev = 0x103; /* /dev/null, major 1 and minor 3 */
     }
-    m->size = f->kind == K_MEMORY ? f->dir_used : 0;
+    m->size = f->kind == K_MEMORY ? f->buffer->used : 0;
     m->nlink = 1;
     return 0;
   }
@@ -1311,28 +1324,28 @@ static i64 change_attributes(void **iat, struct state *st, HANDLE h,
 /* getdents64 from FILE_ID_BOTH_DIR_INFO (class 10). Entries that don't fit stay
  * for the next call. */
 static i64 do_getdents(void **iat, struct fd *f, u8 *out, u64 size) {
-  if (f->kind != K_DIR || !f->dir)
+  if (f->kind != K_DIR || !f->buffer)
     return -ENOTDIR;
   u64 put = 0;
   for (;;) {
-    if (f->dir_at >= f->dir_used) {
-      if (f->dir_done)
+    if (f->buffer->at >= f->buffer->used) {
+      if (f->buffer->done)
         break;
-      zero(f->dir, DIR_BUFFER);
-      i32 restart = f->dir_used == 0 && f->dir_at == 0;
+      zero(f->buffer->data, DIR_BUFFER);
+      i32 restart = f->buffer->used == 0 && f->buffer->at == 0;
       if (!CALL(fn_GetFileInformationByHandleEx, GetFileInformationByHandleEx)(
-              f->handle, restart ? 11 : 10, f->dir, DIR_BUFFER)) {
+              f->handle, restart ? 11 : 10, f->buffer->data, DIR_BUFFER)) {
         u32 e = CALL(fn_GetLastError, GetLastError)();
         if (e == 18) {
-          f->dir_done = 1;
+          f->buffer->done = 1;
           break;
         } /* ERROR_NO_MORE_FILES */
         return put ? (i64)put : errno_of(e);
       }
-      f->dir_used = DIR_BUFFER;
-      f->dir_at = 0;
+      f->buffer->used = DIR_BUFFER;
+      f->buffer->at = 0;
     }
-    u8 *e = f->dir + f->dir_at;
+    u8 *e = f->buffer->data + f->buffer->at;
     u32 next = rd32(e);
     u32 attributes = rd32(e + 56);
     u32 name_bytes = rd32(e + 60);
@@ -1365,9 +1378,9 @@ static i64 do_getdents(void **iat, struct fd *f, u8 *out, u64 size) {
       d[19 + i] = (u8)utf8[i];
     put += reclen;
     if (next == 0)
-      f->dir_at = f->dir_used;
+      f->buffer->at = f->buffer->used;
     else
-      f->dir_at += next;
+      f->buffer->at += next;
   }
   return (i64)put;
 }
@@ -1607,7 +1620,7 @@ static i64 do_socket(void **iat, struct state *st, i64 family, i64 kind,
     NET(fn_WSAIoctl, WSAIoctl)(s, 0x9800000c, &off, 4, 0, 0, &got, 0, 0);
   if (kind & SOCK_NONBLOCK)
     set_blocking(st, s, 1);
-  r = new_fd(st, s, K_SOCKET, 2 | (u32)(kind & O_NONBLOCK));
+  r = new_fd(st, s, K_SOCKET, 2 | (u32)(kind & (O_NONBLOCK | O_CLOEXEC)));
   if (r < 0) {
     NET(fn_CloseHandle, closesocket)(s);
     return r;
@@ -1753,7 +1766,7 @@ struct wsapoll {
  * Never wait for Winsock while holding the process descriptor lock. */
 static i64 stream_pair(void **iat, struct state *st, i32 family, i32 kind,
                        i32 protocol, u8 *out) {
-  if (family != 1 || (kind & ~(SOCK_NONBLOCK | 0x80000)) != 1 || protocol)
+  if (family != 1 || (kind & ~(SOCK_NONBLOCK | O_CLOEXEC)) != 1 || protocol)
     return -97;
   if (!out)
     return -14;
@@ -1829,7 +1842,7 @@ static i64 stream_pair(void **iat, struct state *st, i32 family, i32 kind,
     goto failed;
 
   CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
-  u32 flags = O_RDWR | (kind & O_NONBLOCK);
+  u32 flags = O_RDWR | (kind & (O_NONBLOCK | O_CLOEXEC));
   i64 first =
       st->next_pair == (u64)-2 ? -EMFILE : new_fd(st, client, K_SOCKET, flags);
   i64 second = first < 0 ? first : new_fd(st, server, K_SOCKET, flags);
@@ -1983,7 +1996,8 @@ static i64 socket_call(void **iat, struct state *st, i64 nr, i64 *a,
                  nonblocking); /* Windows' takes this from the listener */
     NET(fn_SetHandleInformation, SetHandleInformation)(t, 1, 0);
     CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
-    r = new_fd(st, t, K_SOCKET, 2 | (nonblocking ? O_NONBLOCK : 0));
+    r = new_fd(st, t, K_SOCKET,
+               O_RDWR | (nr == 288 ? (u32)a[3] & (O_NONBLOCK | O_CLOEXEC) : 0));
     CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
     if (r < 0) {
       NET(fn_CloseHandle, closesocket)(t);
@@ -2137,23 +2151,46 @@ static i64 socket_vector(void **iat, struct state *st, struct fd *f,
   return done;
 }
 
-static i64 dup_socket(void **iat, struct state *st, struct fd *f) {
-  u8 info[640];
-  if (NET(fn_WSADuplicateSocketW, WSADuplicateSocketW)(
-          f->handle, CALL(fn_GetCurrentProcessId, GetCurrentProcessId)(), info))
-    return net_failed(st);
-  HANDLE s = NET(fn_WSASocketW, WSASocketW)(-1, -1, -1, info, 0, 0x81);
-  if (s == (HANDLE)(i64)-1)
-    return net_failed(st);
-  u32 datagrams = f->datagrams;
-  i64 r = new_fd(st, s, K_SOCKET, f->flags);
-  if (r < 0)
-    NET(fn_CloseHandle, closesocket)(s);
-  else {
-    st->fds[r].datagrams = datagrams;
-    st->fds[r].endpoint = f->endpoint;
+/* Adapted from vromanov/rattle-windows c1737e83ec. Reserve a slot
+ * and prepare the replacement before closing anything. Unlike independent
+ * copies of a listing, aliases here consume a single buffered stream. */
+static i64 copy_fd(void **iat, struct state *st, struct fd *f, i64 to,
+                   i64 least, u32 cloexec) {
+  if (to < 0) {
+    if (least < 0 || least >= MAX_FDS)
+      return -EINVAL;
+    for (to = least; to < MAX_FDS && st->fds[to].kind != K_FREE; ++to) {
+    }
+    if (to == MAX_FDS)
+      return -EMFILE;
   }
-  return r;
+  HANDLE h = 0;
+  if (f->kind == K_SOCKET) {
+    u8 info[640];
+    if (NET(fn_WSADuplicateSocketW, WSADuplicateSocketW)(
+            f->handle, CALL(fn_GetCurrentProcessId, GetCurrentProcessId)(),
+            info))
+      return net_failed(st);
+    h = NET(fn_WSASocketW, WSASocketW)(-1, -1, -1, info, 0, 0x81);
+    if (h == INVALID_HANDLE)
+      return net_failed(st);
+  } else if (f->kind != K_NULL && f->handle) {
+    HANDLE self = CALL(fn_GetCurrentProcess, GetCurrentProcess)();
+    if (!CALL(fn_DuplicateHandle, DuplicateHandle)(self, f->handle, self, &h, 0,
+                                                   0, 2))
+      return errno_of(CALL(fn_GetLastError, GetLastError)());
+  }
+  if (st->fds[to].kind != K_FREE)
+    do_close(iat, st, to);
+  /* Closing an alias may have updated the source ring or peer state. */
+  st->fds[to] = *f;
+  st->fds[to].handle = h;
+  st->fds[to].borrowed = 0;
+  st->fds[to].cloexec = cloexec;
+  if (f->buffer)
+    ++f->buffer->refs;
+  join_file(st, f, to);
+  return to;
 }
 
 /* ------------------------------------------------------------------ the two
@@ -2165,10 +2202,11 @@ static u64 put_text(u8 *out, u64 at, const char *text) {
 }
 
 /* Windows' own hosts file, after the names that every PC has. */
-static i64 open_hosts(void **iat, struct state *st) {
-  u8 *d = CALL(fn_VirtualAlloc, VirtualAlloc)(0, 1 << 20, 0x3000, 4);
-  if (!d)
+static i64 open_hosts(void **iat, struct state *st, u32 flags) {
+  struct buffered *b = new_buffer(iat, 1 << 20);
+  if (!b)
     return -ENOMEM;
+  u8 *d = b->data;
   u64 at = 0;
   i64 real = do_open(iat, st, AT_FDCWD,
                      "C:\\Windows\\System32\\drivers\\etc\\hosts", 0);
@@ -2180,13 +2218,13 @@ static i64 open_hosts(void **iat, struct state *st) {
     do_close(iat, st, real);
   }
   at = put_text(d, at, "\n127.0.0.1 localhost\n::1 localhost\n");
-  i64 fd = new_fd(st, 0, K_MEMORY, 0);
+  i64 fd = new_fd(st, 0, K_MEMORY, flags & O_CLOEXEC);
   if (fd < 0) {
-    CALL(fn_VirtualFree, VirtualFree)(d, 0, 0x8000);
+    CALL(fn_VirtualFree, VirtualFree)(b, 0, 0x8000);
     return fd;
   }
-  st->fds[fd].dir = d;
-  st->fds[fd].dir_used = (u32)at;
+  st->fds[fd].buffer = b;
+  b->used = (u32)at;
   return fd;
 }
 
@@ -2213,7 +2251,7 @@ static HANDLE load_library(void **iat, const char *name) {
 }
 
 /* The name servers that Windows uses, as /etc/resolv.conf lists them. */
-static i64 open_resolv(void **iat, struct state *st) {
+static i64 open_resolv(void **iat, struct state *st, u32 flags) {
   HANDLE help = load_library(iat, "iphlpapi.dll");
   fn_GetNetworkParams get =
       help ? (fn_GetNetworkParams)CALL(fn_GetProcAddress,
@@ -2222,11 +2260,12 @@ static i64 open_resolv(void **iat, struct state *st) {
   if (!get)
     return -ENOENT;
   u32 room = 65536;
-  u8 *info = CALL(fn_VirtualAlloc, VirtualAlloc)(0, 65536 + 8192, 0x3000, 4);
-  if (!info)
+  struct buffered *b = new_buffer(iat, 65536 + 8192);
+  if (!b)
     return -ENOMEM;
+  u8 *info = b->data;
   if (get(info, &room)) {
-    CALL(fn_VirtualFree, VirtualFree)(info, 0, 0x8000);
+    CALL(fn_VirtualFree, VirtualFree)(b, 0, 0x8000);
     return -ENOENT;
   }
   /* FIXED_INFO: host name [132], domain name [132], current server, then the
@@ -2249,13 +2288,13 @@ static i64 open_resolv(void **iat, struct state *st) {
   }
   for (u64 i = 0; i < at; i++)
     info[i] = d[i];
-  i64 fd = new_fd(st, 0, K_MEMORY, 0);
+  i64 fd = new_fd(st, 0, K_MEMORY, flags & O_CLOEXEC);
   if (fd < 0) {
-    CALL(fn_VirtualFree, VirtualFree)(info, 0, 0x8000);
+    CALL(fn_VirtualFree, VirtualFree)(b, 0, 0x8000);
     return fd;
   }
-  st->fds[fd].dir = info;
-  st->fds[fd].dir_used = (u32)at;
+  st->fds[fd].buffer = b;
+  b->used = (u32)at;
   return fd;
 }
 
@@ -2569,9 +2608,9 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     if (A1 && same_text((const char *)A1, "/dev/null"))
       return new_fd(st, 0, K_NULL, (u32)A2);
     if (A1 && same_text((const char *)A1, "/etc/hosts"))
-      return open_hosts(iat, st);
+      return open_hosts(iat, st, (u32)A2);
     if (A1 && same_text((const char *)A1, "/etc/resolv.conf"))
-      return open_resolv(iat, st);
+      return open_resolv(iat, st, (u32)A2);
     return do_open(iat, st, A0, (const char *)A1, (u64)A2);
   case 3: /* close */
     return do_close(iat, st, A0);
@@ -2758,53 +2797,30 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   case 292: { /* dup, dup2, dup3 */
     if (!(f = fd_of(st, A0)))
       return -EBADF;
-    if (f->kind == K_MEMORY)
-      return -EINVAL;
-    if (f->kind == K_NULL && !f->handle && nr == 32)
-      return new_fd(st, 0, K_NULL, f->flags);
-    if (f->kind == K_SOCKET)
-      return nr == 32 ? dup_socket(iat, st, f) : -EINVAL;
-    HANDLE copy;
-    HANDLE self = CALL(fn_GetCurrentProcess, GetCurrentProcess)();
-    if (!CALL(fn_DuplicateHandle, DuplicateHandle)(self, f->handle, self, &copy,
-                                                   0, 0, 2))
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
-    if (nr == 32) {
-      r = new_fd(st, copy, f->kind, f->flags);
-      if (r < 0)
-        CALL(fn_CloseHandle, CloseHandle)(copy);
-      else
-        join_file(st, f, r);
-      return r;
-    }
+    if (nr == 32)
+      return copy_fd(iat, st, f, -1, 0, 0);
     A1 = (i32)A1;
-    if (A1 < 0 || A1 >= MAX_FDS) {
-      CALL(fn_CloseHandle, CloseHandle)(copy);
+    if (nr == 292 && ((u32)A2 & ~(u32)O_CLOEXEC))
+      return -EINVAL;
+    if (A1 < 0 || A1 >= MAX_FDS)
       return -EBADF;
-    }
-    if (A1 == (i32)A0) {
-      CALL(fn_CloseHandle, CloseHandle)(copy);
+    if (A1 == (i32)A0)
       return nr == 292 ? -EINVAL : A1;
-    }
-    if (st->fds[A1].kind != K_FREE)
-      do_close(iat, st, A1);
-    zero(&st->fds[A1], sizeof(struct fd));
-    st->fds[A1].handle = copy;
-    st->fds[A1].kind = f->kind == K_DIR ? K_FILE : f->kind;
-    st->fds[A1].flags = f->flags;
-    join_file(st, f, A1);
-    return A1;
+    return copy_fd(iat, st, f, A1, 0, nr == 292 && (A2 & O_CLOEXEC));
   }
   case 22:
   case 293: { /* pipe, pipe2 */
     HANDLE ends[2];
     if (!CALL(fn_CreatePipe, CreatePipe)(&ends[0], &ends[1], 0, 65536))
       return errno_of(CALL(fn_GetLastError, GetLastError)());
-    i64 rd = new_fd(st, ends[0], K_PIPE, 0);
-    i64 wr = rd < 0 ? rd : new_fd(st, ends[1], K_PIPE, O_WRONLY);
+    u32 flags = nr == 293 ? (u32)A1 & O_CLOEXEC : 0;
+    i64 rd = new_fd(st, ends[0], K_PIPE, flags);
+    i64 wr = rd < 0 ? rd : new_fd(st, ends[1], K_PIPE, O_WRONLY | flags);
     if (wr < 0) {
       if (rd >= 0)
         do_close(iat, st, rd);
+      else
+        CALL(fn_CloseHandle, CloseHandle)(ends[0]);
       CALL(fn_CloseHandle, CloseHandle)(ends[1]);
       return wr;
     }
@@ -2816,10 +2832,12 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     if (!(f = fd_of(st, A0)))
       return -EBADF;
     switch (A1) {
-    case 1:
-    case 2:
-      return 0; /* F_GETFD, F_SETFD */
-    case 4:     /* F_SETFL */
+    case 1: /* F_GETFD */
+      return f->cloexec;
+    case 2: /* F_SETFD */
+      f->cloexec = (u32)A2 & 1;
+      return 0;
+    case 4: /* F_SETFL */
       if (f->kind == K_FILE) {
         if (f->flags & O_PATH)
           return -EBADF;
@@ -2840,10 +2858,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     case 3:
       return f->flags; /* F_GETFL */
     case 0:
-    case 1030: { /* F_DUPFD, F_DUPFD_CLOEXEC */
-      struct args d = {{A0, 0, 0, 0, 0, 0}};
-      return call_locked(iat, st, 32, &d);
-    }
+    case 1030: /* F_DUPFD, F_DUPFD_CLOEXEC */
+      return copy_fd(iat, st, f, -1, (i32)A2, A1 == 1030);
     default:
       return -EINVAL;
     }
