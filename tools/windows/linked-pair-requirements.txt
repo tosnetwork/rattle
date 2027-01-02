@@ -1,0 +1,6 @@
+# Copyright 2026 TOS Network
+# SPDX-License-Identifier: Apache-2.0
+# Windows x64 only
+capstone==5.0.6 --hash=sha256:761c3deae00b22ac697081cdae1383bb90659dd0d79387a09cf5bdbb22b17064
+pefile==2024.8.26 --hash=sha256:76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f
+pyelftools==0.32 --hash=sha256:013df952a006db5e138b1edf6d8a68ecc50630adbd0d83a2d41e7f846163d738

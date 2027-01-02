@@ -211,10 +211,28 @@ the unchanged Dev and Baseline images to fail at `exitRequest`.
 
 This shares an input between two checks. It does not translate a Linux
 theorem into a Windows theorem or establish that compilation preserves
-the MIR contract. The Windows build adds a dual-target header and a Windows
+the MIR contract. The Windows build adds a dual-target header and a dual-target
 entry calling the function. Stage three builds three PE files with
 `--unproved`. Each must exit silently with status 3. Baseline calls a
 separate function. Its linked check requires both frames and the shared trap.
+
+With the workflow's `winuser` input enabled, [linked_pair.py](linked_pair.py)
+reuses each PE response file, changing only the target and output. The
+same Windows stage-three compiler builds an ELF file locally. No ELF
+execution, Linux host or WSL is required. The workflow pins the
+[Qubitpage comparator](https://github.com/qubitpage/rattle-windows/blob/31a6c67d5a/rattle/tests/windows/proof/same_code.py)
+and installs its hash-checked wheels in a separate Windows x64 environment.
+It downloads only the script from the pinned commit because Git for
+Windows rejects reserved names elsewhere in that repository even during
+sparse checkout. The driver checks the normalized source digest before
+passing the same bytes to the isolated interpreter.
+
+Dev, Baseline and O3 must match 129, 132 and 130 functions respectively.
+The only exceptions are the eight named platform routines listed in
+`linked_pair.py`. The comparison must reject changing the inlined result
+or redirecting the Baseline call. These are regression checks on the
+linked samples. The comparator uses disassembly and heuristics for
+address fields and anonymous code. It cannot transfer a theorem to PE.
 
 For all three modes, replay from the exported rattle directory with
 

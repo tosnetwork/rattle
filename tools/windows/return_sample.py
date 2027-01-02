@@ -126,7 +126,7 @@ def build_images(directory, source, compiler):
     dual.write_bytes(b'#![targets("x86_64-linux", "x86_64-windows")]\n' + source)
     main = work / "entry.rt"
     main.write_bytes(
-        b'#![targets("x86_64-windows")]\nfn main() -> u8 { sample::get() }\n'
+        b'#![targets("x86_64-linux", "x86_64-windows")]\nfn main() -> u8 { sample::get() }\n'
     )
     inputs = [
         f"{name}={','.join([path.as_posix(), *deps])}"
