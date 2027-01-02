@@ -1,0 +1,103 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A successful GetEnvironmentStringsW returns a sequence of nonempty
+-- NUL-terminated strings, followed by an additional zero word. Each
+-- ArgSpan carries byte bounds, a source proof and a representable end.
+abbrev envBlock : (mem : ℕ → ℕ) → List (ArgSpan mem) → ℕ → Type 0
+envBlock mem [] pos =
+  (pos + 2 ≤ 2 ^ 64) × (argWord mem pos ≡ 0)
+envBlock mem (s ∷ rest) pos =
+  (pos ≡ s.start) × (0 < argWord mem s.start) × envBlock mem rest s.end
+
+-- Offsets relative to prestart. The API null check precedes every read.
+abbrev envApiBranch : ℕ → ℕ
+envApiBranch ptr = cond (eqb (bit_and ptr ptr) 0) (321 + 877) 321
+
+envApiNull : envApiBranch 0 ≡ 1198
+envApiNull = refl
+
+envApiOK : (ptr : ℕ) → 0 < ptr → envApiBranch ptr ≡ 321
+envApiOK ptr pos =
+  rw (bit_and_self ptr, (eqb-eq-false_iff ptr 0).1 (λ h. omega)) refl
+
+abbrev envTest : (ℕ → ℕ) → ℕ → ℕ
+envTest mem pos = cond (eqb (argWord mem pos) 0) (327 + 16) 327
+
+-- The count pass uses RAX, with the same advancing word load as the
+-- subsequent RCX scan but with the two branch destinations relocated.
+abbrev envCountTrace : (mem : ℕ → ℕ) → List (ArgSpan mem) → ℕ → ℕ → ℕ → Type 0
+envCountTrace mem [] pos n total = (envTest mem pos ≡ 343) × (n ≡ total)
+envCountTrace mem (s ∷ rest) pos n total =
+  (envTest mem pos ≡ 327)
+    × envTraceAt 341 s.units mem pos s.end
+    × (343 - (256 - 0xea) ≡ 321)
+    × envCountTrace mem rest s.end (encodeWrap (n + 1)) total
+
+envCountRun : (mem : ℕ → ℕ) (spans : List (ArgSpan mem)) (pos n total : ℕ)
+  → envBlock mem spans pos → n + argEntries (argDecodeAll mem spans) ≡ total
+  → total < 2 ^ 64 → envCountTrace mem spans pos n total
+envCountRun mem [] pos n total block exact limit = (rw block.1 refl, omega)
+envCountRun mem (s ∷ rest) pos n total block exact limit =
+  let nz = (eqb-eq-false_iff (argWord mem s.start) 0).1 (λ h. omega only (h, block.1)) in
+  (rw (block.0, nz) refl, rw block.0 (envScanAt 341 s.units mem s.start s.end s.fits s.source),
+    refl, envCountRun mem rest s.end (encodeWrap (n + 1)) total block.2 omega limit)
+
+-- The count store leaves the preceding pointer word unchanged.
+envFrame : (s : StoreCore) (entry n : ℕ)
+  → let sp = s.register StoreSp in
+    let saved = envSave s entry in
+    let done = envFinish saved entry n in
+    sp + 88 ≤ 2 ^ 64 → s.register StoreAx < 2 ^ 64 → n < 2 ^ 64
+    → (readWord 8 (sp + 72) done.bytes ≡ s.register StoreAx)
+      × (readWord 8 (sp + 80) done.bytes ≡ n)
+      × ((q : ℕ) → (q < sp + 80) ⊎ (sp + 88 ≤ q) → done.bytes q ≡ saved.bytes q)
+envFrame s entry n room fits small =
+  let sp = s.register StoreSp in
+  let saved = envSave s entry in
+  let done = envFinish saved entry n in
+  let save = envSaveEffect s entry room in
+  let ptr : readWord 8 (sp + 72) saved.bytes ≡ s.register StoreAx =
+    rw save.2 (read_back (sp + 72) (s.register StoreAx) s.bytes fits) in
+  let same : (q : ℕ) → (q < sp + 80) ⊎ (sp + 88 ≤ q) → done.bytes q ≡ saved.bytes q =
+    λ q out. rw (save.3 n) ((stored_writes 8 (sp + 80) n saved.bytes).keeps q omega) in
+  (load_cong 8 (sp + 72) (sp + 72) saved.bytes done.bytes
+    (λ i ok. ap (◌% 256) (same (sp + 72 + i) omega)) ∙ ptr,
+    rw (save.3 n) (read_back (sp + 80) n saved.bytes small), same)
+
+-- Measurement and argv conversion intervene between the two blocks.
+-- Require just the frame pointer and the sixteen bytes later consumed.
+abbrev envHandoff : StoreCore → ℕ → ℕ → Type 0
+envHandoff s entry n =
+  let sp = s.register StoreSp in
+  let done = envFinish (envSave s entry) entry n in
+  (later : StoreCore) → later.register StoreSp ≡ sp
+    → argSameSpan done.bytes later.bytes (sp + 72) (sp + 88)
+    → later.register StoreDi + 8 < 2 ^ 64
+    → (later.register StoreDi + 8 ≤ sp + 72) ⊎ (sp + 88 ≤ later.register StoreDi)
+    → let caller = envBegin later entry in
+      (caller.register StoreCx ≡ s.register StoreAx)
+      × (caller.register StoreSi ≡ n)
+      × (n ≡ 0 → envGate (caller.register StoreSi) ≡ 482)
+      × (0 < n → envGate (caller.register StoreSi) ≡ 451)
+
+envTransfer : (s : StoreCore) (entry n : ℕ)
+  → s.register StoreSp + 88 ≤ 2 ^ 64 → s.register StoreAx < 2 ^ 64 → n < 2 ^ 64
+  → envHandoff s entry n
+envTransfer s entry n room fits small later stack same table apart =
+  let sp = s.register StoreSp in
+  let done = envFinish (envSave s entry) entry n in
+  let frame = envFrame s entry n room fits small in
+  let caller = envBegin later entry in
+  let reads = envBeginReads later entry omega table in
+  let kept = λ (q : ℕ) (lo : sp + 72 ≤ q) (hi : q < sp + 88).
+    reads.4 q omega ∙ same q lo hi in
+  let ptr : readWord 8 (later.register StoreSp + 72) caller.bytes ≡ s.register StoreAx =
+    rw stack (load_cong 8 (sp + 72) (sp + 72) done.bytes caller.bytes
+      (λ i ok. ap (◌% 256) (kept (sp + 72 + i) omega omega)) ∙ frame.0) in
+  let count : readWord 8 (later.register StoreSp + 80) caller.bytes ≡ n =
+    rw stack (load_cong 8 (sp + 80) (sp + 80) done.bytes caller.bytes
+      (λ i ok. ap (◌% 256) (kept (sp + 80 + i) omega omega)) ∙ frame.1) in
+  let total = reads.1 ∙ count in
+  (reads.0 ∙ ptr, total, λ empty. rw (total, empty) envGateDone,
+    λ pos. envGateMore _ (omega only (total, pos)))

@@ -177,7 +177,7 @@ def argument_claims(data, index, slots):
 argFetch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p)
-  → (i : ℕ) → ((353 ≤ i) × (i < 608)) ⊎ (((946 ≤ i) × (i < 1198)) ⊎ ((1331 ≤ i) × (i < 1537)))
+  → (i : ℕ) → ((305 ≤ i) × (i < 608)) ⊎ (((946 ≤ i) × (i < 1198)) ⊎ ((1331 ≤ i) × (i < 1537)))
   → beforeArgs sample{index} p calls (p.base + ({entry} + i)) ≡ source.byte ({entry} + i)
 argFetch{index} room source p d a enough calls i site =
   let kept = startKeeps room loadedImage{index} p sample{index} calls a enough refl in
@@ -665,6 +665,85 @@ argScratch{index} room source p d a enough calls mem stable {params}
 """
 
 
+def env_count_claim(data, index, entry):
+    expected = bytes.fromhex(
+        "4889442448 31c9 4885c0 0f846d030000 66833800 7410 48ffc1 "
+        "4883c002 668378fe00 75f5 ebea 48894c2450 e951020000"
+    )
+    pc = entry + 305
+    raw = data[pc : pc + len(expected)]
+    if len(raw) != 48:
+        raise ValueError("truncated environment counting loop")
+    source = "".join(f"  → source.byte {pc + i} ≡ {v}\n" for i, v in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(48))
+    reads = ", ".join(
+        f"{'s' if i < 5 else 'saved'}.bytes (p.base + {pc + i})" for i in range(43)
+    )
+    jump = ", ".join(f"done.bytes (p.base + {pc + i})" for i in range(43, 48))
+    proofs = []
+    for i in range(48):
+        q = f"(p.base + {pc + i})"
+        keep = f"frame.2 {q} omega ∙ " if i >= 43 else ""
+        if i >= 5:
+            keep += f"kept {q} omega ∙ "
+        proofs.append(
+            keep
+            + f"stable {305 + i} omega omega ∙ loaded {305 + i} (inl (omega, omega)) ∙ b{i}"
+        )
+    prefix = ",\n      ".join(proofs[:43])
+    suffix = ",\n      ".join(proofs[43:])
+    initial = ", ".join(map(str, expected[:43]))
+    final = ", ".join(map(str, expected[43:]))
+    return f"""
+argCount{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw[:43]))} ] [ {initial} ]
+argCount{index}Code = refl
+
+argCount{index}Jump : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw[43:]))} ] [ {final} ]
+argCount{index}Jump = refl
+
+argCount{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → 305 ≤ i → i < 353 → s.bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+{source}  → let sp = s.register StoreSp in
+    let saved = envSave s (p.base + {entry}) in
+    sp + 88 ≤ 2 ^ 64 → s.register StoreAx < 2 ^ 64
+    → (sp + 88 ≤ p.base + {pc + 5}) ⊎ (p.base + {pc + 48} ≤ sp + 72)
+    → (◌≡◌ {{A = List ℕ}} [ {reads} ] [ {initial} ])
+      × (saved.register StoreCx ≡ 0)
+      × (s.register StoreAx ≡ 0 → envApiBranch (saved.register StoreAx) ≡ 1198)
+      × (0 < s.register StoreAx → (spans : List (ArgSpan saved.bytes))
+        → envBlock saved.bytes spans (s.register StoreAx)
+        → let n = argEntries (argDecodeAll saved.bytes spans) in
+          let done = envFinish saved (p.base + {entry}) n in
+          n < 2 ^ 64
+          → (envApiBranch (saved.register StoreAx) ≡ 321)
+            × envCountTrace saved.bytes spans (saved.register StoreAx) (saved.register StoreCx) n
+            × (readWord 8 (sp + 72) done.bytes ≡ s.register StoreAx)
+            × (readWord 8 (sp + 80) done.bytes ≡ n)
+            × (◌≡◌ {{A = List ℕ}} [ {jump} ] [ {final} ])
+            × (353 + 593 ≡ 946)
+            × envHandoff s (p.base + {entry}) n)
+argCount{index} room source p d a enough calls s stable {params} space fits apart =
+  let loaded = argFetch{index} room source p d a enough calls in
+  let sp = s.register StoreSp in
+  let saved = envSave s (p.base + {entry}) in
+  let effect = envSaveEffect s (p.base + {entry}) space in
+  let kept : (q : ℕ) → (q < sp + 72) ⊎ (sp + 80 ≤ q) → saved.bytes q ≡ s.bytes q =
+    λ q out. rw effect.2 ((stored_writes 8 (sp + 72) (s.register StoreAx) s.bytes).keeps q omega) in
+  (rw ({prefix}) argCount{index}Code, effect.0, λ null. rw (effect.1, null) envApiNull,
+    λ valid spans block small.
+      let n = argEntries (argDecodeAll saved.bytes spans) in
+      let frame = envFrame s (p.base + {entry}) n space fits small in
+      (rw effect.1 (envApiOK _ valid),
+        (envCountRun saved.bytes spans (s.register StoreAx) (saved.register StoreCx) n
+          block (omega only effect.0) small),
+        frame.0, frame.1, rw ({suffix}) argCount{index}Jump, refl,
+        envTransfer s (p.base + {entry}) n space fits small))
+"""
+
+
 def reader_claim(data, index, entry):
     """Bind the selected caller, convert and UTF-16 reader to the linked image."""
     if len(data) < entry + 577:
@@ -778,7 +857,9 @@ def reader_claim(data, index, entry):
         f" ∙ loaded {1347 + i} (inr (inr (omega, omega))) ∙ b{i}"
         for i in range(67)
     )
-    return f"""
+    return (
+        env_count_claim(data, index, entry)
+        + f"""
 argGate{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, gate_raw))} ] envGateCode
 argGate{index}Code = refl
 
@@ -983,3 +1064,4 @@ argReader{index} room source p d a enough calls prior caller path readable frame
       (resumed.0, resumed.1 ∙ priorSp, rw ({env_proofs}) argEnv{index}Code, resumed.2, resumed.3,
         rw ({gate_again}) argGate{index}Code, envCycleRun caller restored span.end preserved count bounded))
 """
+    )

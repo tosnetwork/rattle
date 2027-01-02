@@ -675,6 +675,35 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
+    def test_count_null_branch(self):
+        self.reject_reader(317, 0x6E, b"`argCount0Code`")
+
+    def test_count_scan_branch(self):
+        self.reject_reader(340, 0xF6, b"`argCount0Code`")
+
+    def test_count_slot(self):
+        self.reject_reader(347, 72, b"`argCount0Code`")
+
+    def test_count_jump(self):
+        self.reject_reader(349, 0x50, b"`argCount0Jump`")
+
+    def test_count_double_increment(self):
+        self.reject_fragment(
+            "EnvCount.antt",
+            "encodeWrap (n + 1)",
+            "encodeWrap (n + 2)",
+            b"`envCountRun`",
+        )
+
+    def test_count_handoff_short(self):
+        self.reject_fragment(
+            "EnvCount.antt",
+            "later.bytes (sp + 72) (sp + 88)",
+            "later.bytes (sp + 72) (sp + 87)",
+            b"`envTransfer`",
+            b"TypeMismatch",
+        )
+
     def test_begin_pointer(self):
         self.reject_reader(440, 80, b"`argBegin0Code`")
 

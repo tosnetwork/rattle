@@ -1033,3 +1033,28 @@ post-store memory, proves that RDI advances by eight without wrapping,
 and binds RCX and RSI to the original words at RSP + 72 and RSP + 80.
 The loaded count selects the exit or conversion branch of argGate.
 This step assumes the frame already contains the two words.
+
+### Counting the environment block
+
+[EnvCount.antt](EnvCount.antt) starts with RAX immediately after
+GetEnvironmentStringsW. It checks the linked 48 bytes from entry + 305
+through the jump to prepare_strings. The pointer store precedes the
+zeroing of ECX and the null test. Null branches to entry + 1198
+without a readability premise. A non-null pointer to an empty block
+reaches the count store with zero entries.
+
+The successful path takes a contiguous list of nonempty ArgSpan
+values in memory after the pointer store and a final zero word. It
+requires the number of entries to fit in 64 bits. The count pass and
+the conversion pass use the same UTF-16 scan proof with distinct
+branch targets. The trace increments once per string, even when a
+string contains multiple units or surrogate pairs. It ends at the
+extra zero with the number of decoded strings and stores that count
+at RSP + 80 without changing the pointer at RSP + 72.
+
+The handoff to argBegin assumes that intervening measurement, stack
+allocation and argv conversion restore RSP and preserve those sixteen
+bytes. Under this condition and separation of the argv terminator,
+RCX recovers the API pointer and RSI selects the first gate using
+the proven count. The API contract, preservation by the intervening
+code and validity of the block after conversion writes remain open.

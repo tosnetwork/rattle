@@ -10,29 +10,32 @@ abbrev envCode : List ℕ
 envCode = [ 0x48, 0x8b, 0x4c, 0x24, 96, 0x48, 0x83, 0xc1, 2,
   0x66, 0x83, 0x79, 0xfe, 0, 0x75, 0xf5, 0x48, 0xff, 0xce, 0xeb, 0xdc ]
 
-abbrev envStep : (ℕ → ℕ) → ℕ → ℕ × ℕ
-envStep mem pos =
+abbrev envStep : ℕ → (ℕ → ℕ) → ℕ → ℕ × ℕ
+envStep exitPc mem pos =
   let next = encodeWrap (pos + 2) in
   let word = argWord mem (encodeWrap (next + 2 ^ 64 - 2)) in
-  (cond (eqb word 0) 477 (477 - (256 - 0xf5)), next)
+  (cond (eqb word 0) exitPc (exitPc - (256 - 0xf5)), next)
 
-abbrev envTrace : List ArgUnit → (ℕ → ℕ) → ℕ → ℕ → Type 0
-envTrace [] mem pos end = envStep mem pos ≡ (477, end)
-envTrace (u ∷ rest) mem pos end =
-  (envStep mem pos ≡ (466, pos + 2)) × envTrace rest mem (pos + 2) end
+abbrev envTraceAt : ℕ → List ArgUnit → (ℕ → ℕ) → ℕ → ℕ → Type 0
+envTraceAt exitPc [] mem pos end = envStep exitPc mem pos ≡ (exitPc, end)
+envTraceAt exitPc (u ∷ rest) mem pos end =
+  (envStep exitPc mem pos ≡ (exitPc - 11, pos + 2)) × envTraceAt exitPc rest mem (pos + 2) end
 
-envScan : (units : List ArgUnit) (mem : ℕ → ℕ) (pos end : ℕ)
-  → end < 2 ^ 64 → argSource units mem pos end → envTrace units mem pos end
-envScan [] mem pos end fits src =
+envScanAt : (exitPc : ℕ) (units : List ArgUnit) (mem : ℕ → ℕ) (pos end : ℕ)
+  → end < 2 ^ 64 → argSource units mem pos end → envTraceAt exitPc units mem pos end
+envScanAt exitPc [] mem pos end fits src =
   let step : encodeWrap (pos + 2) ≡ end = omega only (src.0, fits) in
   let addr : encodeWrap (end + 2 ^ 64 - 2) ≡ pos = omega only (src.0, fits) in
   rw (step, addr, src.1) refl
-envScan (u ∷ rest) mem pos end fits src =
+envScanAt exitPc (u ∷ rest) mem pos end fits src =
   let room = argReadable rest mem (pos + 2) end src.1 in
   let step : encodeWrap (pos + 2) ≡ pos + 2 = omega in
   let addr : encodeWrap (pos + 2 + 2 ^ 64 - 2) ≡ pos = omega in
   let nz = (eqb-eq-false_iff u.unit 0).1 (λ h. omega only (h, u.positive)) in
-  (rw (step, addr, src.0, nz) refl, envScan rest mem (pos + 2) end fits src.1)
+  (rw (step, addr, src.0, nz) refl, envScanAt exitPc rest mem (pos + 2) end fits src.1)
+
+abbrev envTrace : List ArgUnit → (ℕ → ℕ) → ℕ → ℕ → Type 0
+envTrace = envTraceAt 477
 
 -- Before the inner CALL, both the saved cursor and the outer CALL's
 -- return address must survive the pointer table store.
@@ -121,7 +124,7 @@ envResume prior entry limit span space room user lo enough high apart cursor inp
       (λ i ok. ap (◌% 256) (kept (sp + 104 + i) omega omega)) ∙ saved) in
   let src = argSourceSame span.units prior.bytes loaded.bytes span.start span.end span.source
     (λ q low high. kept q omega omega) in
-  (success, rsp, restored, rw restored (envScan span.units loaded.bytes span.start span.end span.fits src), kept)
+  (success, rsp, restored, rw restored (envScanAt 477 span.units loaded.bytes span.start span.end span.fits src), kept)
 
 -- TEST RSI,RSI and JE +31 before each conversion. DEC wraps at
 -- zero on hardware, but the zero case branches around the loop.

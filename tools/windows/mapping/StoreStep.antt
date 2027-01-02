@@ -357,3 +357,29 @@ envBeginReads s entry room fits =
   let write = tableEffect tableZero (entry + 432) s omega in
   (rw ptr refl, rw count refl, nextDiFits _ fits, refl,
     λ q out. write.2 q ∙ (stored_writes 8 (s.register Rdi + 0) 0 s.bytes).keeps q omega)
+
+-- Successful API return. Save the pointer before testing RAX and
+-- count into RCX before storing the number of strings at F_ENVC.
+abbrev pub envSave : Core → ℕ → Core
+envSave s entry =
+  let saved = execute (Store Bits64 (record { base = Rsp; offset = pos 72 }) Rax) (entry + 310) 0 s in
+  let low = s.register Rcx % 2 ^ 32 in
+  set_register Rcx (bit_xor low low % 2 ^ 32) saved
+
+abbrev pub envFinish : Core → ℕ → ℕ → Core
+envFinish saved entry n =
+  execute (Store Bits64 (record { base = Rsp; offset = pos 80 }) Rcx)
+    (entry + 348) 0 (set_register Rcx n saved)
+
+pub envSaveEffect : (s : Core) (entry : ℕ) → s.register Rsp + 88 ≤ 2 ^ 64
+  → let saved = envSave s entry in
+    (saved.register Rcx ≡ 0)
+    × (saved.register Rax ≡ s.register Rax)
+    × (saved.bytes ≡ stored 8 (s.register Rsp + 72) (s.register Rax) s.bytes)
+    × ((n : ℕ) → (envFinish saved entry n).bytes ≡ stored 8 (s.register Rsp + 80) n saved.bytes)
+envSaveEffect s entry fits =
+  let low = s.register Rcx % 2 ^ 32 in
+  let zeroed : bit_xor low low % 2 ^ 32 ≡ 0 = rw (bit_xor_self low) refl in
+  let ptr : wrap (s.register Rsp + 72) ≡ s.register Rsp + 72 = omega in
+  let count : wrap (s.register Rsp + 80) ≡ s.register Rsp + 80 = omega in
+  (zeroed, refl, rw ptr refl, λ n. rw count refl)
