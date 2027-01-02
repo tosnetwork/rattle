@@ -746,7 +746,9 @@ the [community file error cases](https://github.com/vromanov/rattle-windows/blob
 Following the [community path error translation](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L340-L355),
 a failed Windows lookup that reports a missing path checks its parent
 components, nearest first. An existing ordinary file in the middle
-returns `ENOTDIR`. Missing parents still return `ENOENT`. The diagnostic
+returns `ENOTDIR`. Missing parents still return `ENOENT`. For a reparse point
+the probe follows the target before classifying it. A dangling link or a
+failed target probe keeps the original `ENOENT`. The diagnostic
 probe can observe concurrent directory changes after the original failure.
 The exact virtual path `/dev/null` allows existence, read and write
 checks and rejects execution.

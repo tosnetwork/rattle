@@ -590,6 +590,21 @@ static i64 path_errno(void **iat, wchar *w, u32 e) {
       continue;
     w[end] = 0;
     u32 attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(w);
+    if (attrs != 0xffffffffu && (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+      /* The name's attributes describe the link. Only a resolved file
+       * establishes ENOTDIR. Keep the original error on probe failure. */
+      HANDLE h = CALL(fn_CreateFileW,
+                      CreateFileW)(w, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, 0,
+                                   3, FILE_FLAG_BACKUP_SEMANTICS, 0);
+      w[end] = '\\';
+      if (h == INVALID_HANDLE)
+        return -ENOENT;
+      u32 info[2] = {0, 0};
+      int ok = CALL(fn_GetFileInformationByHandleEx,
+                    GetFileInformationByHandleEx)(h, 9, info, sizeof info);
+      CALL(fn_CloseHandle, CloseHandle)(h);
+      return ok && !(info[0] & FILE_ATTRIBUTE_DIRECTORY) ? -ENOTDIR : -ENOENT;
+    }
     w[end] = '\\';
     if (attrs != 0xffffffffu)
       return attrs & FILE_ATTRIBUTE_DIRECTORY ? -ENOENT : -ENOTDIR;
