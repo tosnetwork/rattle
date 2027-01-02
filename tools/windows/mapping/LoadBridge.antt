@@ -1,0 +1,62 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+-- The PE reader supplies the image. Foundation's parser requires e_lfanew
+-- 128, whereas the experimental TOS compiler places the signature at 64.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from WindowsMapping.Stack use load, little_word
+from WinLoad.Bytes use Among, byteOf, File
+from WinLoad.Image use Image, Section, Slot, sectionByte, mayRead, mayWrite, mayExecute, inTable, within
+from WinLoad.Loading use Process, Assumed, Documented
+from native.Bool use leb-eq-false_iff, ltb-eq-true_iff
+from native.Nat use div-div-eq-div-mul, div-one, pow-succ'
+from std.Bool use true, false
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+byte_value : (v k : ℕ) → byteOf v k ≡ (v / (256 ^ k)) % 256
+unfolding byteOf
+byte_value v zero = sym (ap (◌% 256) (div-one v))
+byte_value v (suc k) =
+  rw (pow-succ' 256 k, ← div-div-eq-div-mul v 256 (256 ^ k)) (byte_value (v / 256) k)
+
+abbrev pub replacementAt : Process → ℕ → ℕ → ℕ
+replacementAt p start i = p.memory.byte (p.base + (start + i))
+
+pub slot_word : (room : ℕ) (image : Image) (p : Process) (slot : Slot) (start off : ℕ)
+  → Assumed room image p → Among slot image.slots → start + off ≡ slot.rva
+  → load 8 off (replacementAt p start) ≡ p.target slot
+slot_word room image p slot start off a listed location =
+  little_word off (p.target slot) (replacementAt p start)
+    (omega only (a.targets_below_top slot listed))
+    (λ i bound.
+      let addr : start + (off + i) ≡ slot.rva + i = omega only location in
+      ap (λ r. p.memory.byte (p.base + r)) addr ∙ a.slots_filled slot listed i bound
+        ∙ byte_value (p.target slot) i)
+
+pub code_byte :
+    (room : ℕ) (file : File) (image : Image) (p : Process) (s : Section) (i : ℕ)
+    → Documented file image p → Assumed room image p → Among s image.sections
+    → s.rva ≤ i → i < s.rva + s.memory → i < s.rva + s.raw → s.offset ≡ s.rva
+    → i < image.tableAt → i < image.size
+    → mayRead s ≡ true → mayWrite s ≡ false → mayExecute s ≡ true
+    → (p.memory.byte (p.base + i) ≡ file.byte i)
+      × (p.memory.readable (p.base + i) ≡ true)
+      × (p.memory.writable (p.base + i) ≡ false)
+      × (p.memory.executable (p.base + i) ≡ true)
+unfolding inTable within sectionByte
+code_byte room file image p s i d a listed lo hi raw offset before fits read write execute =
+  let o = i - s.rva in
+  let pos : s.rva + o ≡ i = omega in
+  let inside : o < s.memory = omega in
+  let outside : inTable image (s.rva + o) ≡ false =
+    rw (pos, (leb-eq-false_iff image.tableAt i).1 before) refl in
+  let original : sectionByte file s o ≡ file.byte i =
+    rw ((ltb-eq-true_iff o s.raw).1 omega, offset, pos) refl in
+  let rights = a.rights_kept (s.rva + o) (omega only (pos, fits)) in
+  (ap (λ r. p.memory.byte (p.base + r)) (sym pos)
+      ∙ a.sections_kept s listed o inside outside ∙ d.section_bytes s listed o inside ∙ original,
+   ap (λ r. p.memory.readable (p.base + r)) (sym pos)
+      ∙ rights.0 ∙ d.section_readable s listed o inside read,
+   ap (λ r. p.memory.writable (p.base + r)) (sym pos)
+      ∙ rights.1 ∙ a.not_writable s listed o inside write,
+   ap (λ r. p.memory.executable (p.base + r)) (sym pos)
+      ∙ rights.2 ∙ d.section_executable s listed o inside execute)

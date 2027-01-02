@@ -476,7 +476,7 @@ The workflow checks out the model sources and verifies their normalized digest
 before mounting them. Both WinCall and the observed exit replay use the same
 WinUser module. No Windows API is invoked by the proof checker.
 
-For a local check of the entry condition alone, run this from the exported
+For a local check of the entry conditions without observed exit replay, run this from the exported
 rattle directory after generating the three return fixtures. Set
 `$foundation` to a checkout at the revision above.
 
@@ -499,3 +499,30 @@ and views, control state, stack permissions and absence of interference.
 It does not derive those premises from Windows loading or prove the entire
 execution. Three negative checks change the table offset, status and return
 address separately.
+
+### WinLoad and the return fixtures
+
+The same `--win-call` checks also mount [WinLoad](https://github.com/rattle-foundation/rattle/tree/7648dfaa94fc51c85e10a10ff0ff0ef341d45c69/win-model/win-load/antt/WinLoad).
+Its `Parse.fixed` requires a PE signature at file offset 128. Our compiler
+writes it at 64. [The existing PE reader](../pe.py) validates the linked
+image. [win_load.py](../win_load.py) projects its seven sections, entry,
+stack sizes, image size, import table and named slots into WinLoad records.
+DLL names are normalized to lower case. AnTT checks that no section is
+both writable and executable, that every imported pointer fits in the
+table and that the exit slot is at the dispatcher's expected offset.
+
+Given WinLoad's Documented and Assumed conditions for this image,
+[LoadBridge](LoadBridge.antt) and the generated loadEntry establish the
+entry address, the image bound, the file bytes and RX permissions across
+the code section, and the little-endian target of TerminateProcess.
+The generated loadedRequest supplies the image bound and both memory
+premises to exitRequest, using one process for the code and import slot.
+It relates the target used by the WinCall entry condition to that process's
+resolved function. The tests also reject writable code and a target shifted
+by one byte.
+
+This is conditional on the PE reader, the projected fields and the file
+byte premises. It assumes startup kept the code and the eight exit slot
+bytes intact up to the fixture call. It does not verify the PE parser,
+derive those startup invariants, or establish that Windows satisfies
+the model for every input.
