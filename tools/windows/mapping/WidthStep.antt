@@ -209,3 +209,23 @@ encodeRetByte mem entry cs dst limit ok bad = split (leb (dst + argMeasure cs) l
     split : (fits : Bool) → mem (cond fits (entry + 1529) (entry + 1532)) ≡ 0xc3
     split true = ok
     split false = bad
+
+-- The CALL writes only the inner slot. In particular the outer
+-- return address at the incoming RSP is unchanged.
+encodePush : (prior : StoreCore) (entry : ℕ)
+  → 8 ≤ prior.register StoreSp → entry + 1532 < 2 ^ 47
+  → let inner = encoderEnter prior entry in
+    encoderCalls prior entry
+      × (readWord 8 (inner.register StoreSp) inner.bytes ≡ entry + 590)
+      × (readWord 8 (prior.register StoreSp) inner.bytes
+          ≡ readWord 8 (prior.register StoreSp) prior.bytes)
+      × ((q : ℕ) → (q < prior.register StoreSp - 8) ⊎ (prior.register StoreSp ≤ q)
+         → inner.bytes q ≡ prior.bytes q)
+encodePush prior entry room user =
+  let sp = prior.register StoreSp in
+  let inner = encoderEnter prior entry in
+  let effect = stored_writes 8 (sp - 8) (entry + 590) prior.bytes in
+  (encoderCall prior entry room omega, read_back (sp - 8) (entry + 590) prior.bytes omega,
+    load_cong 8 sp sp prior.bytes inner.bytes
+      (λ i valid. ap (◌% 256) (effect.keeps (sp + i) omega)),
+    λ q out. effect.keeps q omega)

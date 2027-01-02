@@ -429,7 +429,7 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
-    def reject_end(self, offset, value):
+    def reject_end(self, offset, value, claim=b"`argEnd0Code`"):
         from argument_layout import end_claim
 
         def changed(data, index, entry):
@@ -441,7 +441,7 @@ class WinCallTests(unittest.TestCase):
         self.reject_model(
             patch("argument_layout.end_claim", changed),
             b"Lib.antt:",
-            b"`argEnd0Code`",
+            claim,
         )
 
     def test_encoder_back_edge(self):
@@ -479,5 +479,20 @@ class WinCallTests(unittest.TestCase):
             "s.bytes ≡ entry + 590",
             "s.bytes ≡ entry + 591",
             b"`encodeToCaller`",
+            b"TypeMismatch",
+        )
+
+    def test_encoder_call_opcode(self):
+        self.reject_end(585, 0xE9, b"`argCall0Code`")
+
+    def test_encoder_call_displacement(self):
+        self.reject_end(586, 0xF4, b"`argCall0Code`")
+
+    def test_encoder_push_underflow(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "8 ≤ prior.register StoreSp",
+            "7 ≤ prior.register StoreSp",
+            b"`encodePush`",
             b"TypeMismatch",
         )
