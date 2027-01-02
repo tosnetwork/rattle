@@ -348,11 +348,14 @@ static u64 cstrlen(const char *s) {
   return n;
 }
 
+static void *file_api(void **iat, struct state *st, const char *name);
+typedef u32(API *fn_GetTempPathW)(u32, wchar *);
+
 /* Converts a Linux path to a Windows one in `out` (PATH_UNITS units). `base` is
  * the directory that a relative path is in, or 0 for the current directory.
  * Returns the length, or a negative errno. */
-static i64 convert_path(void **iat, const char *path, const wchar *base,
-                        wchar *out) {
+static i64 convert_path(void **iat, struct state *st, const char *path,
+                        const wchar *base, wchar *out) {
   u64 n = cstrlen(path);
   if (n == 0)
     return -ENOENT;
@@ -381,8 +384,23 @@ static i64 convert_path(void **iat, const char *path, const wchar *base,
       p++;
     /* "/c" or "/c/..." is drive C. "/" alone, or "/x/..." with a longer first
        part, is the current drive's root. */
-    if (((p[1] >= 'a' && p[1] <= 'z') || (p[1] >= 'A' && p[1] <= 'Z')) &&
-        (p[2] == '/' || p[2] == 0)) {
+    /* Adapted from vromanov/rattle-windows ac1b43c499. The standard
+     * library falls back to /tmp. Leave /c/tmp and /tmpnot alone. */
+    if (p[1] == 't' && p[2] == 'm' && p[3] == 'p' && (!p[4] || p[4] == '/')) {
+      fn_GetTempPathW get = (fn_GetTempPathW)file_api(iat, st, "GetTempPathW");
+      if (!get || !(at = get(PATH_UNITS, out)))
+        return -ENOENT;
+      if (at >= PATH_UNITS)
+        return -ENAMETOOLONG;
+      p += 4;
+      while (*p == '/')
+        ++p;
+      /* GetTempPathW includes the final separator. Reserve enough space
+       * for the UTF-8 suffix even if every byte becomes a wide unit. */
+      if (cstrlen(p) >= PATH_UNITS - at)
+        return -ENAMETOOLONG;
+    } else if (((p[1] >= 'a' && p[1] <= 'z') || (p[1] >= 'A' && p[1] <= 'Z')) &&
+               (p[2] == '/' || p[2] == 0)) {
       out[at++] = (wchar)(p[1] & ~0x20);
       out[at++] = ':';
       out[at++] = '\\';
@@ -412,9 +430,9 @@ static i64 convert_path(void **iat, const char *path, const wchar *base,
 }
 
 /* Normalize lookup paths only. The spelling of a symlink target is data. */
-static i64 win_path(void **iat, const char *path, const wchar *base,
-                    wchar *out) {
-  i64 at = convert_path(iat, path, base, out);
+static i64 win_path(void **iat, struct state *st, const char *path,
+                    const wchar *base, wchar *out) {
+  i64 at = convert_path(iat, st, path, base, out);
   while (at > 3 && out[at - 1] == '\\')
     out[--at] = 0;
   return at;
@@ -522,7 +540,7 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
   if (error)
     return error;
   wchar *w = st->path_a;
-  i64 len = win_path(iat, path, base, w);
+  i64 len = win_path(iat, st, path, base, w);
   if (len < 0)
     return len;
 
@@ -1058,7 +1076,7 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
   const wchar *dir = dir_base(st, dstfd, &error);
   if (error)
     return error;
-  i64 n = win_path(iat, dst, dir, st->path_a);
+  i64 n = win_path(iat, st, dst, dir, st->path_a);
   if (n < 0)
     return n;
   dir = dir_base(st, srcfd, &error);
@@ -1066,8 +1084,8 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
     return error;
   if (symbolic && cstrlen(src) >= LINK_PATH_BYTES)
     return -ENAMETOOLONG;
-  i64 m = symbolic ? convert_path(iat, src, dir, st->path_b)
-                   : win_path(iat, src, dir, st->path_b);
+  i64 m = symbolic ? convert_path(iat, st, src, dir, st->path_b)
+                   : win_path(iat, st, src, dir, st->path_b);
   if (m < 0)
     return m;
   if (!symbolic) {
@@ -1195,7 +1213,7 @@ static i64 read_link(void **iat, struct state *st, i64 dirfd, const char *path,
   const wchar *dir = dir_base(st, dirfd, &error);
   if (error)
     return error;
-  i64 n = win_path(iat, path, dir, st->path_a);
+  i64 n = win_path(iat, st, path, dir, st->path_a);
   if (n < 0)
     return n;
   HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
@@ -1292,7 +1310,7 @@ static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
   if (error)
     return error;
   int relative = base && entry_name(path);
-  i64 len = win_path(iat, path, relative ? 0 : base, st->path_a);
+  i64 len = win_path(iat, st, path, relative ? 0 : base, st->path_a);
   if (len < 0)
     return len;
   int may_be_link = (flags & 0x100) != 0; /* AT_SYMLINK_NOFOLLOW */
@@ -3138,7 +3156,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     return r < 0 ? r : r + 1;
   }
   case 80: /* chdir */
-    if ((r = win_path(iat, (const char *)A0, 0, st->path_a)) < 0)
+    if ((r = win_path(iat, st, (const char *)A0, 0, st->path_a)) < 0)
       return r;
     if (!CALL(fn_SetCurrentDirectoryW, SetCurrentDirectoryW)(st->path_a))
       return errno_of(CALL(fn_GetLastError, GetLastError)());
@@ -3148,7 +3166,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     const wchar *base = nr == 83 ? 0 : dir_base(st, A0, &error);
     if (nr == 258 && error)
       return error;
-    if ((r = win_path(iat, (const char *)(nr == 83 ? A0 : A1), base,
+    if ((r = win_path(iat, st, (const char *)(nr == 83 ? A0 : A1), base,
                       st->path_a)) < 0)
       return r;
     if (!CALL(fn_CreateDirectoryW, CreateDirectoryW)(st->path_a, 0))
@@ -3161,7 +3179,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     const wchar *base = nr == 263 ? dir_base(st, A0, &error) : 0;
     if (nr == 263 && error)
       return error;
-    if ((r = win_path(iat, (const char *)(nr == 263 ? A1 : A0), base,
+    if ((r = win_path(iat, st, (const char *)(nr == 263 ? A1 : A0), base,
                       st->path_a)) < 0)
       return r;
     int dir = nr == 84 || (nr == 263 && (A2 & AT_REMOVEDIR));
@@ -3186,9 +3204,9 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     const wchar *base_to = nr == 82 ? 0 : dir_base(st, A2, &error);
     if (nr != 82 && error)
       return error;
-    if ((r = win_path(iat, from, base_from, st->path_a)) < 0)
+    if ((r = win_path(iat, st, from, base_from, st->path_a)) < 0)
       return r;
-    if ((r = win_path(iat, to, base_to, st->path_b)) < 0)
+    if ((r = win_path(iat, st, to, base_to, st->path_b)) < 0)
       return r;
     int replace = nr != 316 || !(A4 & 1); /* RENAME_NOREPLACE */
     return rename_name(iat, st, replace, (u32)r);
@@ -3229,7 +3247,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     const wchar *base = nr == 21 ? 0 : dir_base(st, A0, &error);
     if (nr != 21 && error)
       return error;
-    if ((r = win_path(iat, (const char *)(nr == 21 ? A0 : A1), base,
+    if ((r = win_path(iat, st, (const char *)(nr == 21 ? A0 : A1), base,
                       st->path_a)) < 0)
       return r;
     u32 attributes =
@@ -3418,7 +3436,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     const wchar *base = nr == 90 ? 0 : dir_base(st, A0, &error);
     if (nr != 90 && error)
       return error;
-    if ((r = win_path(iat, (const char *)(nr == 90 ? A0 : A1), base,
+    if ((r = win_path(iat, st, (const char *)(nr == 90 ? A0 : A1), base,
                       st->path_a)) < 0)
       return r;
     HANDLE h = open_attributes(iat, st->path_a);
@@ -3444,7 +3462,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     const wchar *base = dir_base(st, A0, &error);
     if (error)
       return error;
-    if ((r = win_path(iat, (const char *)A1, base, st->path_a)) < 0)
+    if ((r = win_path(iat, st, (const char *)A1, base, st->path_a)) < 0)
       return r;
     HANDLE h = open_attributes(iat, st->path_a);
     if (h == INVALID_HANDLE)

@@ -40,6 +40,7 @@ int main(int argc, char **argv) {
   IMPORT(AcquireSRWLockShared);
   IMPORT(ReleaseSRWLockShared);
   IMPORT(GetLastError);
+  IMPORT(GetCurrentDirectoryW);
   IMPORT(MultiByteToWideChar);
   IMPORT(WideCharToMultiByte);
   IMPORT(CreateFileW);
@@ -75,6 +76,41 @@ int main(int argc, char **argv) {
     EXPECT(0, REQUEST(3, 3));
     return 0;
   }
+  /* Adapt vromanov ac1b43c499 test/faults.h:453-464. Only this process
+   * sees the temporary directory under the workflow's scratch folder. */
+  typedef i32(API * set_env)(const wchar *, const wchar *);
+  set_env set = (set_env)GetProcAddress(kernel, "SetEnvironmentVariableW");
+  static wchar tmp[PATH_UNITS];
+  const wchar key[] = {'T', 'M', 'P', 0};
+  u32 length =
+      CALL(fn_GetCurrentDirectoryW, GetCurrentDirectoryW)(PATH_UNITS, tmp);
+  if (!set || !length || length > PATH_UNITS - 3)
+    return 40;
+  tmp[length++] = 92;
+  tmp[length++] = 't';
+  tmp[length] = 0;
+  EXPECT(0, REQUEST(83, (i64) "t"));
+  if (!set(key, tmp))
+    return 41;
+  EXPECT(3, REQUEST(2, (i64) "/tmp/made", O_CREAT | O_EXCL | O_WRONLY));
+  EXPECT(5, REQUEST(1, 3, (i64) "there", 5));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(3, REQUEST(2, (i64) "t/made", 0));
+  EXPECT(5, REQUEST(0, 3, (i64)buf, 5));
+  buf[5] = 0;
+  if (!same_text(buf, "there"))
+    return 42;
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(3, REQUEST(2, (i64) "/tmp", O_DIRECTORY));
+  EXPECT(4, REQUEST(257, 3, (i64) "made", 0));
+  EXPECT(0, REQUEST(3, 4));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(82, (i64) "/tmp/made", (i64) "/tmp/moved"));
+  EXPECT(0, REQUEST(87, (i64) "t/moved"));
+  EXPECT(0, REQUEST(84, (i64) "t"));
+  if (!set(key, 0))
+    return 43;
+  printf("Windows temporary directory mapping and relative open passed\n");
   /* Adapt vromanov/rattle-windows ac1b43c499 test/faults.h:359-380.
    * A second name must keep its data and read-only attribute. */
   EXPECT(3, REQUEST(2, (i64) "readonly", O_CREAT | O_WRONLY));
