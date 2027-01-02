@@ -1,0 +1,159 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The byte equations from core/specs/Text/Utf8.antt at 3237c1496.
+-- On isolated surrogate values these are the Windows extension, not
+-- a claim that the input is a Unicode scalar.
+abbrev argLast : ℕ → ℕ
+argLast n = 128 + n % 64
+
+abbrev argExpected : ℕ → List ℕ
+argExpected c = cond (ltb c 128) [ c ] (
+  cond (ltb c 2048) [ 192 + c / 64, argLast c ] (
+    cond (ltb c 65536) [ 224 + c / 4096, argLast (c / 64), argLast c ]
+      [ 240 + c / 262144, argLast (c / 4096), argLast (c / 64), argLast c ]))
+
+-- The loop emits continuation bytes from right to left and finally
+-- ORs a prefix into the remaining high bits.
+abbrev argTrail : ℕ → ℕ
+argTrail n = bit_or 128 (bit_and n 63)
+
+abbrev argMark2 : ℕ
+argMark2 = 192
+
+abbrev argMark3 : ℕ
+argMark3 = 224
+
+abbrev argMark4 : ℕ
+argMark4 = 240
+
+abbrev argEmit : ℕ → ℕ → List ℕ
+argEmit c width =
+  let b = c / 64 in
+  let a = b / 64 in
+  cond (eqb width 1) [ c ] (
+    cond (eqb width 2) [ bit_or argMark2 b, argTrail c ] (
+      cond (eqb width 3) [ bit_or argMark3 a, argTrail b, argTrail c ]
+        [ bit_or argMark4 (a / 64), argTrail a, argTrail b, argTrail c ]))
+
+argPrefix : (k mask n : ℕ) → mask % 2 ^ k ≡ 0 → n < 2 ^ k
+  → bit_or mask n ≡ mask + n
+argPrefix k mask n clear fits =
+  let zero = bit_and-eq-zero k mask n clear fits in
+  let sum = bit_or-add-bit_and mask n in
+  omega only (zero, sum)
+
+argTrailEq : (n : ℕ) → argTrail n ≡ argLast n
+argTrailEq n =
+  rw (bit_and-two-pow-sub-one 6 n) (argPrefix 6 128 (n % 64) refl omega)
+
+argEmitEq : (c : ℕ) → c < 1114112
+  → (argEmit c (argWidth c) ≡ argExpected c)
+    × (length (argExpected c) ≡ argWidth c)
+argEmitEq c bounded = cases (ltb c 128) (ltb c 2048) (ltb c 65536) refl refl refl
+  where
+    cases : (x y z : Bool) → ltb c 128 ≡ x → ltb c 2048 ≡ y → ltb c 65536 ≡ z
+      → let width = cond x 1 (cond y 2 (cond z 3 4)) in
+        let expected = cond x [ c ] (cond y [ 192 + c / 64, argLast c ]
+          (cond z [ 224 + c / 4096, argLast (c / 64), argLast c ]
+            [ 240 + c / 262144, argLast (c / 4096), argLast (c / 64), argLast c ])) in
+        (argEmit c width ≡ expected) × (length expected ≡ width)
+    cases true _ _ _ _ _ = (refl, refl)
+    cases false true _ _ h _ =
+      let small = (ltb-eq-true_iff c 2048).0 h in
+      (rw (argPrefix 6 argMark2 (c / 64) refl omega, argTrailEq c) refl, refl)
+    cases false false true _ _ h =
+      let small = (ltb-eq-true_iff c 65536).0 h in
+      let shift : c / 64 / 64 ≡ c / 4096 = omega in
+      (rw (argPrefix 5 argMark3 (c / 64 / 64) refl omega, shift,
+        argTrailEq (c / 64), argTrailEq c) refl, refl)
+    cases false false false _ _ _ =
+      let shift : c / 64 / 64 ≡ c / 4096 = omega in
+      let high : c / 4096 / 64 ≡ c / 262144 = omega in
+      (rw (argPrefix 4 argMark4 (c / 64 / 64 / 64) refl omega, shift, high,
+        argTrailEq (c / 4096), argTrailEq (c / 64), argTrailEq c) refl, refl)
+
+argHighMask : (u : ℕ) → u < 65536
+  → (bit_and u 64512 ≡ argHigh) ↔ ((argHigh ≤ u) × (u < argLow))
+argHighMask u small =
+  let mask : bit_and u 64512 ≡ u / 1024 * 1024 =
+    bit_and-bit_not-two-pow-sub-one 16 10 u small in
+  (λ eq. (argHighBlock u small).0 omega, λ range.
+    let high = (argHighBlock u small).1 range in omega)
+
+abbrev argPayload : ℕ → ℕ → ℕ
+argPayload c i = get_or (argEmit c (argWidth c)) i 0
+
+argPutInside : (mem : ℕ → ℕ) (dst width : ℕ) (payload : ℕ → ℕ) (i : ℕ)
+  → i < width → argPut mem dst width payload (dst + i) ≡ payload i
+argPutInside mem dst width payload i valid =
+  let offset : dst + i - dst ≡ i = omega in
+  rw ((ltb-eq-false_iff (dst + i) dst).1 omega,
+    (ltb-eq-true_iff (dst + i) (dst + width)).1 omega, offset) refl
+
+-- Each expected byte must be readable in the final memory, including
+-- the NUL after the last point.
+abbrev argSpells : List ArgPoint → ℕ → (ℕ → ℕ) → Type 0
+argSpells [] dst mem = mem dst ≡ 0
+argSpells (p ∷ rest) dst mem =
+  let encoded = argExpected p.value in
+  ((i : ℕ) → i < length encoded → mem (dst + i) ≡ get_or encoded i 0)
+    × argSpells rest (dst + argWidth p.value) mem
+
+argStringCorrect : (cs : List ArgPoint) (dst : ℕ) (mem : ℕ → ℕ)
+  → argSpells cs dst (argWrite cs dst mem argPayload)
+argStringCorrect [] dst mem =
+  rw ((ltb-eq-false_iff dst dst).1 omega,
+    (ltb-eq-true_iff dst (dst + 1)).1 omega) refl
+argStringCorrect (p ∷ rest) dst mem =
+  let width = argWidth p.value in
+  let stored = argPut mem dst width (argPayload p.value) in
+  let bytes = argEmitEq p.value p.bounded in
+  ((λ i valid.
+    let fits : i < width = omega only (valid, bytes.1) in
+    argWriteOutside rest (dst + width) stored argPayload (dst + i) (inl omega)
+      ∙ argPutInside mem dst width (argPayload p.value) i fits
+      ∙ rw bytes.0 refl),
+    argStringCorrect rest (dst + width) stored)
+
+argSpanEncoding : (mem : ℕ → ℕ) (span : ArgSpan mem) (dst limit : ℕ)
+  → let points = argDecode span.units in
+    dst + argMeasure points ≤ limit
+    → argReads points mem span.start span.end
+      × (argAdvance points dst limit ≡ dst + argMeasure points)
+      × argSpells points dst (argWrite points dst mem argPayload)
+argSpanEncoding mem span dst limit room =
+  (argDecodeReads span.units mem span.start span.end span.source,
+    argMeasuredFits (argDecode span.units) dst limit room,
+    argStringCorrect (argDecode span.units) dst mem)
+
+-- All multi-byte prefixes set bit seven. The loop's first output byte
+-- therefore distinguishes the trailing zero even for lone surrogates.
+argLeadNonzero : (p : ArgPoint)
+  → (0 < argPayload p.value 0) × (argPayload p.value 0 < 256)
+argLeadNonzero p =
+  let c = p.value in
+  let eq = (argEmitEq c p.bounded).0 in
+  rw eq (cases (ltb c 128) (ltb c 2048) (ltb c 65536) refl refl refl)
+  where
+    cases : (x y z : Bool) → ltb p.value 128 ≡ x → ltb p.value 2048 ≡ y
+      → ltb p.value 65536 ≡ z
+      → let c = p.value in
+        let lead = get_or (cond x [ c ] (cond y [ 192 + c / 64, argLast c ]
+          (cond z [ 224 + c / 4096, argLast (c / 64), argLast c ]
+            [ 240 + c / 262144, argLast (c / 4096), argLast (c / 64), argLast c ]))) 0 0 in
+        (0 < lead) × (lead < 256)
+    cases true _ _ h _ _ =
+      let small = (ltb-eq-true_iff p.value 128).0 h in (p.nonzero, omega)
+    cases false true _ _ h _ =
+      let small = (ltb-eq-true_iff p.value 2048).0 h in (omega, omega)
+    cases false false true _ _ h =
+      let small = (ltb-eq-true_iff p.value 65536).0 h in (omega, omega)
+    cases false false false _ _ _ = (omega, omega only p.bounded)
+
+argZeroByte : argPayload 0 0 ≡ 0
+argZeroByte = refl
+
+argTrailRange : (n : ℕ) → (128 ≤ argTrail n) × (argTrail n < 192)
+argTrailRange n = rw (argTrailEq n) (omega, omega)

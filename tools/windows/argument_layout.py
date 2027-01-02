@@ -4,7 +4,8 @@
 
 from struct import unpack_from
 
-# Hex strings denote fixed instructions. Other entries generate four
+# Hex strings denote fixed instructions. The prefix table holds single bytes.
+# Other entries generate four
 # little-endian bytes from the arithmetic used in the AnTT proof.
 BLOCKS = (
     (353, ("488b4c245048634424404801c84883c00548c1e0034c89ed4829c54883e5f04889ef",)),
@@ -131,7 +132,10 @@ BLOCKS = (
         1470,
         (
             "41524183fa01741741ffca4189d34180e33f4180cb8047881c10c1ea06ebe3",
-            "415a4c8d1d17000000430a5413ff4188104d01d085d20f854affffffc331c0c300c0e0f0",
+            "415a4c8d1d17000000430a5413ff4188104d01d085d20f854affffffc331c0c300",
+            "argMark2",
+            "argMark3",
+            "argMark4",
         ),
     ),
 )
@@ -140,7 +144,9 @@ BLOCKS = (
 def expected(parts):
     words = []
     for part in parts:
-        if part.startswith(("arg", "string_", "(")):
+        if part.startswith("argMark"):
+            words.append(part)
+        elif part.startswith(("arg", "string_", "(")):
             words.extend(f"little {part} {i}" for i in range(4))
         else:
             words.extend(map(str, bytes.fromhex(part)))
