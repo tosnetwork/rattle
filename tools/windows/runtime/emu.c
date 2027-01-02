@@ -560,6 +560,58 @@ static i64 linux_path(void **iat, const wchar *w, char *buf, u64 size) {
 #define O_NOFOLLOW 0x20000
 #define ELOOP 40
 
+/* Adapted from vromanov/rattle-windows ac1b43c499. Windows reports
+ * ERROR_PATH_NOT_FOUND for a missing parent and for a regular file in
+ * the middle of a path. Probe only after failure. The descriptor lock
+ * protects this scratch path. Never query a drive or a share root. */
+static i64 path_errno(void **iat, wchar *w, u32 e) {
+  if (e != 3)
+    return errno_of(e);
+  u32 root = 0;
+  if (w[0] == '\\' && w[1] == '\\') {
+    if ((w[2] == '.' || w[2] == '?') && w[3] == '\\')
+      return -ENOENT;
+    root = 2;
+    for (u32 i = 0; i < 2; i++) {
+      while (w[root] && w[root] != '\\')
+        ++root;
+      if (!w[root])
+        return -ENOENT;
+      ++root;
+    }
+  } else if (w[0] && w[1] == ':')
+    root = 2;
+  u32 end = root;
+  while (w[end])
+    ++end;
+  while (end > root) {
+    --end;
+    if (w[end] != '\\' || end == root || w[end - 1] == '\\')
+      continue;
+    w[end] = 0;
+    u32 attrs = CALL(fn_GetFileAttributesW, GetFileAttributesW)(w);
+    if (attrs != 0xffffffffu && (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+      /* The name's attributes describe the link. Only a resolved file
+       * establishes ENOTDIR. Keep the original error on probe failure. */
+      HANDLE h = CALL(fn_CreateFileW,
+                      CreateFileW)(w, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, 0,
+                                   3, FILE_FLAG_BACKUP_SEMANTICS, 0);
+      w[end] = '\\';
+      if (h == INVALID_HANDLE)
+        return -ENOENT;
+      u32 info[2] = {0, 0};
+      int ok = CALL(fn_GetFileInformationByHandleEx,
+                    GetFileInformationByHandleEx)(h, 9, info, sizeof info);
+      CALL(fn_CloseHandle, CloseHandle)(h);
+      return ok && !(info[0] & FILE_ATTRIBUTE_DIRECTORY) ? -ENOTDIR : -ENOENT;
+    }
+    w[end] = '\\';
+    if (attrs != 0xffffffffu)
+      return attrs & FILE_ATTRIBUTE_DIRECTORY ? -ENOENT : -ENOTDIR;
+  }
+  return -ENOENT;
+}
+
 /* Whether a reparse point leads to another file or folder: a symbolic link or a
    junction. Other kinds, such as a file that OneDrive hasn't fetched yet, are
    files like any. */
@@ -609,7 +661,7 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
   if ((flags & O_DIRECTORY) && exists && !is_dir)
     return -ENOTDIR;
   if ((flags & O_DIRECTORY) && !exists)
-    return -ENOENT;
+    return path_errno(iat, w, CALL(fn_GetLastError, GetLastError)());
   if (is_dir && (flags & (O_ACCMODE | O_TRUNC)) && !(flags & O_PATH)) {
     if (flags & O_NOFOLLOW) {
       i64 directory = real_directory(iat, w, attributes);
@@ -647,7 +699,7 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
                   CreateFileW)(w, access, FILE_SHARE_ALL, 0, disposition,
                                FILE_FLAG_BACKUP_SEMANTICS | 0x80 | how, 0);
   if (h == INVALID_HANDLE)
-    return errno_of(CALL(fn_GetLastError, GetLastError)());
+    return path_errno(iat, w, CALL(fn_GetLastError, GetLastError)());
   int existing =
       disposition == 3 ||
       (disposition == 4 && CALL(fn_GetLastError, GetLastError)() == 183);
@@ -1158,7 +1210,10 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
       return -ENOSYS;
     if (hard(st->path_a, st->path_b, 0))
       return 0;
-    return errno_of(CALL(fn_GetLastError, GetLastError)());
+    u32 e = CALL(fn_GetLastError, GetLastError)();
+    if (e == 3 && path_errno(iat, st->path_b, e) == -ENOTDIR)
+      return -ENOTDIR;
+    return path_errno(iat, st->path_a, e);
   }
   fn_CreateSymbolicLinkW sym =
       (fn_CreateSymbolicLinkW)file_api(iat, st, "CreateSymbolicLinkW");
@@ -1198,7 +1253,7 @@ static i64 make_link(void **iat, struct state *st, int symbolic, i64 srcfd,
       return 0;
     e = CALL(fn_GetLastError, GetLastError)();
   }
-  return e == 1314 ? -EPERM : errno_of(e);
+  return e == 1314 ? -EPERM : path_errno(iat, st->path_a, e);
 }
 
 /* Interpret a counted UTF-16 symbolic-link substitute name. PrintName is
@@ -1316,7 +1371,7 @@ static i64 read_link(void **iat, struct state *st, i64 dirfd, const char *path,
       st->path_a, 0, FILE_SHARE_ALL, 0, 3,
       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0);
   if (h == INVALID_HANDLE)
-    return errno_of(CALL(fn_GetLastError, GetLastError)());
+    return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
   i64 result = read_link_handle(iat, st, h, buf, cap);
   CALL(fn_CloseHandle, CloseHandle)(h);
   return result;
@@ -1416,7 +1471,7 @@ static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
             (may_be_link ? FILE_FLAG_OPEN_REPARSE_POINT : 0),
         0);
     if (h == INVALID_HANDLE)
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
+      return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
   }
   struct fd tmp;
   zero(&tmp, sizeof tmp);
@@ -1520,6 +1575,12 @@ static i64 rename_name(void **iat, struct state *st, int replace, u32 units) {
   if (CALL(fn_MoveFileExW, MoveFileExW)(st->path_a, st->path_b, replace | 2))
     return 0;
   u32 e = CALL(fn_GetLastError, GetLastError)();
+  if (e == 3 || e == 87) {
+    /* ReFS can report ERROR_INVALID_PARAMETER for this case. */
+    wchar *path = from == 0xffffffffu ? st->path_a : st->path_b;
+    if (path_errno(iat, path, 3) == -ENOTDIR)
+      return -ENOTDIR;
+  }
   if (e != 5 || !replace || !both)
     return errno_of(e);
   fn_SetFileInformationByHandle set = (fn_SetFileInformationByHandle)file_api(
@@ -3252,7 +3313,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
     if ((r = win_path(iat, st, (const char *)A0, 0, st->path_a)) < 0)
       return r;
     if (!CALL(fn_SetCurrentDirectoryW, SetCurrentDirectoryW)(st->path_a))
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
+      return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
     return 0;
   case 83:
   case 258: { /* mkdir, mkdirat */
@@ -3263,7 +3324,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
                       st->path_a)) < 0)
       return r;
     if (!CALL(fn_CreateDirectoryW, CreateDirectoryW)(st->path_a, 0))
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
+      return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
     return 0;
   }
   case 84:
@@ -3280,7 +3341,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
                  : CALL(fn_DeleteFileW, DeleteFileW)(st->path_a);
     if (!ok) {
       u32 e = CALL(fn_GetLastError, GetLastError)();
-      return e == 5 ? remove_denied(iat, st, dir) : errno_of(e);
+      return e == 5 ? remove_denied(iat, st, dir)
+                    : path_errno(iat, st->path_a, e);
     }
     return 0;
   }
@@ -3337,17 +3399,21 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   case 21:
   case 269:
   case 439: { /* access, faccessat, faccessat2 */
+    const char *name = (const char *)(nr == 21 ? A0 : A1);
+    u32 mode = (u32)(nr == 21 ? A1 : A2);
+    if (mode & ~7u)
+      return -EINVAL;
+    if (name && same_text(name, "/dev/null"))
+      return mode & 1 ? -EACCES : 0;
     const wchar *base = nr == 21 ? 0 : dir_base(st, A0, &error);
     if (nr != 21 && error)
       return error;
-    if ((r = win_path(iat, st, (const char *)(nr == 21 ? A0 : A1), base,
-                      st->path_a)) < 0)
+    if ((r = win_path(iat, st, name, base, st->path_a)) < 0)
       return r;
     u32 attributes =
         CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_a);
     if (attributes == 0xffffffffu)
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
-    u64 mode = (u64)(nr == 21 ? A1 : A2);
+      return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
     if ((mode & 2) && (attributes & FILE_ATTRIBUTE_READONLY) &&
         !(attributes & FILE_ATTRIBUTE_DIRECTORY))
       return -EACCES;
@@ -3536,7 +3602,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
       return r;
     HANDLE h = open_attributes(iat, st->path_a);
     if (h == INVALID_HANDLE)
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
+      return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
     r = change_attributes(iat, st, h, 0, (u32)(nr == 90 ? A1 : A2));
     CALL(fn_CloseHandle, CloseHandle)(h);
     return r;
@@ -3561,7 +3627,7 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
       return r;
     HANDLE h = open_attributes(iat, st->path_a);
     if (h == INVALID_HANDLE)
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
+      return path_errno(iat, st->path_a, CALL(fn_GetLastError, GetLastError)());
     r = change_attributes(iat, st, h, times, 0);
     CALL(fn_CloseHandle, CloseHandle)(h);
     return r;

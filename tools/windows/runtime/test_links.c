@@ -171,6 +171,33 @@ int main(int argc, char **argv) {
   if (!set(key, 0))
     return 43;
   printf("Windows temporary directory mapping and relative open passed\n");
+  /* Adapt vromanov ac1b43c499 test/faults.h:427-439. */
+  EXPECT(3, REQUEST(2, (i64) "ordinary", O_CREAT | O_WRONLY | O_EXCL));
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(-ENOTDIR, REQUEST(2, (i64) "ordinary/x", 0));
+  EXPECT(-ENOTDIR,
+         REQUEST(2, (i64) "ordinary/x", O_CREAT | O_TRUNC | O_WRONLY));
+  EXPECT(-ENOTDIR, REQUEST(2, (i64) "ordinary/x", O_DIRECTORY));
+  EXPECT(-ENOTDIR, REQUEST(4, (i64) "ordinary/x", (i64)buf));
+  EXPECT(-ENOTDIR, REQUEST(83, (i64) "ordinary/x/y"));
+  EXPECT(-ENOTDIR, REQUEST(87, (i64) "ordinary/x"));
+  EXPECT(-ENOTDIR, REQUEST(82, (i64) "ordinary", (i64) "ordinary/x"));
+  EXPECT(-ENOTDIR, REQUEST(82, (i64) "ordinary/x", (i64) "moved"));
+  EXPECT(-ENOTDIR, REQUEST(21, (i64) "ordinary/x", 0));
+  EXPECT(-ENOENT, REQUEST(2, (i64) "missing/x", 0));
+  EXPECT(-ENOENT, REQUEST(82, (i64) "missing/x", (i64) "moved"));
+  EXPECT(0, REQUEST(88, (i64) "ordinary", (i64) "parent-link"));
+  EXPECT(-ENOTDIR, REQUEST(21, (i64) "parent-link/x", 0));
+  EXPECT(0, REQUEST(87, (i64) "ordinary"));
+  EXPECT(-ENOENT, REQUEST(21, (i64) "parent-link/x", 0));
+  EXPECT(-ENOENT, REQUEST(2, (i64) "parent-link/x", 0));
+  EXPECT(0, REQUEST(87, (i64) "parent-link"));
+  EXPECT(0, REQUEST(21, (i64) "/dev/null", 6));
+  EXPECT(-EACCES, REQUEST(269, AT_FDCWD, (i64) "/dev/null", 1));
+  EXPECT(0, REQUEST(439, AT_FDCWD, (i64) "/dev/null", 0, 0));
+  EXPECT(-EINVAL, REQUEST(21, (i64) "/dev/null", 8));
+  printf(
+      "intermediate file, missing directory and null access checks passed\n");
   /* Adapt vromanov/rattle-windows ac1b43c499 test/faults.h:359-380.
    * A second name must keep its data and read-only attribute. */
   EXPECT(3, REQUEST(2, (i64) "readonly", O_CREAT | O_WRONLY));
