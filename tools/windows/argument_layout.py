@@ -1,6 +1,6 @@
 # Copyright 2026 TOS Network
 # SPDX-License-Identifier: Apache-2.0
-"""Bind the successful argument sizing paths to the linked prestart block."""
+"""Bind the argument sizing and encoding paths to the linked prestart block."""
 
 from struct import unpack_from
 
@@ -52,6 +52,35 @@ BLOCKS = (
             "(2 ^ 32 + 353 - 1198)",
         ),
     ),
+    (1331, ("4531c0e8060000004801442470c3",)),
+    (
+        1345,
+        (
+            "31c00fb7114883c1024189d24181e200fc00004181fa00d800007529",
+            "440fb7114181ea00dc00004181faff030000771581ea00d80000c1e20a428d9412",
+            "argFour",
+            "4883c102",
+        ),
+    ),
+    (
+        1414,
+        (
+            "41ba0100000081fa",
+            "argTwo",
+            "721941ffc281fa",
+            "argThree",
+            "720e41ffc281fa",
+            "argFour",
+            "720341ffc24c01d04d85c0743c4f8d1c104d39cb773c",
+        ),
+    ),
+    (
+        1470,
+        (
+            "41524183fa01741741ffca4189d34180e33f4180cb8047881c10c1ea06ebe3",
+            "415a4c8d1d17000000430a5413ff4188104d01d085d20f854affffffc331c0c300c0e0f0",
+        ),
+    ),
 )
 
 
@@ -89,7 +118,7 @@ def argument_claims(data, index, slots):
 argFetch{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p)
-  → (i : ℕ) → ((353 ≤ i) × (i < 387)) ⊎ ((1042 ≤ i) × (i < 1198))
+  → (i : ℕ) → ((353 ≤ i) × (i < 387)) ⊎ (((1042 ≤ i) × (i < 1198)) ⊎ ((1331 ≤ i) × (i < 1537)))
   → beforeArgs sample{index} p calls (p.base + ({entry} + i)) ≡ source.byte ({entry} + i)
 argFetch{index} room source p d a enough calls i site =
   let kept = startKeeps room loadedImage{index} p sample{index} calls a enough refl in

@@ -10,6 +10,7 @@ from WinLoad.Bytes use File as LoadFile, every
 from WinLoad.Image use Image as LoadImage, Section as LoadSection, Slot as LoadSlot, mayRead, mayWrite, mayExecute, inTable, within
 from WinLoad.Loading use Process as LoadedProcess, Documented, Assumed
 from WinLoad.Parse use isInTable, isWritableCode
+from native.Bool use leb-eq-false_iff
 from std.List use List, [], ◌∷◌
 from std.Bool use not
 from std.Path use sym

@@ -138,7 +138,7 @@ class WinCallTests(unittest.TestCase):
     def test_store_above_stack(self):
         self.reject_startup("top - 64 + 24", "top - 64 + 64", b"`startKeeps`")
 
-    def reject_sizing_byte(self, offset, claim):
+    def reject_argument_byte(self, offset, claim):
         from argument_layout import argument_claims
 
         def changed(data, index, slots):
@@ -152,7 +152,13 @@ class WinCallTests(unittest.TestCase):
         )
 
     def test_string_rounding(self):
-        self.reject_sizing_byte(1049, b"`argBytes0_1042`")
+        self.reject_argument_byte(1049, b"`argBytes0_1042`")
 
     def test_pointer_rounding(self):
-        self.reject_sizing_byte(1087, b"`argBytes0_1071`")
+        self.reject_argument_byte(1087, b"`argBytes0_1071`")
+
+    def test_encoding_width(self):
+        self.reject_argument_byte(1433, b"`argBytes0_1414`")
+
+    def test_encoding_capacity(self):
+        self.reject_argument_byte(1468, b"`argBytes0_1414`")

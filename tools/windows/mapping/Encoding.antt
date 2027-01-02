@@ -1,0 +1,138 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Input to the width loop after surrogate handling, before the trailing NUL.
+-- An isolated surrogate is a valid input to this Windows encoder.
+record ArgPoint : Type 0 where
+  value : ℕ
+  nonzero : 0 < value
+  bounded : value < 1114112
+
+abbrev argTwo : ℕ
+argTwo = 128
+
+abbrev argThree : ℕ
+argThree = 2048
+
+abbrev argFour : ℕ
+argFour = 65536
+
+abbrev argWidth : ℕ → ℕ
+argWidth c = cond (ltb c argTwo) 1
+  (cond (ltb c argThree) 2 (cond (ltb c argFour) 3 4))
+
+abbrev argMeasure : List ArgPoint → ℕ
+argMeasure [] = 1
+argMeasure (c ∷ cs) = argWidth c.value + argMeasure cs
+
+-- Return the destination cursor after writing the terminator, or zero
+-- on the first failed capacity check.
+abbrev argAdvance : List ArgPoint → ℕ → ℕ → ℕ
+argAdvance [] dst limit = cond (leb (dst + 1) limit) (dst + 1) 0
+argAdvance (c ∷ cs) dst limit =
+  let next = dst + argWidth c.value in
+  cond (leb next limit) (argAdvance cs next limit) 0
+
+argMeasuredFits : (cs : List ArgPoint) (dst limit : ℕ)
+  → dst + argMeasure cs ≤ limit
+  → argAdvance cs dst limit ≡ dst + argMeasure cs
+argMeasuredFits [] dst limit room =
+  rw ((leb-eq-true_iff (dst + 1) limit).1 room) refl
+argMeasuredFits (c ∷ cs) dst limit room =
+  let next = dst + argWidth c.value in
+  let fits : next + argMeasure cs ≤ limit = omega in
+  rw ((leb-eq-true_iff next limit).1 (omega only fits))
+    (argMeasuredFits cs next limit fits ∙ omega)
+
+-- A character writes the half-open interval [dst, dst + width).
+-- The byte values are immaterial to preservation.
+abbrev argPut : (ℕ → ℕ) → ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+argPut mem dst width payload q =
+  cond (ltb q dst) (mem q)
+    (cond (ltb q (dst + width)) (payload (q - dst)) (mem q))
+
+argPutOutside : (mem : ℕ → ℕ) (dst width : ℕ) (payload : ℕ → ℕ) (q : ℕ)
+  → (q < dst) ⊎ (dst + width ≤ q)
+  → argPut mem dst width payload q ≡ mem q
+argPutOutside mem dst width payload q (inl low) =
+  rw ((ltb-eq-true_iff q dst).1 low) refl
+argPutOutside mem dst width payload q (inr high) =
+  rw ((ltb-eq-false_iff q dst).1 omega)
+    (rw ((ltb-eq-false_iff q (dst + width)).1 high) refl)
+
+abbrev argWrite : List ArgPoint → ℕ → (ℕ → ℕ) → (ℕ → ℕ → ℕ) → ℕ → ℕ
+argWrite [] dst mem bytes = argPut mem dst 1 (λ _. 0)
+argWrite (c ∷ cs) dst mem bytes =
+  let width = argWidth c.value in
+  argWrite cs (dst + width) (argPut mem dst width (bytes c.value)) bytes
+
+argWriteOutside : (cs : List ArgPoint) (dst : ℕ) (mem : ℕ → ℕ) (bytes : ℕ → ℕ → ℕ) (q : ℕ)
+  → (q < dst) ⊎ (dst + argMeasure cs ≤ q)
+  → argWrite cs dst mem bytes q ≡ mem q
+argWriteOutside [] dst mem bytes q outside =
+  argPutOutside mem dst 1 (λ _. 0) q outside
+argWriteOutside (c ∷ cs) dst mem bytes q outside =
+  let width = argWidth c.value in
+  let next = argPut mem dst width (bytes c.value) in
+  argWriteOutside cs (dst + width) next bytes q omega
+    ∙ argPutOutside mem dst width (bytes c.value) q omega
+
+argConversion : (base n size used : ℕ) (cs : List ArgPoint)
+  → base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+  → used + argMeasure cs ≤ size + 1
+  → let dst = argFirst base n size + used in
+    let limit = base + argTotal n size - argSlack in
+    (argAdvance cs dst limit ≡ dst + argMeasure cs)
+      × (dst + argMeasure cs ≤ limit)
+      × ((mem : ℕ → ℕ) (bytes : ℕ → ℕ → ℕ) (q : ℕ)
+          → (q < argFirst base n size) ⊎ (limit ≤ q)
+          → argWrite cs dst mem bytes q ≡ mem q)
+argConversion base n size used cs aligned fits valid =
+  let dst = argFirst base n size + used in
+  let limit = base + argTotal n size - argSlack in
+  let place = argPlacement base n size aligned fits in
+  let bound = place.7 (used + argMeasure cs) valid in
+  let room : dst + argMeasure cs ≤ limit = omega only bound in
+  (argMeasuredFits cs dst limit room, room,
+    λ mem bytes q outside. argWriteOutside cs dst mem bytes q (omega only (outside, room)))
+
+argTerminated : (cs : List ArgPoint) (dst : ℕ) (mem : ℕ → ℕ) (bytes : ℕ → ℕ → ℕ)
+  → argWrite cs dst mem bytes (dst + argMeasure cs - 1) ≡ 0
+argTerminated [] dst mem bytes =
+  rw ((ltb-eq-false_iff (dst + 1 - 1) dst).1 omega)
+    (rw ((ltb-eq-true_iff (dst + 1 - 1) (dst + 1)).1 omega) refl)
+argTerminated (c ∷ cs) dst mem bytes =
+  let width = argWidth c.value in
+  let same : dst + argMeasure (c ∷ cs) - 1 ≡ dst + width + argMeasure cs - 1 = omega in
+  rw same (argTerminated cs (dst + width) (argPut mem dst width (bytes c.value)) bytes)
+
+abbrev argPair : ℕ → ℕ → ℕ
+argPair hi lo = 1024 * (hi - 55296) + (lo - 56320) + argFour
+
+argPaired : (hi lo : ℕ) → 55296 ≤ hi → hi < 56320 → 56320 ≤ lo → lo < 57344
+  → (65536 ≤ argPair hi lo) × (argPair hi lo < 1114112) × (argWidth (argPair hi lo) ≡ 4)
+argPaired hi lo a b c d =
+  let cp = argPair hi lo in
+  (omega, omega,
+    rw ((ltb-eq-false_iff cp argTwo).1 omega)
+      (rw ((ltb-eq-false_iff cp argThree).1 omega)
+        (rw ((ltb-eq-false_iff cp argFour).1 omega) refl)))
+
+argUnpaired : (cp : ℕ) → 55296 ≤ cp → cp < 57344 → argWidth cp ≡ 3
+argUnpaired cp a b =
+  rw ((ltb-eq-false_iff cp argTwo).1 omega)
+    (rw ((ltb-eq-false_iff cp argThree).1 omega)
+      (rw ((ltb-eq-true_iff cp argFour).1 omega) refl))
+
+argMeasuredShort : (cs : List ArgPoint) (dst limit : ℕ)
+  → limit < dst + argMeasure cs
+  → argAdvance cs dst limit ≡ 0
+argMeasuredShort [] dst limit short =
+  rw ((leb-eq-false_iff (dst + 1) limit).1 short) refl
+argMeasuredShort (c ∷ cs) dst limit short =
+  rw (argMeasuredShort cs (dst + argWidth c.value) limit omega)
+    (split (leb (dst + argWidth c.value) limit))
+  where
+    split : (ok : Bool) → ◌≡◌ {A = ℕ} (cond ok 0 0) 0
+    split false = refl
+    split true = refl
