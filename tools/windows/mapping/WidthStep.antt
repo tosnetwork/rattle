@@ -1,0 +1,211 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Offsets relative to entry + 1414. Require the complete instruction
+-- template before using the fixed-register projection below.
+abbrev widthCode : List ℕ
+widthCode =
+  [ 0x41, 0xba, 1, 0, 0, 0,
+    0x81, 0xfa, 128, 0, 0, 0, 0x72, 25, 0x41, 0xff, 0xc2,
+    0x81, 0xfa, 0, 8, 0, 0, 0x72, 14, 0x41, 0xff, 0xc2,
+    0x81, 0xfa, 0, 0, 1, 0, 0x72, 3, 0x41, 0xff, 0xc2,
+    0x4c, 0x01, 0xd0,
+    0x4d, 0x85, 0xc0, 0x74, 60,
+    0x4f, 0x8d, 0x1c, 0x10, 0x4d, 0x39, 0xcb, 0x77, 60 ]
+
+-- MOV R10D,imm32 and INC R10D zero-extend. JB consumes unsigned
+-- CMP carry. All three rel8 fields are positive in this template.
+abbrev widthInc : ℕ → ℕ
+widthInc n = (n + 1) % 2 ^ 32
+
+abbrev widthPath : List ℕ → ℕ → ℕ × ℕ
+widthPath code rdx =
+  let byte : ℕ → ℕ = λ i. get_or code i 0 in
+  let edx = rdx % 2 ^ 32 in
+  let a = readWord 4 2 byte in
+  let b = widthInc a in
+  let c = widthInc b in
+  cond (ltb edx (readWord 4 8 byte)) (14 + byte 13, a)
+    (cond (ltb edx (readWord 4 19 byte)) (25 + byte 24, b)
+      (cond (ltb edx (readWord 4 30 byte)) (36 + byte 35, c) (39, widthInc c)))
+
+widthJoin : (value : ℕ) → value < 1114112
+  → widthPath widthCode value ≡ (39, argWidth value)
+unfolding readWord
+widthJoin value bounded =
+  let exact : value % 2 ^ 32 ≡ value = omega in
+  rw exact (split (ltb value argTwo) (ltb value argThree) (ltb value argFour))
+  where
+    split : (a b c : Bool)
+      → ◌≡◌ {A = ℕ × ℕ} (cond a (39, 1) (cond b (39, 2) (cond c (39, 3) (39, 4))))
+        (39, cond a 1 (cond b 2 (cond c 3 4)))
+    split true _ _ = refl
+    split false true _ = refl
+    split false false true = refl
+    split false false false = refl
+
+-- The ADD at the common target consumes the zero-extended width.
+abbrev widthResult : List ℕ → ℕ → ℕ → ℕ × ℕ × ℕ
+widthResult code value acc =
+  let path = widthPath code value in
+  (path.0 + 3, path.1, encodeWrap (acc + path.1))
+
+widthStep : (code : List ℕ) (value acc : ℕ)
+  → code ≡ widthCode → value < 1114112 → acc + 4 < 2 ^ 64
+  → widthResult code value acc ≡ (42, argWidth value, acc + argWidth value)
+widthStep code value acc fixed bounded room =
+  let fits : encodeWrap (acc + argWidth value) ≡ acc + argWidth value =
+    omega only (room, encodeWidth value) in
+  rw (fixed, widthJoin value bounded, fits) refl
+
+-- Relative PC after TEST/JZ, LEA and CMP/JA. Zero R8 skips both
+-- the capacity comparison and the write. JA compares unsigned addresses.
+abbrev widthGuard : List ℕ → ℕ → ℕ → ℕ → ℕ
+widthGuard code dst limit width =
+  let next = encodeWrap (dst + width) in
+  cond (eqb (bit_and dst dst) 0) (47 + get_or code 46 0)
+    (cond (ltb limit next) (56 + get_or code 55 0) 56)
+
+widthCountOnly : (code : List ℕ) (limit width : ℕ)
+  → code ≡ widthCode → widthGuard code 0 limit width ≡ 107
+widthCountOnly code limit width fixed = rw fixed refl
+
+widthCapacity : (code : List ℕ) (dst limit width : ℕ)
+  → code ≡ widthCode → 0 < dst
+  → widthGuard code dst limit width ≡ cond (leb (encodeWrap (dst + width)) limit) 56 116
+widthCapacity code dst limit width fixed pos =
+  rw (fixed, bit_and_self dst, (eqb-eq-false_iff dst 0).1 (λ h. omega))
+    (decision (encodeWrap (dst + width)) limit)
+  where
+    decision : (next end : ℕ) → ◌≡◌ {A = ℕ} (cond (ltb end next) 116 56) (cond (leb next end) 56 116)
+    decision next end = split (leb next end) refl
+      where
+        split : (ok : Bool) → leb next end ≡ ok → ◌≡◌ {A = ℕ} (cond (ltb end next) 116 56) (cond ok 56 116)
+        split true h = rw ((ltb-eq-false_iff end next).1 ((leb-eq-true_iff next end).0 h)) refl
+        split false h = rw ((ltb-eq-true_iff end next).1 ((leb-eq-false_iff next end).0 h)) refl
+
+-- Repeat the width block at each reachable guard. If the current
+-- character fits, its writes precede the next fetch. Otherwise there
+-- is no obligation to execute later characters or the NUL.
+abbrev widthTrace : ((ℕ → ℕ) → List ℕ) → List ArgPoint → ℕ → ℕ → ℕ → (ℕ → ℕ) → Type 0
+widthTrace fetch [] dst limit acc mem =
+  (widthResult (fetch mem) 0 acc ≡ (42, 1, acc + 1))
+    × (widthGuard (fetch mem) dst limit 1 ≡ cond (leb (encodeWrap (dst + 1)) limit) 56 116)
+widthTrace fetch (c ∷ cs) dst limit acc mem =
+  let width = argWidth c.value in
+  let next = encodeWrap (dst + width) in
+  let total = encodeWrap (acc + width) in
+  let written = argPut mem dst width (argPayload c.value) in
+  (widthResult (fetch mem) c.value acc ≡ (42, width, total))
+    × (widthGuard (fetch mem) dst limit width ≡ cond (leb next limit) 56 116)
+    × (next ≤ limit → widthTrace fetch cs next limit total written)
+
+widthRepeat : (fetch : (ℕ → ℕ) → List ℕ) (cs : List ArgPoint)
+  (dst limit acc : ℕ) (mem : ℕ → ℕ)
+  → 0 < dst → acc ≤ dst → dst ≤ limit → limit + 4 < 2 ^ 64
+  → ((later : ℕ → ℕ) → ((q : ℕ) → (q < dst) ⊎ (limit ≤ q) → later q ≡ mem q)
+       → fetch later ≡ widthCode)
+  → widthTrace fetch cs dst limit acc mem
+widthRepeat fetch [] dst limit acc mem pos le lo high stable =
+  let fixed = stable mem (λ q out. refl) in
+  (widthStep (fetch mem) 0 acc fixed omega omega,
+    widthCapacity (fetch mem) dst limit 1 fixed pos)
+widthRepeat fetch (c ∷ cs) dst limit acc mem pos le lo high stable =
+  let width = argWidth c.value in
+  let next = encodeWrap (dst + width) in
+  let total = encodeWrap (acc + width) in
+  let written = argPut mem dst width (argPayload c.value) in
+  let ptr : next ≡ dst + width = omega only (lo, high, encodeWidth c.value) in
+  let count : total ≡ acc + width = omega only (le, lo, high, encodeWidth c.value) in
+  let step = widthStep (fetch mem) c.value acc (stable mem (λ q out. refl)) c.bounded omega in
+  (rw count step, widthCapacity (fetch mem) dst limit width (stable mem (λ q out. refl)) pos,
+    λ valid.
+    widthRepeat fetch cs next limit total written omega omega valid high
+      (λ later kept. stable later (λ q out. kept q omega
+        ∙ argPutOutside mem dst width (argPayload c.value) q omega)))
+
+-- Entry + 1521. The fixed JNZ carries a negative rel32. Project the
+-- next PC up to (but not including) RET on either return path.
+abbrev encodeEndCode : List ℕ
+encodeEndCode = [ 0x85, 0xd2, 0x0f, 0x85, 0x4a, 255, 255, 255, 0xc3, 0x31, 0xc0, 0xc3 ]
+
+abbrev encodeNext : List ℕ → ℕ → ℕ
+encodeNext code rdx =
+  let edx = rdx % 2 ^ 32 in
+  let disp = readWord 4 4 (λ i. get_or code i 0) in
+  cond (eqb (bit_and edx edx) 0) 1529 (1529 + disp - 2 ^ 32)
+
+abbrev encodeFailAx : ℕ → ℕ
+encodeFailAx ax =
+  let eax = ax % 2 ^ 32 in
+  bit_xor eax eax % 2 ^ 32
+
+encodeNextPoint : (code : List ℕ) (edx : ℕ)
+  → code ≡ encodeEndCode → 0 < edx → edx < 2 ^ 32 → encodeNext code edx ≡ 1347
+unfolding readWord
+encodeNextPoint code edx fixed nz small =
+  let exact : edx % 2 ^ 32 ≡ edx = omega in
+  rw (fixed, exact, bit_and_self edx, (eqb-eq-false_iff edx 0).1 (λ h. omega)) refl
+
+abbrev encodeEndPaths : List ℕ → Type 0
+encodeEndPaths code =
+  (code ≡ encodeEndCode)
+    × (encodeNext code 0 ≡ 1529)
+    × ((p : ArgPoint) → (encodeNext code p.value ≡ 1347)
+        × (encodeNext code (argPayload p.value 0) ≡ 1347))
+    × ((ax : ℕ) → encodeFailAx ax ≡ 0)
+
+encodeEnd : (code : List ℕ) → code ≡ encodeEndCode → encodeEndPaths code
+encodeEnd code fixed =
+  (fixed, refl,
+    λ p. (encodeNextPoint code p.value fixed p.nonzero (omega only (p.bounded)),
+      encodeNextPoint code (argPayload p.value 0) fixed (argLeadNonzero p).0
+        (omega only ((argLeadNonzero p).1))),
+    λ ax. ap (◌% (2 ^ 32)) (bit_xor_self (ax % 2 ^ 32)))
+
+-- RSP here is the encoder entry RSP. Its caller's slot is eight
+-- bytes higher. Reserve space for both pops, including the failure
+-- case in which convert discards its own return address.
+abbrev encodeRetSite : List ArgPoint → ℕ → ℕ → ℕ → ℕ
+encodeRetSite cs dst limit entry =
+  cond (leb (dst + argMeasure cs) limit) (entry + 1529) (entry + 1532)
+
+abbrev encodeToConvert : List ArgPoint → StoreCore → ℕ → ℕ → Type 0
+encodeToConvert cs s limit entry =
+  let site = encodeRetSite cs (s.register Store13) limit entry in
+  let done = encodeState cs s limit in
+  let popped = encoderPop done site in
+  encoderReturns done site (entry + 590)
+    × (popped.register StoreAx ≡ convertCount cs (s.register Store13) limit)
+    × (readWord 8 (popped.register StoreSp) popped.bytes
+        ≡ readWord 8 (s.register StoreSp + 8) s.bytes)
+    × convertOutcome cs popped limit (entry + 590) (entry + 1198)
+
+encodeToCaller : (cs : List ArgPoint) (s : StoreCore) (limit entry : ℕ)
+  → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → s.register StoreSp + 16 < 2 ^ 64 → entry + 1532 < 2 ^ 47
+  → (s.register StoreSp + 16 ≤ s.register Store13) ⊎ (limit ≤ s.register StoreSp)
+  → readWord 8 (s.register StoreSp) s.bytes ≡ entry + 590
+  → encodeToConvert cs s limit entry
+encodeToCaller cs s limit entry lo high room user apart back =
+  let dst = s.register Store13 in
+  let sp = s.register StoreSp in
+  let site = encodeRetSite cs dst limit entry in
+  let done = encodeState cs s limit in
+  let popped = encoderPop done site in
+  let saved = encodeSaved cs s limit lo high omega ∙ back in
+  let outer = load_cong 8 (sp + 8) (sp + 8) s.bytes done.bytes
+    (λ i valid. ap (◌% 256) (encodeOutside cs dst limit 0 s.bytes (sp + 8 + i) lo high omega)) in
+  let count = encodeCount cs dst limit s.bytes lo high in
+  let stack : popped.register StoreSp ≡ sp + 8 = refl in
+  (encoderReturn done site (entry + 590) saved omega, count, outer,
+    convertRun cs popped limit (entry + 590) (entry + 1198) count omega omega omega omega)
+
+encodeRetByte : (mem : ℕ → ℕ) (entry : ℕ) (cs : List ArgPoint) (dst limit : ℕ)
+  → mem (entry + 1529) ≡ 0xc3 → mem (entry + 1532) ≡ 0xc3
+  → mem (encodeRetSite cs dst limit entry) ≡ 0xc3
+encodeRetByte mem entry cs dst limit ok bad = split (leb (dst + argMeasure cs) limit)
+  where
+    split : (fits : Bool) → mem (cond fits (entry + 1529) (entry + 1532)) ≡ 0xc3
+    split true = ok
+    split false = bad

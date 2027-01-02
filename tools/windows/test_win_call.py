@@ -375,3 +375,109 @@ class WinCallTests(unittest.TestCase):
             "s.register StoreSp + 7 ≤ s.register Store13",
             b"`encodeSaved`",
         )
+
+    def reject_width(self, offset, value):
+        from argument_layout import width_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return width_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.width_claim", changed),
+            b"Lib.antt:",
+            b"`argWidth0Code`",
+        )
+
+    def test_width_branch(self):
+        self.reject_width(1427, 24)
+
+    def test_width_threshold(self):
+        self.reject_width(1433, 1)
+
+    def test_width_add_size(self):
+        # Clear REX.W, changing the accumulator from RAX to EAX.
+        self.reject_width(1453, 0x44)
+
+    def test_width_join(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "(14 + byte 13, a)",
+            "(14 + byte 13 + 1, a)",
+            b"`widthJoin`",
+            b"TypeMismatch",
+        )
+
+    def test_width_count_skip(self):
+        self.reject_width(1460, 59)
+
+    def test_width_capacity_inclusive(self):
+        # JAE would reject an exact fit. JA accepts it.
+        self.reject_width(1468, 0x73)
+
+    def test_width_capacity_target(self):
+        self.reject_width(1469, 61)
+
+    def test_width_count_target(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "(47 + get_or code 46 0)",
+            "(48 + get_or code 46 0)",
+            b"`widthCountOnly`",
+            b"TypeMismatch",
+        )
+
+    def reject_end(self, offset, value):
+        from argument_layout import end_claim
+
+        def changed(data, index, entry):
+            altered = bytearray(data)
+            self.assertNotEqual(altered[entry + offset], value)
+            altered[entry + offset] = value
+            return end_claim(altered, index, entry)
+
+        self.reject_model(
+            patch("argument_layout.end_claim", changed),
+            b"Lib.antt:",
+            b"`argEnd0Code`",
+        )
+
+    def test_encoder_back_edge(self):
+        self.reject_end(1525, 0x4B)
+
+    def test_encoder_return(self):
+        self.reject_end(1529, 0x90)
+
+    def test_encoder_clear(self):
+        self.reject_end(1530, 0x09)
+
+    def test_encoder_negative_displacement(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "(1529 + disp - 2 ^ 32)",
+            "(1529 + disp - 2 ^ 31)",
+            b"`encodeNextPoint`",
+            b"TypeMismatch",
+        )
+
+    def test_encoder_failure_return(self):
+        self.reject_end(1532, 0x90)
+
+    def test_encoder_outer_overlap(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "s.register StoreSp + 16 ≤ s.register Store13",
+            "s.register StoreSp + 15 ≤ s.register Store13",
+            b"`encodeToCaller`",
+        )
+
+    def test_encoder_saved_target(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "s.bytes ≡ entry + 590",
+            "s.bytes ≡ entry + 591",
+            b"`encodeToCaller`",
+            b"TypeMismatch",
+        )

@@ -188,6 +188,8 @@ argFetch{index} room source p d a enough calls i site =
         ({entry} + i) omega omega
 """
         + table_claims(data, index, entry)
+        + width_claim(data, index, entry)
+        + end_claim(data, index, entry)
     )
 
 
@@ -480,4 +482,93 @@ argLoop{index} room source p d a enough calls s stable {params} span limit pos l
     {params} cs limit (encodeCount cs (s.register Store13) limit s.bytes lo high) omega stack user in
   (run.0, encodeSaved cs s limit lo high saved, encodeSuccessBytes cs s limit high,
     encodeReads s span limit lo high input, run.1)
+"""
+
+
+def width_claim(data, index, entry):
+    """Use the loaded bytes from MOV R10D through the unsigned capacity branch."""
+    pc = entry + 1414
+    raw = data[pc : pc + 56]
+    if len(raw) != 56:
+        raise ValueError("truncated encoder width sequence")
+    source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(56))
+    reads = ", ".join(f"later (p.base + {pc + i})" for i in range(56))
+    proofs = ",\n      ".join(
+        f"kept (p.base + {pc + i}) omega ∙ stable {i} omega"
+        f" ∙ loaded {1414 + i} (inr (inr (omega, omega))) ∙ b{i}"
+        for i in range(56)
+    )
+    return f"""
+argWidth{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] widthCode
+argWidth{index}Code = refl
+
+argWidth{index}Step : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
+  → ((i : ℕ) → i < 56 → mem (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → (cs : List ArgPoint) (dst limit : ℕ)
+  → 0 < dst → dst ≤ limit → limit + 4 < 2 ^ 64
+  → (p.base + {pc + 56} ≤ dst) ⊎ (limit ≤ p.base + {pc})
+  → widthTrace (λ later. [ {reads} ]) cs dst limit 0 mem
+    × ((encodeLoop cs dst limit 0 mem).0 ≡ convertCount cs dst limit)
+argWidth{index}Step room source p d a enough calls mem stable {params} cs dst limit pos lo high apart =
+  let loaded = argFetch{index} room source p d a enough calls in
+  (widthRepeat (λ later. [ {reads} ]) cs dst limit 0 mem pos omega lo high
+    (λ later kept. rw ({proofs}) argWidth{index}Code),
+    encodeCount cs dst limit mem lo high)
+"""
+
+
+def end_claim(data, index, entry):
+    """Fetch the encoder back edge and both returns after modeled output writes."""
+    pc = entry + 1521
+    raw = data[pc : pc + 12]
+    if len(raw) != 12:
+        raise ValueError("truncated encoder return sequence")
+    source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
+    params = " ".join(f"b{i}" for i in range(12))
+    reads = ", ".join(f"after (p.base + {pc + i})" for i in range(12))
+    proofs = ",\n      ".join(
+        f"kept (p.base + {pc + i}) lo high omega ∙ stable {i} omega"
+        f" ∙ loaded {1521 + i} (inr (inr (omega, omega))) ∙ b{i}"
+        for i in range(12)
+    )
+    return f"""
+argEnd{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] encodeEndCode
+argEnd{index}Code = refl
+
+argEnd{index}Paths : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
+  → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (s : StoreCore)
+  → ((i : ℕ) → i < 12 → s.bytes (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
+{source}  → (cs : List ArgPoint) (limit : ℕ)
+  → 0 < s.register Store13 → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → (p.base + {pc + 12} ≤ s.register Store13) ⊎ (limit ≤ p.base + {pc})
+  → s.register StoreSp + 16 < 2 ^ 64 → p.base + {entry} + 1532 < 2 ^ 47
+  → (s.register StoreSp + 16 ≤ s.register Store13) ⊎ (limit ≤ s.register StoreSp)
+  → readWord 8 (s.register StoreSp) s.bytes ≡ p.base + {entry} + 590
+  → let after = (encodeState cs s limit).bytes in
+    encodeEndPaths [ {reads} ]
+    × (after (encodeRetSite cs (s.register Store13) limit (p.base + {entry})) ≡ 0xc3)
+    × encodeToConvert cs s limit (p.base + {entry})
+argEnd{index}Paths room source p d a enough calls s stable {params} cs limit pos lo high apart stack user slots back =
+  let dst = s.register Store13 in
+  let mem = s.bytes in
+  let loaded = argFetch{index} room source p d a enough calls in
+  let kept = encodeOutside cs dst limit 0 mem in
+  let after = (encodeLoop cs dst limit 0 mem).1 in
+  let addr1529 : p.base + {entry} + 1529 ≡ p.base + {pc + 8} = omega in
+  let addr1532 : p.base + {entry} + 1532 ≡ p.base + {pc + 11} = omega in
+  let ok = kept (p.base + {pc + 8}) lo high omega ∙ stable 8 omega
+    ∙ loaded 1529 (inr (inr (omega, omega))) ∙ b8 in
+  let bad = kept (p.base + {pc + 11}) lo high omega ∙ stable 11 omega
+    ∙ loaded 1532 (inr (inr (omega, omega))) ∙ b11 in
+  (encodeEnd [ {reads} ] (rw ({proofs}) argEnd{index}Code),
+    encodeRetByte after (p.base + {entry}) cs dst limit
+      (ap after addr1529 ∙ ok)
+      (ap after addr1532 ∙ bad),
+    encodeToCaller cs s limit (p.base + {entry}) lo high stack user slots back)
 """

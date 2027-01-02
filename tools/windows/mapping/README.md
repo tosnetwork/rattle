@@ -804,3 +804,63 @@ saved return address and suffix code. A successful RET still requires a
 valid saved user address. This summary abstracts the inner instructions,
 scratch stack and volatile registers of encode. The correspondence of
 the linked encoder loop to the summary remains to be proved.
+
+### Linked width, count and capacity instructions
+
+[WidthStep.antt](WidthStep.antt) checks the 56 bytes at entry + 1414
+through the unsigned capacity branch. The fixed instruction sequence starts
+R10D at one. Three unsigned comparisons against 128, 2048 and 65536
+can each skip the remaining increments. The proof reads the immediates
+and jump displacements from the sequence and shows that all paths reach
+the ADD at offset 39 with the expected width. With room for four bytes
+the addition produces the exact new count.
+
+The generated argWidth step uses WinLoad and assumes the bytes still
+match the pre-argument state when encoding starts. If the destination
+range misses the sequence, every completed character write preserves
+the next fetch. The trace includes the first failing capacity check's
+width calculation or, when reached, the terminating NUL's width.
+
+The TEST and JZ projection takes a zero destination to offset 107,
+skipping the write in count-only mode. In write mode the trace projects
+LEA, CMP and JA. A candidate pointer equal to the limit reaches the
+write block at offset 56. A pointer above the limit branches to offset
+116. All offsets here are relative to the start of the width block.
+The write-mode trace uses decoded points and modeled writes. It does
+not execute the code at the branch targets, prove decoding, or account
+for the payload instructions and scratch stack effects.
+
+### Encoder back edge and return sites
+
+The 12 bytes starting at entry + 1521 contain TEST EDX,EDX, a backward
+JNZ, the normal RET and the failure sequence XOR EAX,EAX and RET.
+The argEnd claim checks those bytes in the memory produced by encodeLoop.
+The initial bytes must match the loaded image and the output range must
+miss the sequence. The preservation proof covers partial writes too.
+
+For this fixed sequence, interpreting the negative rel32 gives entry
++ 1347, the next UTF-16 read. Both a nonzero decoded point in count
+mode and its leading payload byte in write mode take that branch.
+A zero EDX reaches the RET at entry + 1529. The failure path at entry
++ 1530 clears the entire count through the 32-bit register write.
+The projection assumes the indicated EDX inputs. It does not establish
+the intervening payload instructions or scratch stack effects.
+
+### Returning from encode to convert
+
+The argEnd claim starts with RSP at the encoder's saved return address.
+It assumes this address is entry + 590, immediately after the call in
+convert. Both eight-byte return slots must be disjoint from the output
+range. The stack must have room for two pops without wrapping.
+
+The model selects entry + 1529 on a fit and entry + 1532 on overflow.
+It checks the selected RET byte in memory after the modeled writes,
+executes the projected RET and proves that RSP advances by eight while
+the count, R13, RDI and memory are preserved. The second saved address
+still has its initial value. The resulting state feeds convertOutcome.
+Success requires a user address in the second slot. Failure discards it.
+
+This composition uses the measured size to select the return site.
+It assumes the initial call frame and the write-mode loop summary.
+Actual CALL setup, stack access permissions, temporary pushes and
+execution of the intervening encoder instructions remain separate.
