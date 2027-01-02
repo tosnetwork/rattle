@@ -409,3 +409,22 @@ class WinCallTests(unittest.TestCase):
             b"`widthJoin`",
             b"TypeMismatch",
         )
+
+    def test_width_count_skip(self):
+        self.reject_width(1460, 59)
+
+    def test_width_capacity_inclusive(self):
+        # JAE would reject an exact fit. JA accepts it.
+        self.reject_width(1468, 0x73)
+
+    def test_width_capacity_target(self):
+        self.reject_width(1469, 61)
+
+    def test_width_count_target(self):
+        self.reject_fragment(
+            "WidthStep.antt",
+            "(47 + get_or code 46 0)",
+            "(48 + get_or code 46 0)",
+            b"`widthCountOnly`",
+            b"TypeMismatch",
+        )

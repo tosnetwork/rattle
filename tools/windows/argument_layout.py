@@ -485,18 +485,18 @@ argLoop{index} room source p d a enough calls s stable {params} span limit pos l
 
 
 def width_claim(data, index, entry):
-    """Use the loaded bytes from MOV R10D through ADD RAX,R10."""
+    """Use the loaded bytes from MOV R10D through the unsigned capacity branch."""
     pc = entry + 1414
-    raw = data[pc : pc + 42]
-    if len(raw) != 42:
+    raw = data[pc : pc + 56]
+    if len(raw) != 56:
         raise ValueError("truncated encoder width sequence")
     source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
-    params = " ".join(f"b{i}" for i in range(42))
-    reads = ", ".join(f"later (p.base + {pc + i})" for i in range(42))
+    params = " ".join(f"b{i}" for i in range(56))
+    reads = ", ".join(f"later (p.base + {pc + i})" for i in range(56))
     proofs = ",\n      ".join(
         f"kept (p.base + {pc + i}) omega ∙ stable {i} omega"
         f" ∙ loaded {1414 + i} (inr (inr (omega, omega))) ∙ b{i}"
-        for i in range(42)
+        for i in range(56)
     )
     return f"""
 argWidth{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, raw))} ] widthCode
@@ -505,16 +505,16 @@ argWidth{index}Code = refl
 argWidth{index}Step : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
-  → ((i : ℕ) → i < 42 → mem (p.base + ({pc} + i))
+  → ((i : ℕ) → i < 56 → mem (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
 {source}  → (cs : List ArgPoint) (dst limit : ℕ)
   → 0 < dst → dst ≤ limit → limit + 4 < 2 ^ 64
-  → (p.base + {pc + 42} ≤ dst) ⊎ (limit ≤ p.base + {pc})
+  → (p.base + {pc + 56} ≤ dst) ⊎ (limit ≤ p.base + {pc})
   → widthTrace (λ later. [ {reads} ]) cs dst limit 0 mem
     × ((encodeLoop cs dst limit 0 mem).0 ≡ convertCount cs dst limit)
 argWidth{index}Step room source p d a enough calls mem stable {params} cs dst limit pos lo high apart =
   let loaded = argFetch{index} room source p d a enough calls in
-  (widthRepeat (λ later. [ {reads} ]) cs dst limit 0 mem omega lo high
+  (widthRepeat (λ later. [ {reads} ]) cs dst limit 0 mem pos omega lo high
     (λ later kept. rw ({proofs}) argWidth{index}Code),
     encodeCount cs dst limit mem lo high)
 """

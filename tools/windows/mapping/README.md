@@ -805,10 +805,10 @@ valid saved user address. This summary abstracts the inner instructions,
 scratch stack and volatile registers of encode. The correspondence of
 the linked encoder loop to the summary remains to be proved.
 
-### Linked width and count instructions
+### Linked width, count and capacity instructions
 
-[WidthStep.antt](WidthStep.antt) checks the 42 bytes at entry + 1414
-through the end of ADD RAX,R10. The fixed instruction sequence starts
+[WidthStep.antt](WidthStep.antt) checks the 56 bytes at entry + 1414
+through the unsigned capacity branch. The fixed instruction sequence starts
 R10D at one. Three unsigned comparisons against 128, 2048 and 65536
 can each skip the remaining increments. The proof reads the immediates
 and jump displacements from the sequence and shows that all paths reach
@@ -820,6 +820,12 @@ match the pre-argument state when encoding starts. If the destination
 range misses the sequence, every completed character write preserves
 the next fetch. The trace includes the first failing capacity check's
 width calculation or, when reached, the terminating NUL's width.
-It takes decoded points and the write-mode capacity guard from the
-loop model. It does not prove decoding, the guard instructions, the
-payload stores or scratch stack effects.
+
+The TEST and JZ projection takes a zero destination to offset 107,
+skipping the write in count-only mode. In write mode the trace projects
+LEA, CMP and JA. A candidate pointer equal to the limit reaches the
+write block at offset 56. A pointer above the limit branches to offset
+116. All offsets here are relative to the start of the width block.
+The write-mode trace uses decoded points and modeled writes. It does
+not execute the code at the branch targets, prove decoding, or account
+for the payload instructions and scratch stack effects.

@@ -9,7 +9,9 @@ widthCode =
     0x81, 0xfa, 128, 0, 0, 0, 0x72, 25, 0x41, 0xff, 0xc2,
     0x81, 0xfa, 0, 8, 0, 0, 0x72, 14, 0x41, 0xff, 0xc2,
     0x81, 0xfa, 0, 0, 1, 0, 0x72, 3, 0x41, 0xff, 0xc2,
-    0x4c, 0x01, 0xd0 ]
+    0x4c, 0x01, 0xd0,
+    0x4d, 0x85, 0xc0, 0x74, 60,
+    0x4f, 0x8d, 0x1c, 0x10, 0x4d, 0x39, 0xcb, 0x77, 60 ]
 
 -- MOV R10D,imm32 and INC R10D zero-extend. JB consumes unsigned
 -- CMP carry. All three rel8 fields are positive in this template.
@@ -56,29 +58,59 @@ widthStep code value acc fixed bounded room =
     omega only (room, encodeWidth value) in
   rw (fixed, widthJoin value bounded, fits) refl
 
+-- Relative PC after TEST/JZ, LEA and CMP/JA. Zero R8 skips both
+-- the capacity comparison and the write. JA compares unsigned addresses.
+abbrev widthGuard : List ℕ → ℕ → ℕ → ℕ → ℕ
+widthGuard code dst limit width =
+  let next = encodeWrap (dst + width) in
+  cond (eqb (bit_and dst dst) 0) (47 + get_or code 46 0)
+    (cond (ltb limit next) (56 + get_or code 55 0) 56)
+
+widthCountOnly : (code : List ℕ) (limit width : ℕ)
+  → code ≡ widthCode → widthGuard code 0 limit width ≡ 107
+widthCountOnly code limit width fixed = rw fixed refl
+
+widthCapacity : (code : List ℕ) (dst limit width : ℕ)
+  → code ≡ widthCode → 0 < dst
+  → widthGuard code dst limit width ≡ cond (leb (encodeWrap (dst + width)) limit) 56 116
+widthCapacity code dst limit width fixed pos =
+  rw (fixed, bit_and_self dst, (eqb-eq-false_iff dst 0).1 (λ h. omega))
+    (decision (encodeWrap (dst + width)) limit)
+  where
+    decision : (next end : ℕ) → ◌≡◌ {A = ℕ} (cond (ltb end next) 116 56) (cond (leb next end) 56 116)
+    decision next end = split (leb next end) refl
+      where
+        split : (ok : Bool) → leb next end ≡ ok → ◌≡◌ {A = ℕ} (cond (ltb end next) 116 56) (cond ok 56 116)
+        split true h = rw ((ltb-eq-false_iff end next).1 ((leb-eq-true_iff next end).0 h)) refl
+        split false h = rw ((ltb-eq-true_iff end next).1 ((leb-eq-false_iff next end).0 h)) refl
+
 -- Repeat the width block at each reachable guard. If the current
 -- character fits, its writes precede the next fetch. Otherwise there
 -- is no obligation to execute later characters or the NUL.
 abbrev widthTrace : ((ℕ → ℕ) → List ℕ) → List ArgPoint → ℕ → ℕ → ℕ → (ℕ → ℕ) → Type 0
 widthTrace fetch [] dst limit acc mem =
-  widthResult (fetch mem) 0 acc ≡ (42, 1, acc + 1)
+  (widthResult (fetch mem) 0 acc ≡ (42, 1, acc + 1))
+    × (widthGuard (fetch mem) dst limit 1 ≡ cond (leb (encodeWrap (dst + 1)) limit) 56 116)
 widthTrace fetch (c ∷ cs) dst limit acc mem =
   let width = argWidth c.value in
   let next = encodeWrap (dst + width) in
   let total = encodeWrap (acc + width) in
   let written = argPut mem dst width (argPayload c.value) in
   (widthResult (fetch mem) c.value acc ≡ (42, width, total))
+    × (widthGuard (fetch mem) dst limit width ≡ cond (leb next limit) 56 116)
     × (next ≤ limit → widthTrace fetch cs next limit total written)
 
 widthRepeat : (fetch : (ℕ → ℕ) → List ℕ) (cs : List ArgPoint)
   (dst limit acc : ℕ) (mem : ℕ → ℕ)
-  → acc ≤ dst → dst ≤ limit → limit + 4 < 2 ^ 64
+  → 0 < dst → acc ≤ dst → dst ≤ limit → limit + 4 < 2 ^ 64
   → ((later : ℕ → ℕ) → ((q : ℕ) → (q < dst) ⊎ (limit ≤ q) → later q ≡ mem q)
        → fetch later ≡ widthCode)
   → widthTrace fetch cs dst limit acc mem
-widthRepeat fetch [] dst limit acc mem le lo high stable =
-  widthStep (fetch mem) 0 acc (stable mem (λ q out. refl)) omega omega
-widthRepeat fetch (c ∷ cs) dst limit acc mem le lo high stable =
+widthRepeat fetch [] dst limit acc mem pos le lo high stable =
+  let fixed = stable mem (λ q out. refl) in
+  (widthStep (fetch mem) 0 acc fixed omega omega,
+    widthCapacity (fetch mem) dst limit 1 fixed pos)
+widthRepeat fetch (c ∷ cs) dst limit acc mem pos le lo high stable =
   let width = argWidth c.value in
   let next = encodeWrap (dst + width) in
   let total = encodeWrap (acc + width) in
@@ -86,7 +118,8 @@ widthRepeat fetch (c ∷ cs) dst limit acc mem le lo high stable =
   let ptr : next ≡ dst + width = omega only (lo, high, encodeWidth c.value) in
   let count : total ≡ acc + width = omega only (le, lo, high, encodeWidth c.value) in
   let step = widthStep (fetch mem) c.value acc (stable mem (λ q out. refl)) c.bounded omega in
-  (rw count step, λ valid.
-    widthRepeat fetch cs next limit total written omega valid high
+  (rw count step, widthCapacity (fetch mem) dst limit width (stable mem (λ q out. refl)) pos,
+    λ valid.
+    widthRepeat fetch cs next limit total written omega omega valid high
       (λ later kept. stable later (λ q out. kept q omega
         ∙ argPutOutside mem dst width (argPayload c.value) q omega)))

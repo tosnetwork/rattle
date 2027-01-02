@@ -12,7 +12,7 @@ from WinLoad.Loading use Process as LoadedProcess, Documented, Assumed
 from WinLoad.Parse use isInTable, isWritableCode
 from native.Bool use leb-eq-false_iff
 from Prim.Native.Nat use bit_or
-from native.Bits use bit_and-eq-zero, bit_or-add-bit_and, bit_and-two-pow-sub-one, bit_and-bit_not-two-pow-sub-one
+from native.Bits use bit_and_self, bit_and-eq-zero, bit_or-add-bit_and, bit_and-two-pow-sub-one, bit_and-bit_not-two-pow-sub-one
 from native.List use get_or, length
 from std.List use List, [], ◌∷◌
 from std.Bool use not
