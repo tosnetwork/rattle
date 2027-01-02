@@ -48,8 +48,6 @@ class WinCallTests(unittest.TestCase):
                 win_call.materialize(source, root / "out")
 
     def reject(self, old, new):
-        if not os.environ.get("WINCALL_FOUNDATION"):
-            self.skipTest("requires WinCall and the linked Dev fixture")
         mount = win_call.mount
 
         def altered(foundation, root):
@@ -60,9 +58,16 @@ class WinCallTests(unittest.TestCase):
             file.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
             return imports
 
+        self.reject_model(
+            patch("win_call.mount", altered), b"ExitBridge.antt:", b"`bind`"
+        )
+
+    def reject_model(self, mutation, module, claim):
+        if not os.environ.get("WINCALL_FOUNDATION"):
+            self.skipTest("requires WinCall and the linked Dev fixture")
         capture = partial(subprocess.run, capture_output=True, timeout=300)
         with (
-            patch("win_call.mount", altered),
+            mutation,
             patch("check_mapping.subprocess.run", capture),
             self.assertRaises(subprocess.CalledProcessError) as error,
         ):
@@ -74,9 +79,9 @@ class WinCallTests(unittest.TestCase):
                 win_call=Path(os.environ["WINCALL_FOUNDATION"]),
             )
         output = error.exception.stdout + error.exception.stderr
-        self.assertIn(b"ExitBridge.antt:", output)
+        self.assertIn(module, output)
         self.assertIn(b"TypeMismatch", output)
-        self.assertIn(b"`bind`", output)
+        self.assertIn(claim, output)
 
     def test_wrong_slot(self):
         self.reject("table + 8 * 54", "table + 8 * 53")
@@ -86,3 +91,27 @@ class WinCallTests(unittest.TestCase):
 
     def test_wrong_return(self):
         self.reject("returnAddress P t x ≡ back", "returnAddress P t x ≡ back + 1")
+
+    def test_writable_code(self):
+        from win_load import projection
+
+        def changed(data, index, slots):
+            model = projection(data, index, slots)
+            self.assertIn("flags = 1610612768", model)
+            return model.replace("flags = 1610612768", "flags = 3758096416")
+
+        self.reject_model(
+            patch("win_load.projection", changed), b"Lib.antt:", b"`loadProfile0`"
+        )
+
+    def test_redirected_target(self):
+        from win_load import application
+
+        def changed(*args):
+            model = application(*args)
+            self.assertEqual(model.count("p.target loadedExit0"), 1)
+            return model.replace("p.target loadedExit0", "p.target loadedExit0 + 1")
+
+        self.reject_model(
+            patch("win_load.application", changed), b"Lib.antt:", b"`loadedRequest0`"
+        )

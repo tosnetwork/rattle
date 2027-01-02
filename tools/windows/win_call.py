@@ -73,6 +73,7 @@ def mount(foundation, output):
             config["mounts"]["WinUser"] = "../../../" + user
         manifest.write_text(json.dumps(config), encoding="utf-8")
     mapping["mounts"].update(
+        WinLoad="win-model/win-load/antt",
         WinCall="win-model/win-call/antt",
         WinUser=user,
         X86="x86-model/x86/antt",
@@ -82,4 +83,10 @@ def mount(foundation, output):
         Path(__file__).parent / "mapping/ExitBridge.antt",
         output / "src/ExitBridge.antt",
     )
-    return "mod ExitBridge\nfrom WindowsMapping.ExitBridge use Bound, bind\n"
+    from win_load import IMPORTS
+
+    shutil.copyfile(
+        Path(__file__).parent / "mapping/LoadBridge.antt",
+        output / "src/LoadBridge.antt",
+    )
+    return IMPORTS + "mod ExitBridge\nfrom WindowsMapping.ExitBridge use Bound, bind\n"

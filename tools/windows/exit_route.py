@@ -69,7 +69,8 @@ def route(
         rax = f"frameAx {run}"
         ax_proof = f"frame_ax {run} ran ∙ baselineValue{index}"
         keep = f"stack_byte {args} (b + i) omega omega"
-        parameters = "(m : ℕ → ℕ) (s bp ax limit : ℕ) (file replacement : ℕ → ℕ)"
+        state = "(m : ℕ → ℕ) (s bp ax limit : ℕ)"
+        state_names = "m s bp ax limit"
         binders = "m s bp ax limit file replacement fits low room word separate bound mapped bytes"
         image = f"(load sample{index} file 0)"
         resolved = f"(resolve sample{index} {image} replacement)"
@@ -100,7 +101,8 @@ def route(
         value = unpack_from("<I", data, main + 1)[0]
         args = f"s b {call} {back} {main} {value}"
         _, inputs, names = fetch_inputs(data, index, call, main)
-        parameters = "(s : Core) (file replacement : ℕ → ℕ)"
+        state = "(s : Core)"
+        state_names = "s"
         binders = f"s file replacement {names} bound"
         image = f"(load sample{index} file 0)"
         resolved = f"(resolve sample{index} {image} replacement)"
@@ -132,9 +134,11 @@ def route(
     # The fixed dispatch entry supplies R15 before branch selection.
     handler = range(dispatch + 1612, dispatch + 1628)
     entry = dispatch_entry.sites(dispatch)
+    parameters = state + " (file replacement : ℕ → ℕ)"
+    file_premises = file_binders = ""
     for k, address in enumerate([*sites, *handler, *entry]):
-        premise += f"\n  → file {address} ≡ {data[address]}"
-        binders += f" x{k}"
+        file_premises += f"\n  → file {address} ≡ {data[address]}"
+        file_binders += f" x{k}"
     reads = ",\n        ".join(
         f"readExit {address} omega omega ∙ x{k}" for k, address in enumerate(sites)
     )
@@ -171,7 +175,7 @@ def route(
             f"\n    × (permittedExit ({target}).1.0 ({regs}).1.1 {observed} ≡ true)"
         )
         evidence = f", ap (λ c. permittedExit c.1.0 ({regs}).1.1 {observed}) decoded ∙ ap (λ r. permittedExit 18446744073709551615 r.1.1 {observed}) transfer ∙ observedExit"
-    return f"""
+    prefix = f"""
 {dispatch_entry.projection(index, dispatch, iat)}
 {dispatch_spills.projection(data, index, dispatch, iat + slot)}
 abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
@@ -211,10 +215,8 @@ exitWord{index} image replacement =
       let off : {iat + slot} + i - sample{index}.imports ≡ 448 + i = omega in
       rw ((ltb-eq-false_iff ({iat + slot} + i) sample{index}.imports).1 omega, off) refl
 
-exitRequest{index} : (b : ℕ) {parameters}
-{premise}
-  → spillFile{index} file → branchFile{index} file
-  → {guard_claim}(({regs}).0 ≡ true)
+"""
+    facts = f"""{guard_claim}(({regs}).0 ≡ true)
     × branchTrace{index} {memory} b ({regs}).1.0
     × (({regs}).1.1 ≡ contractExpected)
     × ({setup} ≡ (true, b + sample{index}.imports))
@@ -242,8 +244,37 @@ exitRequest{index} : (b : ℕ) {parameters}
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
     × ({target} ≡ (true, (18446744073709551615, {slot})))
-    × (({result}) % 4294967296 ≡ contractExpected){ending}
-exitRequest{index} b {binders} spills branches =
+    × (({result}) % 4294967296 ≡ contractExpected){ending}"""
+    loaded = ""
+    if win_call:
+        from win_load import application
+
+        prefix += f"""abbrev exitFacts{index} : (b : ℕ) {parameters} → Type 1
+exitFacts{index} b {state_names} file replacement =
+    {facts}
+
+"""
+        facts = f"exitFacts{index} b {state_names} file replacement"
+        loaded = application(
+            data,
+            index,
+            baseline,
+            call,
+            main,
+            iat + slot,
+            state,
+            state_names,
+            before,
+            file_premises,
+            file_binders,
+        )
+    return (
+        prefix
+        + f"""exitRequest{index} : (b : ℕ) {parameters}
+{premise}{file_premises}
+  → spillFile{index} file → branchFile{index} file
+  → {facts}
+exitRequest{index} b {binders}{file_binders} spills branches =
   let code : {result} ≡ 3 = {proof} in
 {execution}  let returned : {rax} ≡ 3 = {ax_proof} in
   let transfer : {regs} ≡ (true, ({selector}, 3)) =
@@ -286,5 +317,6 @@ exitRequest{index} b {binders} spills branches =
        space layout.1 omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord){finish_push}),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
-   omega, importWord, decoded, rw code refl{evidence}){where}
+   omega, importWord, decoded, rw code refl{evidence}){where}{loaded}
 """
+    )
