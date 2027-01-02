@@ -138,20 +138,43 @@ def application(
         args = f"room loaded.1 separate {mapped} {inputs} {bound}"
     return f"""
 
-loadedRequest{index} : (reserve : ℕ) (source : LoadFile) (p : LoadedProcess) {state}
-  → Documented source loadedImage{index} p → Assumed reserve loadedImage{index} p
-  → let b = p.base in
+abbrev afterStartup{index} : (source : LoadFile) (p : LoadedProcess) {state} (mem : ℕ → ℕ) → Type 1
+afterStartup{index} source p {state_names} mem =
+    let b = p.base in
     let file = source.byte in
     let replacement = replacementAt p sample{index}.imports in
     ((i : ℕ) → sample{index}.text ≤ i → i < sample{index}.writable
-      → {before} (b + i) ≡ p.memory.byte (b + i))
-  → ((i : ℕ) → i < 8 → {before} (b + ({slot} + i)) ≡ p.memory.byte (b + ({slot} + i)))
+      → {before} (b + i) ≡ mem (b + i))
+  → ((i : ℕ) → i < 8 → {before} (b + ({slot} + i)) ≡ mem (b + ({slot} + i)))
   → {requirements}{file_premises}
   → spillFile{index} file → branchFile{index} file
   → (readWord 8 448 replacement ≡ p.target loadedExit{index})
     × exitFacts{index} b {state_names} file replacement
+
+loadedRequest{index} : (reserve : ℕ) (source : LoadFile) (p : LoadedProcess) {state}
+  → Documented source loadedImage{index} p → Assumed reserve loadedImage{index} p
+  → afterStartup{index} source p {state_names} p.memory.byte
 loadedRequest{index} reserve source p {state_names} d a kept iat {names}{file_binders} spills branches =
   let loaded = loadEntry{index} reserve source p d a in
   (loaded.4, exitRequest{index} p.base {state_names} source.byte (replacementAt p sample{index}.imports)
     {args}{file_binders} spills branches)
+
+startedRequest{index} : (reserve : ℕ) (source : LoadFile) (p : LoadedProcess) {state}
+  → Documented source loadedImage{index} p → Assumed reserve loadedImage{index} p
+  → 215 ≤ reserve → (calls : StartCalls sample{index} p)
+  → tlsSnapshot{index} calls.afterTls (beforeArgs sample{index} p calls) p.base calls.gs calls.raw (startTop p - 64)
+    × afterStartup{index} source p {state_names} (beforeArgs sample{index} p calls)
+startedRequest{index} reserve source p {state_names} d a enough calls =
+  let preserved = startKeeps reserve loadedImage{index} p sample{index} calls a enough refl in
+  let after = afterTlsKeeps reserve loadedImage{index} p sample{index} calls a enough refl in
+  let addr : p.base + sample{index}.imports + 16 ≡ p.base + loadedImage{index}.tableAt = omega in
+  let rebase = λ (q : ℕ). ap (λ t. tls_mem little calls.afterTls t calls.gs calls.raw (startTop p - 64) q) addr in
+  ((λ i valid.
+      (after (p.base + loadedImage{index}.tableAt - 8 + i) (inl (omega, omega))
+         ∙ rebase (p.base + loadedImage{index}.tableAt - 8 + i),
+       after (tls_slot calls.gs calls.raw + i) (inr (omega, omega))
+         ∙ rebase (tls_slot calls.gs calls.raw + i))),
+   λ kept iat. loadedRequest{index} reserve source p {state_names} d a
+    (λ i lo hi. kept i lo hi ∙ preserved i omega (inl omega))
+    (λ i inside. iat i inside ∙ preserved ({slot} + i) omega (inr omega)))
 """

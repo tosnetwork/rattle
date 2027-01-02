@@ -3,6 +3,7 @@
 """Exercise the pinned model loader and mutate WinCall premises."""
 
 import os
+import shutil
 import subprocess
 import unittest
 from functools import partial
@@ -62,7 +63,7 @@ class WinCallTests(unittest.TestCase):
             patch("win_call.mount", altered), b"ExitBridge.antt:", b"`bind`"
         )
 
-    def reject_model(self, mutation, module, claim):
+    def reject_model(self, mutation, module, claim, error_kind=b"TypeMismatch"):
         if not os.environ.get("WINCALL_FOUNDATION"):
             self.skipTest("requires WinCall and the linked Dev fixture")
         capture = partial(subprocess.run, capture_output=True, timeout=300)
@@ -80,7 +81,7 @@ class WinCallTests(unittest.TestCase):
             )
         output = error.exception.stdout + error.exception.stderr
         self.assertIn(module, output)
-        self.assertIn(b"TypeMismatch", output)
+        self.assertIn(error_kind, output)
         self.assertIn(claim, output)
 
     def test_wrong_slot(self):
@@ -115,3 +116,24 @@ class WinCallTests(unittest.TestCase):
         self.reject_model(
             patch("win_load.application", changed), b"Lib.antt:", b"`loadedRequest0`"
         )
+
+    def reject_startup(self, old, new, claim):
+        with TemporaryDirectory() as temp:
+            project = Path(temp) / "mapping"
+            shutil.copytree(check_mapping.PROJECT, project)
+            path = project / "Startup.antt"
+            source = path.read_text(encoding="utf-8")
+            self.assertIn(old, source)
+            path.write_text(source.replace(old, new), encoding="utf-8")
+            self.reject_model(
+                patch("check_mapping.PROJECT", project),
+                b"Lib.antt:",
+                claim,
+                b"TacticRefused",
+            )
+
+    def test_short_entry_stack(self):
+        self.reject_startup("215 ≤ room", "214 ≤ room", b"`startFrame`")
+
+    def test_store_above_stack(self):
+        self.reject_startup("top - 64 + 24", "top - 64 + 64", b"`startKeeps`")

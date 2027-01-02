@@ -526,3 +526,28 @@ byte premises. It assumes startup kept the code and the eight exit slot
 bytes intact up to the fixture call. It does not verify the PE parser,
 derive those startup invariants, or establish that Windows satisfies
 the model for every input.
+
+### Startup stores before argument conversion
+
+For the same WinLoad fixtures, [Startup.antt](Startup.antt) models the
+successful path through entry + 255 in [prestart.S](../runtime/prestart.S).
+It applies four zero stores, pushes the return addresses of TlsAlloc,
+SetErrorMode and VirtualAlloc, applies the two TLS stores and writes the
+string limit at RSP + 88. The checked prefix and CPU blocks specify the
+instructions. The effects are modeled explicitly, without an x64 decoder.
+
+The lowest CALL write starts 200 bytes below the aligned top. Alignment
+can discard 15 bytes. Given 215 bytes of free committed stack on entry,
+WinLoad's stack bounds and separation imply that all eight stack writes
+stay within it and miss the image. The TLS index write changes eight
+bytes just before the IAT. The selected GS slot must be disjoint from
+the Windows stack and the image. Imported calls must preserve the image,
+and the last two must also preserve that slot. The model assumes a
+successful CPU check and allocation and the specified register inputs.
+
+The generated startedRequest proves that the two TLS words survive to
+this point and carries the loaded code and exit slot into the exit proof.
+Preservation from here through argument conversion and runtime startup
+to main remains a premise, as do the later TLS and WinCall conditions.
+The optional suite rejects reducing the entry guarantee to 214 bytes or
+moving the fourth zero store to the aligned top.
