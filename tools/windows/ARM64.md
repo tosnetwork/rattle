@@ -177,6 +177,29 @@ restores the proof and never executes modified code. The parser and
 binding expansion remain trusted. The expression model does not cover
 the LLVM compiler, arbitrary programs, system calls or concurrency.
 
+## Linked branches, loops and calls on ARM64
+
+After the LLVM tool setup, the link job also runs this command once in
+the fresh driver export.
+
+```powershell
+./tools/windows/arm_control.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+```
+
+The [control-flow driver](https://github.com/drussilla/rattle/blob/8d3ca7598c/rattle/windows-arm64/Control.ps1)
+uses the pinned Rust front end built on the ARM64 host. The count sample
+adds 1 through 6 in a loop with a function call, takes the branch for
+21 and returns 42. AnTT compares the first 280 linked program bytes
+with the encoding and checks the result and one output event within
+2048 steps for arbitrary incoming W0 and W1.
+
+The model trusts the message adapter. Native execution checks the exit
+and the exact output `Hello from ARM64 Windows!` followed by LF. The
+wrapper checks the three imports and rejects both a changed encoding and
+a different message event in the certificate. Only the original linked
+program runs. The reference evaluator, parser and native system calls
+remain outside the control-flow proof.
+
 ### Compile the Windows standard library to MIR
 
 The linked driver also checks the seven standard library crates and a

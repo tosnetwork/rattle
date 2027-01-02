@@ -74,10 +74,14 @@ jobs:
         if: env.LINK_DRIVER == 'true'
         shell: pwsh
         run: ./tools/windows/arm_llvm.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
-      - name: Check strict byte arithmetic against MIR and the linked ARM64 image
+      - name: Check strict byte arithmetic against Rattle semantics and the linked ARM64 image
         if: env.LINK_DRIVER == 'true'
         shell: pwsh
         run: ./tools/windows/arm_expression.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
+      - name: Verify ARM64 control flow and compare the native output and exit status
+        if: env.LINK_DRIVER == 'true'
+        shell: pwsh
+        run: ./tools/windows/arm_control.ps1 -Root "$env:RUNNER_TEMP/rt" -Checker $env:CHECKER
       - name: Generate Windows ARM64 compiler driver MIR
         if: env.DRIVER == 'true'
         shell: pwsh
