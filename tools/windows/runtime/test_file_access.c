@@ -115,5 +115,25 @@ int main(void) {
     return 21;
   if (do_read(iat, fd, buf, 1, -1) || calls != 1)
     return 22;
+  /* Compare Linux x64 positioned calls on a valid and an invalid fd. */
+  fd->kind = K_NULL;
+  fd->flags = O_RDWR;
+  struct iovec piece = {buf, 1};
+  const int ids[] = {18, 17, 295, 296, 327, 328};
+  for (int i = 0; i < 6; i++) {
+    int nr = ids[i];
+    for (i64 off = -2; off <= 0; ++off) {
+      struct args io = {{4, nr < 19 ? (i64)buf : (i64)&piece, 1, off}};
+      int invalid = off < 0 && !(nr >= 327 && off == -1);
+      int result = nr == 18 || nr == 296 || nr == 328;
+      if (call_locked(iat, &state, nr, &io) != (invalid ? -EINVAL : result))
+        return 23 + i;
+      io.a[0] = -1;
+      if (call_locked(iat, &state, nr, &io) != (invalid ? -EINVAL : -EBADF))
+        return 29 + i;
+    }
+  }
+  if (calls != 1)
+    return 35;
   return 0;
 }

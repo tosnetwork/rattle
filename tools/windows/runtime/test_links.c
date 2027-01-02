@@ -398,6 +398,33 @@ int main(int argc, char **argv) {
   EXPECT(0, REQUEST(8, 3, 0, 2));
   EXPECT(0, REQUEST(3, 3));
   EXPECT(0, REQUEST(87, (i64) "append"));
+  EXPECT(3, REQUEST(2, (i64) "position", O_CREAT | O_EXCL | O_RDWR));
+  EXPECT(3, REQUEST(1, 3, (i64) "abc", 3));
+  EXPECT(1, REQUEST(8, 3, 1, 0));
+  u8 byte = 'z';
+  struct iovec part = {&byte, 1};
+  const int positioned[] = {18, 17, 295, 296, 327, 328};
+  for (int i = 0; i < 6; i++) {
+    int nr = positioned[i];
+    i64 data = nr < 19 ? (i64)&byte : (i64)&part;
+    EXPECT(-EINVAL, REQUEST(nr, 3, data, 1, -2));
+    if (nr < 327)
+      EXPECT(-EINVAL, REQUEST(nr, 3, data, 1, -1));
+    EXPECT(1, REQUEST(8, 3, 0, 1));
+  }
+  EXPECT(3, REQUEST(17, 3, (i64)buf, 3, 0));
+  buf[3] = 0;
+  if (!same_text(buf, "abc"))
+    return 50;
+  EXPECT(1, REQUEST(327, 3, (i64)&part, 1, -1));
+  EXPECT('b', byte);
+  EXPECT(1, REQUEST(328, 3, (i64)&part, 1, -1));
+  EXPECT(3, REQUEST(8, 3, 0, 1));
+  EXPECT(1, REQUEST(17, 3, (i64)&byte, 1, 2));
+  EXPECT('b', byte);
+  EXPECT(0, REQUEST(3, 3));
+  EXPECT(0, REQUEST(87, (i64) "position"));
+  printf("Windows positioned offsets and vector cursor passed\n");
   /* Both sync forms must still work through the original handle after
    * renaming the file, including the read-only reopen path. */
   EXPECT(3, REQUEST(2, (i64) "sync", O_CREAT | O_WRONLY));
