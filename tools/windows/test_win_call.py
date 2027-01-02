@@ -117,11 +117,11 @@ class WinCallTests(unittest.TestCase):
             patch("win_load.application", changed), b"Lib.antt:", b"`loadedRequest0`"
         )
 
-    def reject_startup(self, old, new, claim):
+    def reject_fragment(self, name, old, new, claim):
         with TemporaryDirectory() as temp:
             project = Path(temp) / "mapping"
             shutil.copytree(check_mapping.PROJECT, project)
-            path = project / "Startup.antt"
+            path = project / name
             source = path.read_text(encoding="utf-8")
             self.assertIn(old, source)
             path.write_text(source.replace(old, new), encoding="utf-8")
@@ -133,10 +133,14 @@ class WinCallTests(unittest.TestCase):
             )
 
     def test_short_entry_stack(self):
-        self.reject_startup("215 ≤ room", "214 ≤ room", b"`startFrame`")
+        self.reject_fragment(
+            "Startup.antt", "215 ≤ room", "214 ≤ room", b"`startFrame`"
+        )
 
     def test_store_above_stack(self):
-        self.reject_startup("top - 64 + 24", "top - 64 + 64", b"`startKeeps`")
+        self.reject_fragment(
+            "Startup.antt", "top - 64 + 24", "top - 64 + 64", b"`startKeeps`"
+        )
 
     def reject_argument_byte(self, offset, claim):
         from argument_layout import argument_claims
@@ -162,3 +166,17 @@ class WinCallTests(unittest.TestCase):
 
     def test_encoding_capacity(self):
         self.reject_argument_byte(1468, b"`argBytes0_1414`")
+
+    def test_extra_path_call(self):
+        self.reject_argument_byte(516, b"`argBytes0_387`")
+
+    def test_env_measure_call(self):
+        self.reject_argument_byte(1017, b"`argBytes0_946`")
+
+    def test_missing_path_budget(self):
+        self.reject_fragment(
+            "Vector.antt",
+            "argCountPath (s ∷ _) = argMeasure s",
+            "argCountPath (s ∷ _) = 0",
+            b"`argBudgetBound`",
+        )

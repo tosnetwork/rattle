@@ -1,0 +1,192 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each list element is one decoded, implicitly terminated string.
+abbrev ArgStrings : Type 0
+ArgStrings = List (List ArgPoint)
+
+abbrev argEntries : ArgStrings → ℕ
+argEntries [] = 0
+argEntries (_ ∷ rest) = 1 + argEntries rest
+
+abbrev argSum : ArgStrings → ℕ
+argSum [] = 0
+argSum (s ∷ rest) = argMeasure s + argSum rest
+
+abbrev argPath : ArgStrings → List ArgPoint
+argPath [] = []
+argPath (s ∷ _) = s
+
+-- Measurement visits the extra path before the environment.
+abbrev argCountPath : ArgStrings → ℕ
+argCountPath [] = 0
+argCountPath (s ∷ _) = argMeasure s
+
+abbrev argBudget : ArgStrings → ArgStrings → ℕ
+argBudget args env = argSum args + argCountPath args + argSum env
+
+-- Conversion instead puts the extra path last, even with no arguments.
+abbrev argUsed : ArgStrings → ArgStrings → ℕ
+argUsed args env = argSum args + argSum env + argMeasure (argPath args)
+
+argBudgetBound : (args env : ArgStrings)
+  → (argBudget args env ≤ argUsed args env) × (argUsed args env ≤ argBudget args env + 1)
+argBudgetBound [] env = (omega, omega)
+argBudgetBound (s ∷ rest) env = (omega, omega)
+
+-- At each convert call the pointer fits before the string region and
+-- the guard succeeds with exactly the next string's destination.
+abbrev argSteps : ArgStrings → ℕ → ℕ → ℕ → ℕ → Type 0
+argSteps [] ptr dst first limit = (ptr ≤ first) × (dst ≤ limit)
+argSteps (s ∷ rest) ptr dst first limit =
+  (ptr + 8 ≤ first) × (first ≤ dst)
+    × (argAdvance s dst limit ≡ dst + argMeasure s)
+    × argSteps rest (ptr + 8) (dst + argMeasure s) first limit
+
+argStepBounds : (items : ArgStrings) (ptr dst first limit : ℕ)
+  → ptr + 8 * argEntries items ≤ first → first ≤ dst → dst + argSum items ≤ limit
+  → argSteps items ptr dst first limit
+argStepBounds [] ptr dst first limit slots start room = (omega, omega)
+argStepBounds (s ∷ rest) ptr dst first limit slots start room =
+  (omega, start, argMeasuredFits s dst limit omega,
+    argStepBounds rest (ptr + 8) (dst + argMeasure s) first limit omega omega omega)
+
+abbrev argBatch : ArgStrings → ℕ → ℕ → (ℕ → ℕ) → (ℕ → ℕ → ℕ) → ℕ → ℕ
+argBatch [] ptr dst mem bytes = mem
+argBatch (s ∷ rest) ptr dst mem bytes =
+  let next = argWrite s dst (put8 mem ptr (little dst)) bytes in
+  argBatch rest (ptr + 8) (dst + argMeasure s) next bytes
+
+argBatchOutside : (items : ArgStrings) (ptr dst : ℕ) (mem : ℕ → ℕ) (bytes : ℕ → ℕ → ℕ) (q : ℕ)
+  → (q < ptr) ⊎ (ptr + 8 * argEntries items ≤ q)
+  → (q < dst) ⊎ (dst + argSum items ≤ q)
+  → argBatch items ptr dst mem bytes q ≡ mem q
+argBatchOutside [] ptr dst mem bytes q slots strings = refl
+argBatchOutside (s ∷ rest) ptr dst mem bytes q slots strings =
+  let saved = put8 mem ptr (little dst) in
+  let next = argWrite s dst saved bytes in
+  argBatchOutside rest (ptr + 8) (dst + argMeasure s) next bytes q omega omega
+    ∙ argWriteOutside s dst saved bytes q omega
+    ∙ put8_outside mem ptr (little dst) q omega
+
+-- Model writes to the allocated block only. The extra path pointer
+-- goes to scratch on the Windows stack and does not consume a slot.
+abbrev argFill : ArgStrings → ArgStrings → ℕ → ℕ → (ℕ → ℕ) → (ℕ → ℕ → ℕ) → ℕ → ℕ
+argFill args env table first mem bytes =
+  let sep = table + 8 + 8 * argEntries args in
+  let tail = sep + 8 + 8 * argEntries env in
+  let m0 = put8 mem table (little (argEntries args)) in
+  let m1 = argBatch args (table + 8) first m0 bytes in
+  let m2 = put8 m1 sep (little 0) in
+  let m3 = argBatch env (sep + 8) (first + argSum args) m2 bytes in
+  let m4 = put8 m3 tail (little 0) in
+  let m5 = put8 m4 (tail + 8) (little 0) in
+  let m6 = put8 m5 (tail + 16) (little 0) in
+  argWrite (argPath args) (first + argSum args + argSum env) m6 bytes
+
+argFillOutside : (args env : ArgStrings) (table first : ℕ) (mem : ℕ → ℕ) (bytes : ℕ → ℕ → ℕ) (q : ℕ)
+  → (q < table) ⊎ (table + argWords (argEntries args + argEntries env) ≤ q)
+  → (q < first) ⊎ (first + argUsed args env ≤ q)
+  → argFill args env table first mem bytes q ≡ mem q
+argFillOutside args env table first mem bytes q slots strings =
+  let sep = table + 8 + 8 * argEntries args in
+  let tail = sep + 8 + 8 * argEntries env in
+  let m0 = put8 mem table (little (argEntries args)) in
+  let m1 = argBatch args (table + 8) first m0 bytes in
+  let m2 = put8 m1 sep (little 0) in
+  let m3 = argBatch env (sep + 8) (first + argSum args) m2 bytes in
+  let m4 = put8 m3 tail (little 0) in
+  let m5 = put8 m4 (tail + 8) (little 0) in
+  let m6 = put8 m5 (tail + 16) (little 0) in
+  argWriteOutside (argPath args) (first + argSum args + argSum env) m6 bytes q omega
+    ∙ put8_outside m5 (tail + 16) (little 0) q omega
+    ∙ put8_outside m4 (tail + 8) (little 0) q omega
+    ∙ put8_outside m3 tail (little 0) q omega
+    ∙ argBatchOutside env (sep + 8) (first + argSum args) m2 bytes q omega omega
+    ∙ put8_outside m1 sep (little 0) q omega
+    ∙ argBatchOutside args (table + 8) first m0 bytes q omega omega
+    ∙ put8_outside mem table (little (argEntries args)) q omega
+
+argVector : (args env : ArgStrings) (base : ℕ)
+  → let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    let limit = base + argTotal n size - argSlack in
+    let sep = table + 8 + 8 * argEntries args in
+    let tail = sep + 8 + 8 * argEntries env in
+    let path = first + argSum args + argSum env in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → argSteps args (table + 8) first first limit
+      × argSteps env (sep + 8) (first + argSum args) first limit
+      × (tail + 24 ≤ first)
+      × (argAdvance (argPath args) path limit ≡ first + argUsed args env)
+      × (first + argUsed args env ≤ limit)
+      × ((mem : ℕ → ℕ) (bytes : ℕ → ℕ → ℕ) (q : ℕ)
+          → (q < table) ⊎ (limit ≤ q)
+          → argFill args env table first mem bytes q ≡ mem q)
+argVector args env base aligned fits =
+  let n = argEntries args + argEntries env in
+  let size = argBudget args env in
+  let first = argFirst base n size in
+  let table = argTable first n in
+  let limit = base + argTotal n size - argSlack in
+  let sep = table + 8 + 8 * argEntries args in
+  let path = first + argSum args + argSum env in
+  let place = argPlacement base n size aligned fits in
+  let slots = place.2 in
+  let room = place.7 (argUsed args env) (argBudgetBound args env).1 in
+  (argStepBounds args (table + 8) first first limit omega omega omega,
+    argStepBounds env (sep + 8) (first + argSum args) first limit omega omega omega,
+    omega, argMeasuredFits (argPath args) path limit omega ∙ omega, room,
+    λ mem bytes q outside. argFillOutside args env table first mem bytes q
+      (omega only (outside, slots, room)) (omega only (outside, slots, room)))
+
+-- Supply the image and TLS preservation required by the startup model
+-- for the allocation stores, assuming disjoint successful allocation.
+argVectorKeeps : (args env : ArgStrings) (base : ℕ) (s : Layout) (image gs raw : ℕ)
+  → let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → ((q : ℕ) → tracked s image gs raw q → (q < base) ⊎ (base + argTotal n size ≤ q))
+    → (mem : ℕ → ℕ) (bytes : ℕ → ℕ → ℕ)
+    → laterAPI s image gs raw mem (argFill args env table first mem bytes)
+argVectorKeeps args env base s image gs raw aligned fits apart mem bytes q cell =
+  let n = argEntries args + argEntries env in
+  let size = argBudget args env in
+  let low = (argPlacement base n size aligned fits).0 in
+  let outside = apart q cell in
+  (argVector args env base aligned fits).5 mem bytes q (omega only (low, outside))
+
+-- At entry + 530 the successful path rounds the cursor plus 9216 down
+-- to a page and subtracts the allocation base and 8192 for RLIMIT_STACK.
+abbrev argHeadroom : ℕ
+argHeadroom = 9216
+
+abbrev argGuard : ℕ
+argGuard = 8192
+
+argStackLimit : (args env : ArgStrings) (base : ℕ)
+  → let n = argEntries args + argEntries env in
+    let size = argBudget args env in
+    let first = argFirst base n size in
+    let table = argTable first n in
+    let cursor = first + argUsed args env in
+    let top = 4096 * ((cursor + argHeadroom) / 4096) in
+    let reported = top - base - argGuard in
+    base % 16 ≡ 0 → base + argTotal n size ≤ 2 ^ 64
+    → (cursor + argHeadroom < 2 ^ 64)
+      × (base + argGuard ≤ top)
+      × (base + reported + argGuard ≡ top)
+      × (top + argGuard ≤ base + argTotal n size)
+      × (table < top)
+argStackLimit args env base aligned fits =
+  let n = argEntries args + argEntries env in
+  let size = argBudget args env in
+  let place = argPlacement base n size aligned fits in
+  let room = (argVector args env base aligned fits).4 in
+  let low = place.0 in
+  let high = place.2 in
+  (omega, omega, omega, omega, omega)

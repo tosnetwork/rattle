@@ -337,6 +337,7 @@ def check(
                     model += (PROJECT / "Startup.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Arguments.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Encoding.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "Vector.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,
