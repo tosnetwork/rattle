@@ -647,3 +647,25 @@ after the modeled allocation writes for any disjoint source span.
 These claims assume the API-supplied span lists and a stable snapshot.
 They do not derive the lists from Windows pointers, guarantee stability
 across external calls or interpret the x64 loads, mask and branches.
+
+### Output bytes for one input span
+
+[Payload.antt](Payload.antt) adapts the byte equations from the
+[core UTF-8 specification](../../../rattle/library/core/specs/Text/Utf8.antt).
+For Unicode scalars these are UTF-8. A lone surrogate uses the same
+three-byte calculation to preserve Windows filenames. Such a sequence
+is outside the scalar UTF-8 specification.
+
+The model expands the continuation loop for each possible width.
+It checks six-bit masks and prefix ORs with native.Bits, and relates
+repeated division by 64 to the shifts in the byte equations. The three
+multi-byte marks come from the same definitions as the linked table
+check. The high-surrogate mask is related to the block test in Utf16.antt.
+
+argSpanEncoding uses the source span and capacity premises to prove the
+read trace, final cursor and each expected byte in the single-string
+write model, including the trailing NUL. This specializes the payload
+function left arbitrary in the separation proofs. It does not derive
+the loop from x64 execution or the final contents of the full pointer
+table. Mutation tests change the continuation mask equation, the byte
+index and the linked four-byte prefix.

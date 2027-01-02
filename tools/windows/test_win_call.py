@@ -197,3 +197,24 @@ class WinCallTests(unittest.TestCase):
             b"`argDecodeEdges`",
             b"TypeMismatch",
         )
+
+    def test_payload_mask(self):
+        self.reject_fragment(
+            "Payload.antt",
+            "argLast n = 128 + n % 64",
+            "argLast n = 128 + n % 32",
+            b"`argTrailEq`",
+            b"TypeMismatch",
+        )
+
+    def test_payload_index(self):
+        self.reject_fragment(
+            "Payload.antt",
+            "get_or (argEmit c (argWidth c)) i 0",
+            "get_or (argEmit c (argWidth c)) (i + 1) 0",
+            b"`argStringCorrect`",
+            b"TypeMismatch",
+        )
+
+    def test_payload_prefix(self):
+        self.reject_argument_byte(1536, b"`argBytes0_1470`")
