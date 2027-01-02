@@ -619,3 +619,22 @@ class WinCallTests(unittest.TestCase):
             b"`liveRun`",
             b"TypeMismatch",
         )
+
+    def test_reader_call_overlap(self):
+        from argument_layout import reader_claim
+
+        def changed(data, index, entry):
+            original = reader_claim(data, index, entry)
+            altered = original.replace(
+                "prior.register StoreSp ≤ span.start",
+                "prior.register StoreSp - 1 ≤ span.start",
+            )
+            self.assertNotEqual(original, altered)
+            return altered
+
+        self.reject_model(
+            patch("argument_layout.reader_claim", changed),
+            b"Lib.antt:",
+            b"`argReader0`",
+            b"TacticRefused",
+        )

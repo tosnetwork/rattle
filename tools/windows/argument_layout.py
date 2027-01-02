@@ -675,7 +675,7 @@ def reader_claim(data, index, entry):
     params = " ".join(f"b{i}" for i in range(67))
     reads = ", ".join(f"later (p.base + {pc + i})" for i in range(67))
     proofs = ",\n      ".join(
-        f"kept (p.base + {pc + i}) omega omega ∙ stable {i} omega"
+        f"kept (p.base + {pc + i}) omega omega ∙ before {i} omega"
         f" ∙ loaded {1347 + i} (inr (inr (omega, omega))) ∙ b{i}"
         for i in range(67)
     )
@@ -685,23 +685,41 @@ argReader{index}Code = refl
 
 argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
-  → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
-  → ((i : ℕ) → i < 67 → mem (p.base + ({pc} + i))
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (prior : StoreCore)
+  → ((i : ℕ) → i < 67 → prior.bytes (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
-{source}  → (span : ArgSpan mem) (sp dst limit : ℕ)
-  → 8 ≤ sp → 0 < dst → dst ≤ limit → limit + 4 < 2 ^ 64
-  → (sp ≤ dst) ⊎ (limit ≤ sp - 8)
-  → (span.end ≤ dst) ⊎ (limit ≤ span.start)
-  → (span.end ≤ sp - 8) ⊎ (sp ≤ span.start)
-  → (p.base + {pc + 67} ≤ dst) ⊎ (limit ≤ p.base + {pc})
-  → (p.base + {pc + 67} ≤ sp - 8) ⊎ (sp ≤ p.base + {pc})
-  → liveReader (λ later. [ {reads} ]) (argDecode span.units) mem span.start span.end sp dst limit 0
-argReader{index} room source p d a enough calls mem stable {params} span sp dst limit
-    space pos lo high apart input slot code scratch =
+{source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
+  → 16 ≤ prior.register StoreSp → prior.register StoreSp + 8 < 2 ^ 64
+  → p.base + {entry} + 1532 < 2 ^ 47
+  → 0 < prior.register Store13 → prior.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → (prior.register StoreSp + 8 ≤ prior.register Store13) ⊎ (limit ≤ prior.register StoreSp - 16)
+  → (span.end ≤ prior.register Store13) ⊎ (limit ≤ span.start)
+  → (span.end ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp ≤ span.start)
+  → (p.base + {pc + 67} ≤ prior.register Store13) ⊎ (limit ≤ p.base + {pc})
+  → (p.base + {pc + 67} ≤ prior.register StoreSp - 16) ⊎ (prior.register StoreSp ≤ p.base + {pc})
+  → let s = encoderEnter prior (p.base + {entry}) in
+    let cs = argDecode span.units in
+    encoderCalls prior (p.base + {entry})
+      × liveReader (λ later. [ {reads} ]) cs s.bytes span.start span.end
+          (s.register StoreSp) (s.register Store13) limit 0
+      × encodeToConvert cs s limit (p.base + {entry})
+argReader{index} room source p d a enough calls prior stable {params} span limit
+    space stack user pos lo high apart input slot code scratch =
   let loaded = argFetch{index} room source p d a enough calls in
-  let trace = readerRun (argDecode span.units) mem span.start span.end span.fits span.byteBound
-    (argDecodeReads span.units mem span.start span.end span.source) in
-  liveRun (λ later. [ {reads} ]) (argDecode span.units) mem mem span.start span.end sp dst limit 0
-    space lo high apart input slot (λ q l h. refl)
-    (λ later kept. rw ({proofs}) argReader{index}Code) trace
+  let s = encoderEnter prior (p.base + {entry}) in
+  let push = encodePush prior (p.base + {entry}) omega user in
+  let sp : s.register StoreSp ≡ prior.register StoreSp - 8 = refl in
+  let dst : s.register Store13 ≡ prior.register Store13 = refl in
+  let before : (i : ℕ) → i < 67 → s.bytes (p.base + ({pc} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)) =
+    λ i valid. push.3 (p.base + ({pc} + i)) omega ∙ stable i valid in
+  let cs = argDecode span.units in
+  let trace = readerRun cs prior.bytes span.start span.end span.fits span.byteBound
+    (argDecodeReads span.units prior.bytes span.start span.end span.source) in
+  (push.0,
+    liveRun (λ later. [ {reads} ]) cs prior.bytes s.bytes span.start span.end
+      (s.register StoreSp) (s.register Store13) limit 0
+      omega lo high omega input omega (λ q l h. push.3 q omega)
+      (λ later kept. rw ({proofs}) argReader{index}Code) trace,
+    encodeToCaller cs s limit (p.base + {entry}) omega lo high omega user omega push.1)
 """

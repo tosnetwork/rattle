@@ -951,8 +951,10 @@ temporary width slot. A successful guard passes that new memory to the
 next step. The failed guard returns zero with the current memory, including
 any completed prefix. It imposes no further read on that path.
 
-The generated claim starts at encoder entry. It requires the input and
-reader block to miss both the output range and the temporary slot.
-The input must already be a valid terminated span at that point. The
-proof models the guarded loop over decoded points. It does not yet join
-the caller's pre-CALL span to encoder entry or prove OS access rights.
+The generated claim starts before the projected CALL. Both the input
+span and the reader block must miss the output range, the pushed return
+address and the temporary width slot. Under these conditions the CALL
+preserves the input and code. The live trace and the return proof use
+the same decoded points and post-CALL state. The input span is supplied
+by the caller. Establishing the RCX binding and OS access rights remains
+separate.
