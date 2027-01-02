@@ -351,3 +351,39 @@ measureMemory site caller entry span room trace fits mem cursor save =
   let actual : (encoderPop (measureAdd resumed) (entry + 1344)).bytes ≡
       stored 8 addr (encodeWrap (readWord 8 addr resumed.bytes + resumed.register StoreAx)) resumed.bytes = refl in
   actual ∙ rw (top, pushed, ax, size) refl
+
+abbrev measureInput : MeasureSite → InputPath
+measureInput measureArg = inputArg
+measureInput measurePath = inputPath
+measureInput measureEnv = inputEnv
+
+abbrev measureCaller : MeasureSite → StoreCore → ℕ → StoreCore
+measureCaller site prior entry = measureReady (measureInput site) prior entry
+
+measurePrepare : (site : MeasureSite) (prior : StoreCore) (entry : ℕ)
+  → prior.register StoreSp + 112 ≤ 2 ^ 64
+  → let caller = measureCaller site prior entry in
+    (caller.register StoreSp ≡ prior.register StoreSp)
+      × (caller.bytes ≡ measureSave site (prior.register StoreSp) (prior.register StoreCx) prior.bytes)
+measurePrepare measureArg prior entry high = (refl, refl)
+measurePrepare measurePath prior entry high = (refl, refl)
+measurePrepare measureEnv prior entry high = (refl, measureSaved prior entry omega)
+
+measurePriorByte : (site : MeasureSite) (prior : StoreCore) (entry : ℕ)
+  → prior.register StoreSp + 112 ≤ 2 ^ 64
+  → (q : ℕ) → (q < prior.register StoreSp + 96) ⊎ (prior.register StoreSp + 104 ≤ q)
+  → (measureCaller site prior entry).bytes q ≡ prior.bytes q
+measurePriorByte site prior entry high q apart =
+  rw (measurePrepare site prior entry high).1
+    (measureSaveKeeps site (prior.register StoreSp) (prior.register StoreCx) prior.bytes q apart)
+
+abbrev measureOriginal : (site : MeasureSite) (prior : StoreCore) (entry : ℕ)
+  → prior.register StoreSp + 112 ≤ 2 ^ 64 → (src : ArgSpan prior.bytes)
+  → (src.end ≤ prior.register StoreSp + 96) ⊎ (prior.register StoreSp + 104 ≤ src.start)
+  → ArgSpan (measureCaller site prior entry).bytes
+measureOriginal site prior entry high src apart =
+  let keep = measurePriorByte site prior entry high in
+  record { units = src.units; start = src.start; end = src.end; fits = src.fits;
+    byteBound = λ q lo hi. rw (keep q omega) (src.byteBound q lo hi);
+    source = argSourceSame src.units prior.bytes (measureCaller site prior entry).bytes
+      src.start src.end src.source (λ q lo hi. keep q omega) }

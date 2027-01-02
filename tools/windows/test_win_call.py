@@ -717,6 +717,15 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.measure_claim", changed), b"Lib.antt:", claim
         )
 
+    def test_measure_index_scale(self):
+        self.reject_measure_byte(970, 0xB6, b"`argMeasure0_967`")
+
+    def test_measure_path_register(self):
+        self.reject_measure_byte(990, 0x0F, b"`argMeasure0_988`")
+
+    def test_measure_cursor_offset(self):
+        self.reject_measure_byte(1015, 88, b"`argMeasure0_1011`")
+
     def test_measure_arg_call(self):
         self.reject_measure_byte(972, 0x64, b"`argMeasure0_971`")
 
