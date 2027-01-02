@@ -134,7 +134,19 @@ The first command downloads the ARM64 UCRT archive from
 [LLVM MinGW 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215),
 checks its pinned SHA256 before extraction and adds its tools to the
 session PATH. It builds the proposal's MIR emitter with ARM64 MSVC Rust,
-then compiles and runs the scalar example with LLVM. Expect exit 42.
+then builds the scalar example with LLVM at O2. Before launching the
+linked PE, arm_llvm_image.ps1 applies the pinned ARM64 machine model to
+the extracted code. LLVM folds this loop into a two-instruction return.
+Starting at the entry without a prior fault or return, the checked
+effect for arbitrary registers, memory and flags sets X0 to 42 and
+returns to X30, preserving all other registers, flags and memory. A
+second equality checks the Windows user model's entry and return.
+Changing the first instruction to return 43 in the extracted copy
+must fail. The original executable must then exit with 42 on Windows.
+
+These checks trust PE extraction and apply to this optimized entry.
+They do not verify the source transformation, unreachable memory
+helpers or the compiler driver itself.
 
 The second command switches the driver session to Arm64Windows in the
 fresh export, without extending Linux-only declarations to Windows.
