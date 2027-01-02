@@ -527,12 +527,46 @@ static i64 convert_path(void **iat, struct state *st, const char *path,
   return (i64)at;
 }
 
+/* Adapted from vromanov/rattle-windows ac1b43c499, emu.c:276-295. */
+typedef u32(API *fn_GetFullPathNameW)(const wchar *, u32, wchar *, wchar **);
+/* Whether `s` starts as a device's name does in some version of Windows: CON
+   (with CONIN$ and CONOUT$), PRN, AUX, NUL, COM, LPT or CLOCK$, in any case. */
+static int starts_as_device(const wchar *s) {
+  for (const char *start = "con\0prn\0aux\0nul\0com\0lpt\0clo\0"; *start;
+       start += 4)
+    if ((s[0] | 0x20) == start[0] && (s[1] | 0x20) == start[1] &&
+        (s[2] | 0x20) == start[2])
+      return 1;
+  return 0;
+}
+/* Ask Windows about the complete name. A bare device and a file with
+ * the same spelling in a directory can resolve differently. Keep explicit
+ * Win32 namespaces (including named pipes) out of this DOS name check. */
+static int is_device(void **iat, struct state *st, const wchar *name, u64 len) {
+  if (len >= 4 && name[0] == '\\' && name[1] == '\\' &&
+      (name[2] == '.' || name[2] == '?') && name[3] == '\\')
+    return 0;
+  u64 last = len;
+  while (last && name[last - 1] != '\\' && name[last - 1] != ':')
+    --last;
+  if (len - last < 3 || !starts_as_device(name + last))
+    return 0;
+  wchar full[32];
+  fn_GetFullPathNameW get =
+      (fn_GetFullPathNameW)file_api(iat, st, "GetFullPathNameW");
+  u32 n = get ? get(name, 32, full, 0) : 0;
+  return n >= 4 && n < 32 && full[0] == '\\' && full[1] == '\\' &&
+         full[2] == '.' && full[3] == '\\';
+}
+
 /* Normalize lookup paths only. The spelling of a symlink target is data. */
 static i64 win_path(void **iat, struct state *st, const char *path,
                     const wchar *base, wchar *out) {
   i64 at = convert_path(iat, st, path, base, out);
   while (at > 3 && out[at - 1] == '\\')
     out[--at] = 0;
+  if (at >= 3 && is_device(iat, st, out, (u64)at))
+    return -EACCES;
   return at;
 }
 
@@ -1520,7 +1554,10 @@ static i64 meta_at(void **iat, struct state *st, i64 dirfd, const char *path,
   if (error)
     return error;
   int relative = base && entry_name(path);
-  i64 len = win_path(iat, st, path, relative ? 0 : base, st->path_a);
+  /* A literal NT child is relative to the retained directory handle.
+   * Probing a bare DOS name would instead ask about the process cwd. */
+  i64 len = relative ? convert_path(iat, st, path, 0, st->path_a)
+                     : win_path(iat, st, path, base, st->path_a);
   if (len < 0)
     return len;
   int may_be_link = (flags & 0x100) != 0; /* AT_SYMLINK_NOFOLLOW */

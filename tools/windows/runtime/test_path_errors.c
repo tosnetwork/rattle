@@ -7,15 +7,11 @@ void window_procedure_entry(void) {}
 static void *iat[256];
 static struct state st;
 static u32 calls, last, reason;
-static i32 API widen(u32 cp, u32 flags, const char *s, i32 n, wchar *out,
-                     i32 room) {
-  i32 i = 0;
-  do {
-    if (i >= room)
-      return 0;
-    out[i] = (u8)s[i];
-  } while (s[i++]);
-  return i;
+static u32 probes;
+static void *API lookup(HANDLE module, const char *name) {
+  if (module == &st && same_text(name, "GetFullPathNameW"))
+    ++probes;
+  return 0; /* Exercise normal lookup when the optional API is absent. */
 }
 static u32 API attrs(const wchar *p) {
   ++calls;
@@ -57,7 +53,8 @@ static i32 API move(const wchar *from, const wchar *to, u32 flags) {
 }
 #define RUN(n, ...) call_locked(iat, &st, n, &(struct args){{__VA_ARGS__}})
 int main(void) {
-  iat[SLOT_MultiByteToWideChar] = widen;
+  st.file_kernel = &st;
+  iat[SLOT_GetProcAddress] = lookup;
   iat[SLOT_GetFileAttributesW] = attrs;
   iat[SLOT_GetLastError] = error;
   iat[SLOT_MoveFileExW] = move;
@@ -90,7 +87,8 @@ int main(void) {
       RUN(269, AT_FDCWD, (i64) "/dev/null", 1) != -EACCES ||
       RUN(439, AT_FDCWD, (i64) "/dev/null", 0, 0) || calls)
     return 9;
-  if (RUN(21, (i64) "/dev/null-other", 0) != -EACCES || calls != 1)
+  if (RUN(21, (i64) "/dev/null-other", 0) != -EACCES || calls != 1 ||
+      probes != 1)
     return 10;
   if (RUN(21, (i64) "/dev/null", 0x100000006ULL) ||
       RUN(269, AT_FDCWD, (i64) "/dev/null", 0x100000004ULL) ||

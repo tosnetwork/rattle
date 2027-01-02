@@ -744,6 +744,17 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### DOS device names on x64
+
+Lookup adapts the [community device check](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L276-L295).
+For candidate final components, the adapter asks GetFullPathNameW about
+the entire path before accessing it. A DOS name resolving to a device
+returns EACCES. Names such as config and nulls remain ordinary files.
+A failed or incomplete query leaves the normal lookup and handle checks
+in place. The probe skips explicit Win32 namespaces, literal NT child names
+relative to a directory handle and the stored text of a symbolic link.
+The separate /dev/null mapping remains available.
+
 ### Path errors and null device access on x64
 
 Following the [community path error translation](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L340-L355),

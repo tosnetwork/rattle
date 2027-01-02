@@ -25,3 +25,5 @@ separate call stack, measured pointer storage and added startup tests.
 The Windows filename converters and directory round-trip test also adapt
 that revision's emu.c and test/faults.h. TOS Network accepts exact-fit
 UTF-16 output and tests malformed input and link target conversion.
+The DOS device-name probe and reserved-name tests adapt the same
+revision's emu.c and test/faults.h to TOS Network's lookup paths.

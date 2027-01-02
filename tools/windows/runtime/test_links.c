@@ -171,6 +171,21 @@ int main(int argc, char **argv) {
   if (!set(key, 0))
     return 43;
   printf("Windows temporary directory mapping and relative open passed\n");
+  /* Adapt vromanov ac1b43c499 test/faults.h:133-143. */
+  const char *devices[] = {"nul", "con", "COM1", "Prn", "aUx", "LPT1"};
+  for (int i = 0; i < 6; i++) {
+    EXPECT(-EACCES, REQUEST(2, (i64)devices[i], O_CREAT | O_TRUNC | O_WRONLY));
+    EXPECT(-EACCES, REQUEST(21, (i64)devices[i], 0));
+  }
+  const char *ordinary_names[] = {"config",    "nulls",     "com",
+                                  "clockwork", "auxiliary", "lptfile"};
+  for (int i = 0; i < 6; i++) {
+    EXPECT(3, REQUEST(2, (i64)ordinary_names[i], O_CREAT | O_EXCL | O_WRONLY));
+    EXPECT(1, REQUEST(1, 3, (i64) "x", 1));
+    EXPECT(0, REQUEST(3, 3));
+    EXPECT(0, REQUEST(87, (i64)ordinary_names[i]));
+  }
+  printf("Windows reserved names and ordinary prefixes passed\n");
   /* Adapt vromanov ac1b43c499 test/faults.h:469-485. */
   const wchar high_name[] = {'a', 0xd800, 'z', 0};
   HANDLE half_file = CALL(fn_CreateFileW, CreateFileW)(
