@@ -8,7 +8,7 @@ from struct import unpack_from
 def frames(data, text, entry, call, dispatch, index):
     get = text + 16
     main = text + 96
-    trap = text + 1744
+    trap = text + 2336
     if not main + 53 <= entry < trap < trap + 3 <= dispatch - 7:
         raise ValueError("unexpected Baseline layout")
     if data[trap : trap + 3] != bytes.fromhex("cc0f0b"):

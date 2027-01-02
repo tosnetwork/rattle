@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 DIGESTS = {
-    "prestart": "69e7d18cec762246adff8c2acdf58e8086c027fce3249053d6d2b6225d87b543",
+    "prestart": "3e144b2a44b8b613a7f4b187a7e872d4aade68ccbfcb1963e79315598d5bb1d5",
     "system_call": "587b02285b0a896046cea62ec1892dec1a327d418a523b8472ecbde56fa13913",
 }
 

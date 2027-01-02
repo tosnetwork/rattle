@@ -18,3 +18,7 @@ a file and integrated the code with the runtime's module cache.
 Descriptor duplication adapts the same project's commit
 c1737e83ec6bf182fc51c9f874b3fb83621aef2b. TOS Network added shared
 buffer cursors, descriptor flags and explicit handle ownership.
+The x64 argument and environment conversion adapts prestart.S from
+vromanov/rattle-windows commit ac1b43c499ade15b2f35260e75e4c4e5426392ba,
+Copyright 2026 vromanov, Apache License 2.0. TOS Network retained the
+separate call stack, measured pointer storage and added startup tests.

@@ -21,6 +21,17 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           python -B -c "from build_runtime import offsets; from pathlib import Path; offsets(Path('port/rattle/compiler/backend/object/src/windows.rt').read_text(encoding='utf-8'),Path('.'))"
+          clang -O2 -Wall -Werror -I. -Iruntime runtime/test_start_strings.c runtime/test_start_strings.S -lshell32 -o start.exe
+          @'
+          import os, subprocess
+          for scenario in range(8):
+              subprocess.run(["./start.exe", str(scenario)], check=True, timeout=30)
+          env = os.environ.copy()
+          for i in range(40):
+              env[f"RATTLE_BIG_{i:02}"] = "一" * 30000
+          subprocess.run(["./start.exe", "8", "猫𝄞"], env=env, check=True, timeout=30)
+          print("Startup arguments, large Windows environment and failures passed")
+          '@ | python -
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_file_access.c -o access.exe
           ./access.exe
           clang -masm=intel -O2 -Wall -Werror -fno-builtin -I. runtime/test_append.c -o append.exe

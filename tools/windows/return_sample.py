@@ -22,7 +22,8 @@ def claims(data, routines, index, *, baseline=False, observed=None):
     iat, width = unpack_from("<II", data, opt + 112 + 12 * 8)
     # The canonical launch sequence calls main, moves RAX to RDI, selects
     # exit_group, reserves the red zone and calls the dispatch LEA.
-    call = start - 7 + 1543
+    # The main call follows 597 bytes of common startup after the pinned prefix.
+    call = start + len(routines[0]) + 597
     if (
         not text + 6
         <= start - 7
