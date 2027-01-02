@@ -1289,3 +1289,21 @@ status and a successful replacement followed by the failure path. This
 connects the two event sequences for the synthetic allocation example.
 It still assumes the call arguments and return values and does not model
 the intervening machine memory as WinUser events.
+
+### WriteFile entry on the diagnostic path
+
+For a handle that reaches the write, argFailure now includes a conditional
+WinCall Starts proof. The linked message at entry +1265 supplies all 66
+bytes. The four-byte indirect call returns to entry +1260. The model
+pushes that address below the original RSP and reads back both the return
+word and the fifth argument. The null pointer at the caller's RSP +32
+is at the callee's RSP +40. The proof checks the target at import slot
+11 and the message after the push, given their separation from that write.
+
+The supplied WinCall moment must agree with the projected bytes, target,
+stack and argument registers. The low DWORD of R8 carries the count and
+R9 addresses the four-byte output at the caller's RSP +64. The caller
+supplies the import name, buffer permissions and separation, stack space,
+control state and noninterference assumptions. This proves entry under
+those conditions. Register execution up to that moment and the WriteFile
+return still require separate proofs.

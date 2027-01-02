@@ -1430,6 +1430,9 @@ argReader{index} room source p d a enough calls prior caller path readable frame
 
 def failure_claim(data, index, entry):
     """Check stderr dispatch and the common exit after either growth failure."""
+    iat = unpack_from("<I", data, 296)[0]
+    write = f"written sp (p.base + {entry + 1260}) (p.base + {iat}) h (p.base + {entry + 1265}) failText"
+    message = ", ".join(f"m (b + {entry + i})" for i in range(1265, 1331))
     blocks = (
         (1198, 9, "failRequest", "mem", ""),
         (1207, 19, "failTests", "returned", "after"),
@@ -1446,6 +1449,12 @@ def failure_claim(data, index, entry):
     return (
         "".join(closed)
         + f"""
+argMessage{index} : (m : ℕ → ℕ) (b : ℕ)
+  → ◌≡◌ {{A = List ℕ}} [ {message} ] failText
+  → bytesAt m (b + {entry + 1265}) 66 ≡ failText
+unfolding bytesAt
+argMessage{index} m b contents = relativeBytes m b {entry + 1265} 66 ∙ contents
+
 argFailure{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
   → 215 ≤ room → (calls : StartCalls sample{index} p)
@@ -1463,6 +1472,10 @@ argFailure{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
           × (failTarget h ≡ 1226
             → (p.base + {entry + 1331} ≤ sp + 32) ⊎ (sp + 40 ≤ p.base + {entry + 1256})
             → {checks[2]} × {checks[3]} × {checks[4]}
+              × (8 ≤ sp → sp % 16 ≡ 0 → p.base + {entry + 1260} < 2 ^ 64
+                → (p.base + {iat + 96} ≤ sp - 8) ⊎ (sp ≤ p.base + {iat + 88})
+                → (p.base + {entry + 1331} ≤ sp - 8) ⊎ (sp ≤ p.base + {entry + 1265})
+                → WriteBound {write})
               × ((done : ℕ → ℕ)
                 → ((i : ℕ) → 936 ≤ i → i < 1265 → done (p.base + ({entry} + i)) ≡ mem (p.base + ({entry} + i)))
                 → {checks[5]} × {checks[6]})))
@@ -1471,6 +1484,13 @@ argFailure{index} room source p d a enough calls {" ".join(params)} mem sp reply
   (growFailed reply new failed, {terms[0]}, λ returned h handle after.
     let effect = failRun returned sp h high in
     ({terms[1]}, effect, λ skip. {terms[7]},
-      λ write apart. ({terms[2]}, {terms[3]}, {terms[4]}, λ done finish. ({terms[5]}, {terms[6]}))))
+      λ write apart.
+        let textBytes : ◌≡◌ {{A = List ℕ}} [ {message.replace("m (b", "(failStore returned sp) (p.base")} ] failText = {terms[4]} in
+        ({terms[2]}, {terms[3]}, textBytes,
+          λ room aligned fits slot clear. writeBind {write.replace("written", "(failStore returned sp)")}
+            room aligned fits handle (λ q lo hi. omega only (lo, hi, slot, room))
+            (λ q lo hi. omega only (lo, hi, clear, room)) effect.8 refl
+            (argMessage{index} (failStore returned sp) p.base textBytes),
+          λ done finish. ({terms[5]}, {terms[6]}))))
 """
     )

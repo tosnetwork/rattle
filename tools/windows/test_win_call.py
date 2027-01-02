@@ -48,7 +48,7 @@ class WinCallTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 win_call.materialize(source, root / "out")
 
-    def reject(self, old, new):
+    def reject(self, old, new, claim=b"`bind`"):
         mount = win_call.mount
 
         def altered(foundation, root):
@@ -59,9 +59,7 @@ class WinCallTests(unittest.TestCase):
             file.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
             return imports
 
-        self.reject_model(
-            patch("win_call.mount", altered), b"ExitBridge.antt:", b"`bind`"
-        )
+        self.reject_model(patch("win_call.mount", altered), b"ExitBridge.antt:", claim)
 
     def reject_model(self, mutation, module, claim, error_kind=b"TypeMismatch"):
         if not os.environ.get("WINCALL_FOUNDATION"):
@@ -84,6 +82,19 @@ class WinCallTests(unittest.TestCase):
         self.assertIn(error_kind, output)
         self.assertIn(claim, output)
 
+    def test_write_slot(self):
+        self.reject("P.imports 11", "P.imports 10", b"`writeBind`")
+
+    def test_write_fifth(self):
+        self.reject(
+            "x.memory) pushed (sp + 32) 8",
+            "x.memory) pushed (sp + 40) 8",
+            b"`writeBind`",
+        )
+
+    def test_write_message(self):
+        self.reject("Gpr.rdx ≡ msg", "Gpr.rdx ≡ msg + 1", b"`writeBind`")
+
     def test_wrong_slot(self):
         self.reject("table + 8 * 54", "table + 8 * 53")
 
@@ -91,7 +102,10 @@ class WinCallTests(unittest.TestCase):
         self.reject("rdx % 4294967296 ≡ code", "rdx % 4294967296 ≡ code + 1")
 
     def test_wrong_return(self):
-        self.reject("returnAddress P t x ≡ back", "returnAddress P t x ≡ back + 1")
+        self.reject(
+            "returnAddress P t x ≡ back)\n\npub bind",
+            "returnAddress P t x ≡ back + 1)\n\npub bind",
+        )
 
     def test_writable_code(self):
         from win_load import projection
