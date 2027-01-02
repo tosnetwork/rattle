@@ -183,6 +183,19 @@ class TestReturn(unittest.TestCase):
             with self.subTest(old=old):
                 self.reject_projection_change(dispatch_entry, old, new, 1, b"exitTls0")
 
+    def test_tls_stack_overlap(self):
+        import dispatch_entry
+
+        # Allow a one-byte overlap at either end of the stack write range.
+        for old, new in (
+            ("tls_slot gs raw + 8 ≤ lo", "tls_slot gs raw + 7 ≤ lo"),
+            ("hi ≤ tls_slot gs raw", "hi ≤ tls_slot gs raw + 1"),
+        ):
+            with self.subTest(old=old):
+                self.reject_projection_change(
+                    dispatch_entry, old, new, 1, b"tlsAcross0"
+                )
+
     def test_spill_outside_frame(self):
         import dispatch_spills
 

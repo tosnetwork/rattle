@@ -421,8 +421,12 @@ image and the TEB slot array lies outside the image. Start with a
 successful TlsAlloc result whose low 32 bits are below 64 and a thread
 block 64 bytes below the aligned top. Assume the eight bytes immediately
 before the IAT and the eight bytes in the selected GS slot agree with
-their post-startup values at dispatch. AnTT uses the two startup stores
-and little-endian loads to recover the index and thread block pointer.
+their post-startup values immediately before the sample call. Require
+the selected GS slot to be outside the Rattle stack write range. The
+index cell is inside the already disjoint image. AnTT proves that the
+caller's push in Dev and O3 or all six Baseline writes preserve both
+ranges through return. The two startup stores and little-endian loads
+then recover the index and thread block pointer at dispatch.
 The dispatcher's TLS read and 448-byte subtraction then determine
 the pre-call RSP. AnTT derives its alignment and room for the push.
 The saved continuation must point to the fallback UD2. Entry RSP is
