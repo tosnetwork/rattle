@@ -966,8 +966,12 @@ includes the return address of convert and the frame's 88-byte offset
 for the limit. The eight-byte read must fit without address wrap.
 
 The projection preserves RCX across both moves and the CALL. The live
-reader uses RCX, R8 and R9 from the resulting state. The limit word and
-OS access permissions remain caller obligations.
+reader uses RCX, R8 and R9 from the resulting state. The limit word
+comes from the caller's RSP + 88. The environment save begins just
+above the word, and the CALL pushes below the old stack pointer.
+When the pointer store also misses all eight bytes, the word survives
+and the new RSP + 96 addresses the original slot. OS access permissions
+and the value initially written to that slot remain caller obligations.
 
 ### Calling convert
 

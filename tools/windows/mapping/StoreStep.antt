@@ -320,3 +320,9 @@ inputKeeps path s entry q room env outside frame fits apart =
   let write = tableEffect (tableReg R13 0) (entry + 573) called omega in
   let kept = (stored_writes 8 (called.register Rdi + 0) (called.register R13) called.bytes).keeps q omega in
   (save, push ∙ save, write.2 q ∙ kept ∙ push ∙ save)
+
+pub inputSp : (path : InputPath) (s : Core) (entry : ℕ)
+  → (inputReady path s entry).register Rsp ≡ s.register Rsp
+inputSp inputArg s entry = refl
+inputSp inputEnv s entry = refl
+inputSp inputPath s entry = refl

@@ -620,7 +620,7 @@ class WinCallTests(unittest.TestCase):
             b"TypeMismatch",
         )
 
-    def reject_reader_overlap(self, old, new):
+    def reject_reader_overlap(self, old, new, kind=b"TacticRefused"):
         from argument_layout import reader_claim
 
         def changed(data, index, entry):
@@ -633,7 +633,7 @@ class WinCallTests(unittest.TestCase):
             patch("argument_layout.reader_claim", changed),
             b"Lib.antt:",
             b"`argReader0`",
-            b"TacticRefused",
+            kind,
         )
 
     def test_reader_call_overlap(self):
@@ -658,6 +658,19 @@ class WinCallTests(unittest.TestCase):
         self.reject_reader_overlap(
             ")).register StoreDi + 8 ≤ p.base",
             ")).register StoreDi + 7 ≤ p.base",
+        )
+
+    def test_input_limit_overlap(self):
+        self.reject_reader_overlap(
+            ")).register StoreDi + 8 ≤ caller.register StoreSp + 88",
+            ")).register StoreDi + 7 ≤ caller.register StoreSp + 88",
+        )
+
+    def test_input_limit_origin(self):
+        self.reject_reader_overlap(
+            "readWord 8 (caller.register StoreSp + 88) caller.bytes",
+            "readWord 8 (caller.register StoreSp + 96) caller.bytes",
+            b"TypeMismatch",
         )
 
     def test_input_arg(self):

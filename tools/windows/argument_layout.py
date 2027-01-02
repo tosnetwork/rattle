@@ -761,7 +761,9 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       ⊎ ((inputCall path caller (p.base + {entry})).register StoreDi + 8 ≤ p.base + {entry + 411})
 {input_source}{setup_source}{source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
   → inputPointer path caller ≡ span.start
-  → readWord 8 (prior.register StoreSp + 96) prior.bytes ≡ limit
+  → readWord 8 (caller.register StoreSp + 88) caller.bytes ≡ limit
+  → ((inputCall path caller (p.base + {entry})).register StoreDi + 8 ≤ caller.register StoreSp + 88)
+      ⊎ (caller.register StoreSp + 96 ≤ (inputCall path caller (p.base + {entry})).register StoreDi)
   → 16 ≤ prior.register StoreSp → prior.register StoreSp + 104 ≤ 2 ^ 64
   → p.base + {entry} + 1532 < 2 ^ 47
   → 0 < prior.register Store13 → prior.register Store13 ≤ limit → limit + 4 < 2 ^ 64
@@ -783,7 +785,7 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       × liveReader (λ later. [ {reads} ]) cs s.bytes (s.register StoreCx) span.end
           (s.register StoreSp) (s.register Store8) (s.register Store9) 0
       × encodeToConvert cs s limit (p.base + {entry})
-argReader{index} room source p d a enough calls prior caller path readable frame origin atCaller env readyFrame returnSlot tableFits ptrSlot {input_params} {setup_params} {params} span limit rcx cap
+argReader{index} room source p d a enough calls prior caller path readable frame origin atCaller env readyFrame returnSlot tableFits ptrSlot {input_params} {setup_params} {params} span limit rcx cap capApart
     space stack user pos lo high apart input slot code scratch =
   let loaded = argFetch{index} room source p d a enough calls in
   let saved = λ (i : ℕ) (low : 411 ≤ i) (high : i < 1414).
@@ -805,7 +807,17 @@ argReader{index} room source p d a enough calls prior caller path readable frame
   let pathRun = inputRun path caller (p.base + {entry}) readable frame omega in
   let rcxValue : prior.register StoreCx ≡ span.start = rw origin (pathRun.2 ∙ rcx) in
   let start = regs.0 ∙ rcxValue in
-  let bound = regs.2 ∙ cap in
+  let readySp = inputSp path caller (p.base + {entry}) in
+  let priorSp : prior.register StoreSp + 8 ≡ caller.register StoreSp = rw origin pathRun.3 in
+  let addr : prior.register StoreSp + 96 ≡ caller.register StoreSp + 88 = omega in
+  let limitKept : (i : ℕ) → i < 8 → prior.bytes (caller.register StoreSp + 88 + i)
+      ≡ caller.bytes (caller.register StoreSp + 88 + i) =
+    λ i valid. rw origin (inputKeeps path caller (p.base + {entry}) (caller.register StoreSp + 88 + i)
+      readable omega omega readyFrame tableFits omega).2 in
+  let word = load_cong 8 (caller.register StoreSp + 88) (caller.register StoreSp + 88)
+    caller.bytes prior.bytes (λ i valid. ap (◌% 256) (limitKept i valid)) in
+  let capValue : readWord 8 (prior.register StoreSp + 96) prior.bytes ≡ limit = rw addr (word ∙ cap) in
+  let bound = regs.2 ∙ capValue in
   let push = encodePush prepared (p.base + {entry}) omega user in
   let sp : s.register StoreSp ≡ prior.register StoreSp - 8 = refl in
   let dst : s.register Store13 ≡ prior.register Store13 = refl in
