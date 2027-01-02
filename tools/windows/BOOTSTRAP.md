@@ -723,6 +723,21 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Replacing names on x64
+
+The runtime checks directory attributes and reparse tags before replacement.
+A directory symlink or junction counts as a link. If
+MoveFileExW denies access to a replacement between existing names of
+the same kind, it retries with [FileRenameInfoEx](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info).
+The runtime never deletes the destination as a separate step. A reader
+holding the old file with delete sharing keeps its original contents.
+The retry requires filesystem support for POSIX replacement. The initial
+path checks cannot exclude concurrent changes by other processes.
+
+The [community directory cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L178-L186)
+exercise empty and nonempty targets. RENAME_NOREPLACE skips the retry.
+Unsupported renameat2 flags return EINVAL.
+
 ### Removing read-only names on x64
 
 After an access-denied result, the runtime opens the name with delete

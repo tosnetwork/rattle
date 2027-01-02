@@ -244,6 +244,7 @@ struct state {
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
   wchar path_b[PATH_UNITS];
+  u64 rename_info[PATH_UNITS / 4 + 4]; /* aligned FILE_RENAME_INFO */
 };
 
 #define O_ACCMODE 3
@@ -1320,6 +1321,78 @@ static i64 remove_denied(void **iat, struct state *st, int dir) {
                      : errno_of(CALL(fn_GetLastError, GetLastError)());
     }
   }
+  CALL(fn_CloseHandle, CloseHandle)(h);
+  return result;
+}
+
+/* A directory symlink or junction is a link for rename. If the tag
+ * cannot be read, refuse the replacement rather than guessing its kind. */
+static i64 rename_directory(void **iat, const wchar *path, u32 attrs) {
+  if (!(attrs & FILE_ATTRIBUTE_DIRECTORY))
+    return 0;
+  if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+    return 1;
+  HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
+      path, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, 0, 3,
+      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0);
+  if (h == INVALID_HANDLE)
+    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  u32 info[2] = {0};
+  i64 result;
+  if (!CALL(fn_GetFileInformationByHandleEx,
+            GetFileInformationByHandleEx)(h, 9, info, sizeof info))
+    result = errno_of(CALL(fn_GetLastError, GetLastError)());
+  else
+    result =
+        (info[0] & FILE_ATTRIBUTE_DIRECTORY) && !leads_on(info[0], info[1]);
+  CALL(fn_CloseHandle, CloseHandle)(h);
+  return result;
+}
+
+/* Adapt vromanov/rattle-windows ac1b43c499. MoveFileExW may replace a
+ * file with a directory, so reject mismatches before asking it to move.
+ * The fallback replaces an existing name in one filesystem operation.
+ * Never unlink the destination first. Both paths are under st->lock. */
+static i64 rename_name(void **iat, struct state *st, int replace, u32 units) {
+  u32 from = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_a);
+  u32 to = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
+  int both = from != 0xffffffffu && to != 0xffffffffu;
+  if (replace && both) {
+    i64 source = rename_directory(iat, st->path_a, from);
+    if (source < 0)
+      return source;
+    i64 target = rename_directory(iat, st->path_b, to);
+    if (target < 0)
+      return target;
+    if (source != target)
+      return source ? -ENOTDIR : -EISDIR;
+  }
+  if (CALL(fn_MoveFileExW, MoveFileExW)(st->path_a, st->path_b, replace | 2))
+    return 0;
+  u32 e = CALL(fn_GetLastError, GetLastError)();
+  if (e != 5 || !replace || !both)
+    return errno_of(e);
+  fn_SetFileInformationByHandle set = (fn_SetFileInformationByHandle)file_api(
+      iat, st, "SetFileInformationByHandle");
+  if (!set)
+    return -EACCES;
+  HANDLE h = CALL(fn_CreateFileW, CreateFileW)(
+      st->path_a, 0x10000 /* DELETE */, FILE_SHARE_ALL, 0, 3,
+      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, 0);
+  if (h == INVALID_HANDLE)
+    return -EACCES;
+  /* x64 FileRenameInfoEx. Replace with POSIX semantics, allowing an
+   * existing read-only destination without clearing its attributes. */
+  u8 *info = (u8 *)st->rename_info;
+  zero(info, 24 + 2 * units);
+  wr32(info, 1 | 2 | ((to & FILE_ATTRIBUTE_READONLY) ? 0x40 : 0));
+  wr32(info + 16, 2 * units);
+  for (u32 i = 0; i <= units; i++)
+    wr16(info + 20 + 2 * i, st->path_b[i]);
+  i64 result = 0;
+  if (!set(h, 22, info, 24 + 2 * units))
+    result =
+        CALL(fn_GetLastError, GetLastError)() == 145 ? -ENOTEMPTY : -EACCES;
   CALL(fn_CloseHandle, CloseHandle)(h);
   return result;
 }
@@ -3059,6 +3132,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
   case 82:
   case 264:
   case 316: { /* rename, renameat, renameat2 */
+    if (nr == 316 && ((u32)A4 & ~1u))
+      return -EINVAL;
     const char *from = (const char *)(nr == 82 ? A0 : A1);
     const char *to = (const char *)(nr == 82 ? A1 : A3);
     const wchar *base_from = nr == 82 ? 0 : dir_base(st, A0, &error);
@@ -3071,10 +3146,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
       return r;
     if ((r = win_path(iat, to, base_to, st->path_b)) < 0)
       return r;
-    u32 replace = (nr == 316 && (A4 & 1)) ? 0 : 1; /* RENAME_NOREPLACE */
-    if (!CALL(fn_MoveFileExW, MoveFileExW)(st->path_a, st->path_b, replace | 2))
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
-    return 0;
+    int replace = nr != 316 || !(A4 & 1); /* RENAME_NOREPLACE */
+    return rename_name(iat, st, replace, (u32)r);
   }
   case 76:
   case 77: { /* truncate, ftruncate */
