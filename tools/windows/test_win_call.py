@@ -349,3 +349,29 @@ class WinCallTests(unittest.TestCase):
             "convertCount cs dst limit = 0",
             b"`convertRun`",
         )
+
+    def test_encode_missing_terminator_count(self):
+        self.reject_fragment(
+            "EncodeLoop.antt",
+            "(encodeWrap (acc + 1), argPut",
+            "(encodeWrap (acc + 1) - 1, argPut",
+            b"`encodeFits`",
+            b"TypeMismatch",
+        )
+
+    def test_encode_partial_count(self):
+        self.reject_fragment(
+            "EncodeLoop.antt",
+            "argPut mem dst 1 (λ _. 0)) (0, mem)",
+            "argPut mem dst 1 (λ _. 0)) (acc, mem)",
+            b"`encodeShort`",
+            b"TypeMismatch",
+        )
+
+    def test_encode_saved_overlap(self):
+        self.reject_fragment(
+            "EncodeLoop.antt",
+            "s.register StoreSp + 8 ≤ s.register Store13",
+            "s.register StoreSp + 7 ≤ s.register Store13",
+            b"`encodeSaved`",
+        )

@@ -338,7 +338,8 @@ def check(
                     step = "Frame" if baseline_return else "Leaf"
                     model = mount_call(win_call, root) + model
                     model = (
-                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult, decodeAdvance, nextDi, advanceDi, nextDiFits, Rsp as StoreSp, convertOK, convertBad, convertSuccess, convertFailure\n"
+                        "from WindowsMapping.Stack use wrap as encodeWrap\n"
+                        f"from WindowsMapping.{step} use Core as StoreCore, Register as StoreReg, Rdi as StoreDi, Rax as StoreAx, R13 as Store13, TableOp, tableReg, tableZero, decodeTable, tableNext, tableStep, tableValue, tableOffset, tableEffect, decodeClear, clearEax, clearResult, decodeAdvance, nextDi, advanceDi, nextDiFits, Rsp as StoreSp, convertOK, convertBad, convertSuccess, convertFailure, set_register as encodeSet\n"
                         "from Prim.Native.Nat use zero, suc\n"
                         "from native.Nat use div-div-eq-div-mul, pow-succ'\n"
                         "from std.Option use some\n" + model
@@ -351,6 +352,7 @@ def check(
                     model += (PROJECT / "Payload.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "Table.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "StoreBridge.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "EncodeLoop.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,

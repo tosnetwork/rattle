@@ -1,0 +1,155 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Write mode only. RAX counts bytes independently of the R8 destination.
+-- The capacity check precedes every write, including the terminating NUL.
+abbrev encodeLoop : List ArgPoint → ℕ → ℕ → ℕ → (ℕ → ℕ) → ℕ × (ℕ → ℕ)
+encodeLoop [] dst limit acc mem =
+  cond (leb (encodeWrap (dst + 1)) limit)
+    (encodeWrap (acc + 1), argPut mem dst 1 (λ _. 0)) (0, mem)
+encodeLoop (c ∷ cs) dst limit acc mem =
+  let width = argWidth c.value in
+  let next = encodeWrap (dst + width) in
+  let total = encodeWrap (acc + width) in
+  let written = argPut mem dst width (argPayload c.value) in
+  cond (leb next limit) (encodeLoop cs next limit total written) (0, mem)
+
+encodeWidth : (value : ℕ) → argWidth value ≤ 4
+encodeWidth value = split (ltb value argTwo) (ltb value argThree) (ltb value argFour)
+  where
+    split : (a b c : Bool) → cond a 1 (cond b 2 (cond c 3 4)) ≤ 4
+    split true _ _ = omega
+    split false true _ = omega
+    split false false true = omega
+    split false false false = omega
+
+encodeFits : (cs : List ArgPoint) (dst limit acc : ℕ) (mem : ℕ → ℕ)
+  → acc ≤ dst → limit + 4 < 2 ^ 64 → dst + argMeasure cs ≤ limit
+  → encodeLoop cs dst limit acc mem ≡ (acc + argMeasure cs, argWrite cs dst mem argPayload)
+encodeFits [] dst limit acc mem le high room =
+  let ptr : encodeWrap (dst + 1) ≡ dst + 1 = omega in
+  let count : encodeWrap (acc + 1) ≡ acc + 1 = omega in
+  rw (ptr, count, (leb-eq-true_iff (dst + 1) limit).1 room) refl
+encodeFits (c ∷ cs) dst limit acc mem le high room =
+  let width = argWidth c.value in
+  let ptr : encodeWrap (dst + width) ≡ dst + width = omega in
+  let count : encodeWrap (acc + width) ≡ acc + width = omega in
+  let total : acc + width + argMeasure cs ≡ acc + argMeasure (c ∷ cs) = omega in
+  let more = encodeFits cs (dst + width) limit (acc + width)
+    (argPut mem dst width (argPayload c.value)) omega high omega in
+  rw (ptr, count, (leb-eq-true_iff (dst + width) limit).1 omega) (rw total at more)
+
+encodeGuard : (next limit : ℕ) (more : ℕ × (ℕ → ℕ)) (mem : ℕ → ℕ)
+  → (next ≤ limit → more.0 ≡ 0)
+  → (cond (leb next limit) more (0, mem)).0 ≡ 0
+encodeGuard next limit more mem later = split (leb next limit) refl
+  where
+    split : (ok : Bool) → leb next limit ≡ ok → (cond ok more (0, mem)).0 ≡ 0
+    split false _ = refl
+    split true h = later ((leb-eq-true_iff next limit).0 h)
+
+encodeShort : (cs : List ArgPoint) (dst limit acc : ℕ) (mem : ℕ → ℕ)
+  → dst ≤ limit → limit + 4 < 2 ^ 64 → limit < dst + argMeasure cs
+  → (encodeLoop cs dst limit acc mem).0 ≡ 0
+encodeShort [] dst limit acc mem lo high short =
+  let ptr : encodeWrap (dst + 1) ≡ dst + 1 = omega in
+  rw (ptr, (leb-eq-false_iff (dst + 1) limit).1 short) refl
+encodeShort (c ∷ cs) dst limit acc mem lo high short =
+  let width = argWidth c.value in
+  let ptr : encodeWrap (dst + width) ≡ dst + width = omega only (lo, high, encodeWidth c.value) in
+  let written = argPut mem dst width (argPayload c.value) in
+  let total = encodeWrap (acc + width) in
+  rw ptr (encodeGuard (dst + width) limit (encodeLoop cs (dst + width) limit total written) mem
+    (λ valid. encodeShort cs (dst + width) limit total written valid high omega))
+
+encodeCount : (cs : List ArgPoint) (dst limit : ℕ) (mem : ℕ → ℕ)
+  → dst ≤ limit → limit + 4 < 2 ^ 64
+  → (encodeLoop cs dst limit 0 mem).0 ≡ convertCount cs dst limit
+encodeCount cs dst limit mem lo high = split (leb (dst + argMeasure cs) limit) refl
+  where
+    split : (ok : Bool) → leb (dst + argMeasure cs) limit ≡ ok
+      → (encodeLoop cs dst limit 0 mem).0 ≡ convertCount cs dst limit
+    split true h =
+      let enough = (leb-eq-true_iff (dst + argMeasure cs) limit).0 h in
+      rw (encodeFits cs dst limit 0 mem omega high enough, argMeasuredFits cs dst limit enough) omega
+    split false h =
+      let short = (leb-eq-false_iff (dst + argMeasure cs) limit).0 h in
+      rw (encodeShort cs dst limit 0 mem lo high short, argMeasuredShort cs dst limit short) omega
+
+-- Failure may leave a prefix, but can never touch a byte beyond the limit.
+encodeKeepsGuard : (next limit : ℕ) (more : ℕ × (ℕ → ℕ)) (mem : ℕ → ℕ) (q : ℕ)
+  → (next ≤ limit → more.1 q ≡ mem q)
+  → (cond (leb next limit) more (0, mem)).1 q ≡ mem q
+encodeKeepsGuard next limit more mem q later = split (leb next limit) refl
+  where
+    split : (ok : Bool) → leb next limit ≡ ok → (cond ok more (0, mem)).1 q ≡ mem q
+    split false _ = refl
+    split true h = later ((leb-eq-true_iff next limit).0 h)
+
+encodeOutside : (cs : List ArgPoint) (dst limit acc : ℕ) (mem : ℕ → ℕ) (q : ℕ)
+  → dst ≤ limit → limit + 4 < 2 ^ 64 → (q < dst) ⊎ (limit ≤ q)
+  → (encodeLoop cs dst limit acc mem).1 q ≡ mem q
+encodeOutside [] dst limit acc mem q lo high out =
+  let ptr : encodeWrap (dst + 1) ≡ dst + 1 = omega in
+  rw ptr (encodeKeepsGuard (dst + 1) limit (encodeWrap (acc + 1), argPut mem dst 1 (λ _. 0)) mem q
+    (λ valid. argPutOutside mem dst 1 (λ _. 0) q omega))
+encodeOutside (c ∷ cs) dst limit acc mem q lo high out =
+  let width = argWidth c.value in
+  let ptr : encodeWrap (dst + width) ≡ dst + width = omega only (lo, high, encodeWidth c.value) in
+  let written = argPut mem dst width (argPayload c.value) in
+  let total = encodeWrap (acc + width) in
+  rw ptr (encodeKeepsGuard (dst + width) limit (encodeLoop cs (dst + width) limit total written) mem q
+    (λ valid. encodeOutside cs (dst + width) limit total written q valid high omega
+      ∙ argPutOutside mem dst width (argPayload c.value) q omega))
+
+-- The call summary projects only the destination, count, output memory
+-- and preserved caller state used by the two convert paths.
+abbrev encodeState : List ArgPoint → StoreCore → ℕ → StoreCore
+encodeState cs s limit =
+  let result = encodeLoop cs (s.register Store13) limit 0 s.bytes in
+  encodeSet StoreAx result.0 (record s { bytes = result.1 })
+
+encodeSuccessBytes : (cs : List ArgPoint) (s : StoreCore) (limit : ℕ)
+  → limit + 4 < 2 ^ 64 → s.register Store13 + argMeasure cs ≤ limit
+  → argSpells cs (s.register Store13) (encodeState cs s limit).bytes
+encodeSuccessBytes cs s limit high room =
+  let dst = s.register Store13 in
+  let same : (encodeState cs s limit).bytes ≡ argWrite cs dst s.bytes argPayload =
+    ap (λ result. result.1) (encodeFits cs dst limit 0 s.bytes omega high room) in
+  rw same (argStringCorrect cs dst s.bytes)
+
+encodeSaved : (cs : List ArgPoint) (s : StoreCore) (limit : ℕ)
+  → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → (s.register StoreSp + 8 ≤ s.register Store13) ⊎ (limit ≤ s.register StoreSp)
+  → readWord 8 (s.register StoreSp) (encodeState cs s limit).bytes
+    ≡ readWord 8 (s.register StoreSp) s.bytes
+encodeSaved cs s limit lo high apart =
+  let sp = s.register StoreSp in
+  load_cong 8 sp sp s.bytes (encodeState cs s limit).bytes
+    (λ i valid. ap (◌% 256) (encodeOutside cs (s.register Store13) limit 0 s.bytes (sp + i) lo high omega))
+
+encodeReads : (s : StoreCore) (span : ArgSpan s.bytes) (limit : ℕ)
+  → s.register Store13 ≤ limit → limit + 4 < 2 ^ 64
+  → (span.end ≤ s.register Store13) ⊎ (limit ≤ span.start)
+  → let cs = argDecode span.units in
+    argReads cs (encodeState cs s limit).bytes span.start span.end
+encodeReads s span limit lo high apart =
+  let cs = argDecode span.units in
+  let after = (encodeState cs s limit).bytes in
+  let same : argSameSpan s.bytes after span.start span.end =
+    λ q l h. encodeOutside cs (s.register Store13) limit 0 s.bytes q lo high omega in
+  argDecodeReads span.units after span.start span.end
+    (argSourceSame span.units s.bytes after span.start span.end span.source same)
+
+-- An isolated high surrogate is three bytes. Exercise exact fit, a
+-- missing NUL slot and a second character that cannot be written at all.
+encodeEdges :
+  let p = argSingle argFirstHigh in
+  let initial : ℕ → ℕ = λ _. 255 in
+  let exact = encodeLoop [ p ] 100 104 0 initial in
+  let short = encodeLoop [ p ] 100 103 0 initial in
+  let middle = encodeLoop [ p, p ] 100 105 0 initial in
+  (exact.0 ≡ 4) × (exact.1 103 ≡ 0)
+    × (short.0 ≡ 0) × (short.1 102 ≡ 128) × (short.1 103 ≡ 255)
+    × (middle.0 ≡ 0) × (middle.1 102 ≡ 128) × (middle.1 103 ≡ 255)
+encodeEdges = (refl, refl, refl, refl, refl, refl, refl, refl)
