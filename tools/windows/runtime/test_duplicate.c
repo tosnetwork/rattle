@@ -36,7 +36,25 @@ static HANDLE API make_socket(i32 af, i32 type, i32 proto, void *info,
   ++sockets;
   return &sockets;
 }
+static u32 mode, socket_error;
+static u32 API wsa_error(void) { return socket_error; }
+static i32 API nonblock(HANDLE h, i32 cmd, u32 *value) {
+  if ((u32)cmd != 0x8004667e || *value > 1)
+    ++bad;
+  if (fail) {
+    socket_error = 10013;
+    return -1;
+  }
+  mode = *value;
+  return 0;
+}
+static HANDLE API accept_socket(HANDLE s, void *addr, i32 *len) {
+  ++sockets;
+  return &sockets;
+}
+static i32 API inherit(HANDLE h, u32 mask, u32 flags) { return 1; }
 static i32 API release_socket(HANDLE s) {
+  socket_error = 10022;
   --sockets;
   return 0;
 }
@@ -74,6 +92,10 @@ int main(void) {
   state.net[N_WSADuplicateSocketW] = duplicate_socket;
   state.net[N_WSASocketW] = make_socket;
   state.net[N_closesocket] = release_socket;
+  state.net[N_accept] = accept_socket;
+  state.net[N_SetHandleInformation] = inherit;
+  state.net[N_ioctlsocket] = nonblock;
+  state.net[N_WSAGetLastError] = wsa_error;
   for (int i = 0; i < 3; i++)
     state.fds[i].kind = K_NULL;
   CHECK(new_fd(&state, &state, K_FILE, O_RDWR) == 3);
@@ -107,6 +129,26 @@ int main(void) {
   state.fds[4].datagrams = 1;
   CHECK(SYS(33, 4, 100) == 100 && sockets == 2 && closed == 2);
   CHECK(state.fds[100].kind == K_SOCKET && state.fds[100].datagrams == 1);
+  CHECK(SYS(72, 100, 4, O_NONBLOCK) == 0 && mode == 1);
+  CHECK(SYS(72, 4, 3) == (O_RDWR | O_NONBLOCK));
+  u32 on = 0;
+  fail = 1;
+  CHECK(SYS(16, 4, 0x5421, (i64)&on) == -EACCES && mode == 1);
+  CHECK(SYS(72, 100, 4, 0) == -EACCES &&
+        SYS(72, 100, 3) == (O_RDWR | O_NONBLOCK));
+  CHECK(SYS(41, 2, 1 | SOCK_NONBLOCK, 0) == -EACCES && sockets == 2);
+  i64 args[6] = {4, 0, 0, SOCK_NONBLOCK};
+  CHECK(socket_call(iat, &state, 288, args, &state.fds[4]) == -EACCES &&
+        sockets == 2);
+  fail = 0;
+  CHECK(SYS(16, 4, 0x5421, (i64)&on) == 0 && mode == 0 &&
+        SYS(72, 100, 3) == O_RDWR);
+  CHECK(SYS(32, 100) == 5 && SYS(3, 4) == 0);
+  CHECK(new_fd(&state, &state, K_SOCKET, O_RDWR) == 4);
+  ++sockets;
+  CHECK(SYS(72, 5, 4, O_NONBLOCK) == 0 &&
+        SYS(72, 100, 3) == (O_RDWR | O_NONBLOCK));
+  CHECK(SYS(72, 4, 3) == O_RDWR && SYS(3, 5) == 0);
   CHECK(SYS(3, 4) == 0 && SYS(3, 100) == 0 && !sockets && !bad);
   i32 ends[2];
   CHECK(SYS(293, (i64)ends, O_CLOEXEC) == 0);

@@ -26,6 +26,7 @@ static int probe(int explicit_interface) {
   i64 tx = REQUEST(41, 2, 0x80002, 0);
   const char *step = "socket";
   i64 result = rx < 0 ? rx : tx;
+  i64 alias = -1;
   int ok = 0;
   if (result < 0)
     goto done;
@@ -33,7 +34,7 @@ static int probe(int explicit_interface) {
   do {                                                                         \
     step = label;                                                              \
     result = REQUEST(nr, __VA_ARGS__);                                         \
-    if (result != want)                                                        \
+    if (result != (want))                                                      \
       goto done;                                                               \
   } while (0)
   EXPECT("bind receiver", 0, 49, rx, (i64)any, 16);
@@ -44,6 +45,26 @@ static int probe(int explicit_interface) {
   group[2] = any[2];
   group[3] = any[3];
   EXPECT("receive timeout", 0, 54, rx, 1, 20, (i64)timeout, 16);
+  /* The emulation maps both a timeout and WSAEWOULDBLOCK to EAGAIN.
+   * Check Winsock directly on the original handle to distinguish them. */
+  step = "duplicate";
+  result = alias = REQUEST(32, rx);
+  if (alias < 0)
+    goto done;
+  EXPECT("enable through duplicate", 0, 72, alias, 4, O_NONBLOCK);
+  EXPECT("original flags", O_RDWR | O_NONBLOCK, 72, rx, 3);
+  EXPECT("unrelated socket", O_RDWR, 72, tx, 3);
+  struct state *st = &state;
+  step = "original nonblocking receive";
+  i32 got = NET(fn_recvfrom, recvfrom)(state.fds[rx].handle, &byte, 1, 0, 0, 0);
+  result = got < 0 ? NET(fn_GetLastError, WSAGetLastError)() : got;
+  if (result != WSAEWOULDBLOCK)
+    goto done;
+  u32 off = 0;
+  EXPECT("disable through original", 0, 16, rx, 0x5421, (i64)&off);
+  EXPECT("duplicate flags", O_RDWR, 72, alias, 3);
+  EXPECT("close duplicate", 0, 3, alias);
+  alias = -1;
   u32 selected = 0;
   i32 bytes = 4;
   EXPECT("multicast interface", 0, 55, tx, 0, 32, (i64)&selected, (i64)&bytes);
@@ -58,6 +79,8 @@ static int probe(int explicit_interface) {
   EXPECT("leave", 0, 54, rx, 0, 36, (i64)membership, 8);
   ok = 1;
 done:
+  if (alias >= 0)
+    REQUEST(3, alias);
   if (rx >= 0)
     REQUEST(3, rx);
   if (tx >= 0)
@@ -76,6 +99,7 @@ int main(void) {
   imports[SLOT_##name] = GetProcAddress(kernel, #name);                        \
   if (!imports[SLOT_##name])                                                   \
   return 3
+  IMPORT(GetCurrentProcessId);
   IMPORT(GetStdHandle);
   IMPORT(WriteFile);
   IMPORT(LoadLibraryA);

@@ -702,6 +702,19 @@ The last close releases the shared buffer.
 This describes the emulated table only. It does not add an exec syscall
 or change the inheritance policy for Win32 child processes.
 
+### Nonblocking socket duplicates on x64
+
+Changing the socket mode with `F_SETFL` or `FIONBIO` updates the
+`O_NONBLOCK` bit on all duplicates after Winsock accepts the change.
+A failed change leaves the cached flags intact. If setting the mode on
+a new or accepted socket fails, the runtime closes that socket and
+returns the mapped error before publishing a descriptor.
+
+The Windows multicast probe enables nonblocking mode through a duplicate,
+checks the original for WSAEWOULDBLOCK on an empty receive, then restores
+blocking mode through the original and checks the duplicate's flags.
+This exercises a local UDP socket. Other providers need separate evidence.
+
 ### Appending to regular files on x64
 
 For each synchronous [WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile)
