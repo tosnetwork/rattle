@@ -1305,5 +1305,34 @@ stack and argument registers. The low DWORD of R8 carries the count and
 R9 addresses the four-byte output at the caller's RSP +64. The caller
 supplies the import name, buffer permissions and separation, stack space,
 control state and noninterference assumptions. This proves entry under
-those conditions. Register execution up to that moment and the WriteFile
-return still require separate proofs.
+those conditions. Register execution up to that moment
+remains an assumption.
+
+### WriteFile return on the diagnostic path
+
+For every Foundation Returns witness for this same call and thread,
+WriteResume derives the continuation at entry +1260, restoration of the
+caller stack pointer and preservation of R15. Only the low 32 bits of
+RAX carry the result. The result does not select the continuation.
+
+When the reply supplies a four-byte output for argument index 3 and
+other threads leave the four bytes alone, the caller sees those bytes
+at its original RSP +64. The proof uses the incoming R9, so it does
+not assume that the callee preserves a volatile register. It supplies
+no count when the reply omits that output. The caller must still
+establish that the return occurred and that the jump and exit code
+remain available in the returned memory.
+
+### ExitProcess after a startup failure
+
+The skipped-write and post-write branches each check the shared exit
+sequence against their own memory. The immediate decoded at entry +937
+must be 1. The three-byte call through slot 0 at entry +941 pushes the
+address of the UD2 at entry +944. The proof checks that push and the
+import target after the push, given their separation.
+
+FailureExit establishes WinCall Starts for ExitProcess under the supplied
+machine view, import identity, register, control, stack and concurrency
+conditions. The post-write branch can use the memory seen by the returning
+thread if its code preservation premise holds. These are conditional entry
+facts. No normal return from ExitProcess is used or asserted.
