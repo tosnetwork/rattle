@@ -187,7 +187,8 @@ struct fd {
   u32 kind;
   u32 flags; /* Linux open flags */
   struct buffered *buffer;
-  u32 next_alias; /* File or socket, next duplicate's slot plus one, or zero */
+  u32 next_alias; /* File, pipe or socket, next duplicate's slot plus one, or
+                     zero */
   u32 borrowed, cloexec;
   u32 datagrams; /* a socket of datagrams */
   u64 endpoint;  /* 0 ordinary, 1 peer closed, otherwise a stream pair ID */
@@ -609,11 +610,11 @@ static int defer_close(struct state *st, HANDLE handle) {
   return 0;
 }
 
-/* File and socket duplicates share status flags across Windows handles.
+/* File, pipe and socket duplicates share status flags across Windows handles.
  * Keep a ring under the descriptor lock. Zero denotes a singleton, so a
  * closed slot can be immediately reused without inheriting any aliases. */
 static void join_alias(struct state *st, struct fd *f, i64 to) {
-  if (f->kind != K_FILE && f->kind != K_SOCKET)
+  if (f->kind != K_FILE && f->kind != K_SOCKET && f->kind != K_PIPE)
     return;
   st->fds[to].next_alias =
       f->next_alias ? f->next_alias : (u32)(f - st->fds) + 1;
@@ -660,7 +661,7 @@ static int file_denied(struct fd *f, int writing) {
 static i64 do_read(void **iat, struct fd *f, u8 *buf, u64 len, i64 offset) {
   if (file_denied(f, 0))
     return -EBADF;
-  if (f->kind == K_NULL)
+  if (f->kind == K_NULL || (f->kind == K_PIPE && offset < 0 && !len))
     return 0;
   if (f->kind == K_DIR)
     return -EISDIR;
@@ -690,6 +691,8 @@ static i64 do_read(void **iat, struct fd *f, u8 *buf, u64 len, i64 offset) {
   u32 e = ok ? 0 : CALL(fn_GetLastError, GetLastError)();
   if (offset >= 0)
     CALL(fn_SetFilePointerEx, SetFilePointerEx)(f->handle, saved, 0, 0);
+  if (!ok && f->kind == K_PIPE && e == 232)
+    return -EAGAIN; /* ERROR_NO_DATA on an empty nonblocking pipe */
   if (!ok)
     return (e == 109 || e == 38) ? 0
                                  : errno_of(e); /* a closed pipe or the end */
@@ -762,9 +765,10 @@ static i64 do_write(void **iat, struct fd *f, const u8 *buf, u64 len,
       return errno_of(CALL(fn_GetLastError, GetLastError)());
   }
   u64 done = 0;
+  u32 limit = 0x7fffffff;
   i64 result = 0;
   while (done < len) {
-    u32 part = len - done > 0x7fffffff ? 0x7fffffff : (u32)(len - done);
+    u32 part = len - done > limit ? limit : (u32)(len - done);
     u32 put = 0;
     u64 at_end[4] = {0, 0, ~(u64)0, 0};
     if (!CALL(fn_WriteFile, WriteFile)(f->handle, buf + done, part, &put,
@@ -773,8 +777,20 @@ static i64 do_write(void **iat, struct fd *f, const u8 *buf, u64 len,
       break;
     }
     done += put;
-    if (put == 0)
+    if (put == 0) {
+      if (f->kind == K_PIPE) {
+        /* Preserve atomic writes through PIPE_BUF. Retry larger requests
+         * in smaller pieces if the entire write would block. */
+        if (part > 4096) {
+          limit = part / 2;
+          if (limit < 4096)
+            limit = 4096;
+          continue;
+        }
+        result = -EAGAIN;
+      }
       break;
+    }
   }
   if (offset >= 0)
     CALL(fn_SetFilePointerEx, SetFilePointerEx)(f->handle, saved, 0, 0);
@@ -1607,6 +1623,21 @@ static void share_status(struct state *st, struct fd *f, u32 mask, u32 bits) {
       break;
     member = &st->fds[member->next_alias - 1];
   } while (member != f);
+}
+
+/* Adapted from vromanov/rattle-windows dae7813e. Publish status only
+ * after Windows has changed the mode of this end of the pipe. */
+typedef i32(API *fn_SetNamedPipeHandleState)(HANDLE, u32 *, u32 *, u32 *);
+static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
+  fn_SetNamedPipeHandleState set =
+      (fn_SetNamedPipeHandleState)file_api(iat, st, "SetNamedPipeHandleState");
+  if (!set)
+    return -ENOSYS;
+  u32 mode = (flags & O_NONBLOCK) != 0;
+  if (!set(f->handle, &mode, 0, 0))
+    return errno_of(CALL(fn_GetLastError, GetLastError)());
+  share_status(st, f, O_NONBLOCK, flags);
+  return 0;
 }
 
 static i64 set_nonblocking(struct state *st, HANDLE s, u32 on) {
@@ -2896,6 +2927,16 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
       CALL(fn_CloseHandle, CloseHandle)(ends[1]);
       return wr;
     }
+    if (nr == 293 && (A1 & O_NONBLOCK)) {
+      r = pipe_mode(iat, st, &st->fds[rd], O_NONBLOCK);
+      if (!r)
+        r = pipe_mode(iat, st, &st->fds[wr], O_NONBLOCK);
+      if (r) {
+        do_close(iat, st, rd);
+        do_close(iat, st, wr);
+        return r;
+      }
+    }
     ((i32 *)A0)[0] = (i32)rd;
     ((i32 *)A0)[1] = (i32)wr;
     return 0;
@@ -2915,6 +2956,8 @@ static i64 call_locked(void **iat, struct state *st, i64 nr, struct args *a) {
           return -EBADF;
         share_status(st, f, O_APPEND, (u32)A2);
       }
+      if (f->kind == K_PIPE)
+        return pipe_mode(iat, st, f, (u32)A2);
       if (f->kind == K_SOCKET)
         return socket_mode(st, f, (A2 & O_NONBLOCK) != 0);
       return 0;

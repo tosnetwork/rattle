@@ -660,6 +660,21 @@ read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
 
+### Nonblocking pipes on x64
+
+Following the [community pipe cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/rest.h#L127-L142),
+the runtime resolves kernel32.dll's SetNamedPipeHandleState dynamically for
+pipe2 with O_NONBLOCK and for F_SETFL on a pipe. Duplicate descriptors
+share the mode of one endpoint. Each descriptor keeps its own close-on-exec
+flag. A missing API returns ENOSYS. If either endpoint fails during setup,
+both are closed and the caller's descriptor array stays unchanged.
+
+A nonblocking empty read with a live writer and a full write that makes no
+progress return EAGAIN. Closing the last writer allows a drained pipe to
+return EOF. The runtime retries large writes in smaller pieces while keeping
+requests up to 4,096 bytes together. Poll readiness remains a separate
+limitation. The direct-import checks do not cover this dynamic API.
+
 ### Window messages on x64
 
 The window procedure queues 1,024 messages inline. When full, the queue
