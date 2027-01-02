@@ -130,8 +130,9 @@ The exported Windows CLI compares protected filename suffixes without
 ASCII case distinctions, ignoring trailing spaces and dots for this check.
 This covers implicit modules and secondary import outputs. The shims step
 reads an existing Rust source before removal and permits regeneration only
-when it recognizes generated shims. Diagnostics and file operations use the
-original spelling. The normal Linux build retains its own path rules.
+when it recognizes generated shims. Before creating an exact name ending
+in dots or spaces, it also checks the ordinary Win32 spelling for a source
+file. Diagnostics, removal and writes use the original spelling. The normal Linux build retains its own path rules.
 
 The final compiler must reject unsupported proof commands, omitted
 `--unproved`, a Linux-only input and a type error. The experiment does
@@ -743,6 +744,24 @@ A seek before the beginning of a file reports `EINVAL`. Truncating a
 read-only regular file or a non-file descriptor reports `EINVAL`. A
 path-only descriptor reports `EBADF` for truncation. These checks adapt
 the [community file error cases](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/test/faults.h#L404-L425).
+
+### Exact file names and long paths on x64
+
+The adapter uses [the community verbatim path approach](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L429-L483)
+for drive-relative paths, components ending in a space or literal dot,
+and paths reaching 248 UTF-16 units including the current directory.
+It resolves separators, single dots and parent components lexically.
+A parent component cannot remove a drive or UNC share root. The completed
+drive or UNC path gets an extended prefix before the filesystem lookup.
+For example, removing `keep.` leaves `keep` alone.
+
+The runtime keeps explicit Win32 namespaces and symlink target text
+separate. Following [change_folder](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L2245-L2255),
+chdir rejects a name ending in a literal dot or space with EINVAL to
+avoid changing into a trimmed sibling. Ordinary directory changes still
+depend on Windows support for the resulting length. This does not lift
+limits on compiler checkout paths, launcher paths, std buffers or external
+tools. A mock checks UNC conversion without contacting a live share.
 
 ### DOS device names on x64
 
