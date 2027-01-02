@@ -1,0 +1,86 @@
+-- Copyright 2026 TOS Network
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A failed capacity check observes the memory from the previous
+-- iteration. There is no read of the following character on this path.
+abbrev readerStop : List ArgPoint → ℕ → ℕ → ℕ → ℕ → (ℕ → ℕ) → ℕ → Type 0
+readerStop ps sp dst limit acc mem w =
+  limit < encodeWrap (dst + w) → scratchLoop ps sp dst limit acc mem ≡ (0, mem)
+
+abbrev liveReader : ((ℕ → ℕ) → List ℕ) → List ArgPoint → (ℕ → ℕ)
+  → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+liveReader fetch [] mem pos end sp dst limit acc =
+  (pos + 2 ≡ end)
+    × ((unused : ℕ) → readerStep (fetch mem) (argWord mem pos) unused pos ≡ (67, 0, end))
+    × readerStop [] sp dst limit acc mem 1
+liveReader fetch (p ∷ ps) mem pos end sp dst limit acc =
+  let step = readerStep (fetch mem) (argWord mem pos) (argWord mem (pos + 2)) pos in
+  let w = argWidth p.value in
+  let next = encodeWrap (dst + w) in
+  let total = encodeWrap (acc + w) in
+  let written = scratchAfter sp dst w (bitsPayload scratchCode p.value) mem in
+  (pos + 4 ≤ end)
+    × readerStop (p ∷ ps) sp dst limit acc mem w
+    × (((step ≡ (67, p.value, pos + 2))
+          × (next ≤ limit → liveReader fetch ps written (pos + 2) end sp next limit total))
+        ⊎ ((step ≡ (67, p.value, pos + 2 + 2))
+          × (next ≤ limit → liveReader fetch ps written (pos + 2 + 2) end sp next limit total)))
+
+abbrev liveStable : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ → ℕ → Type 0
+liveStable before after sp dst limit =
+  (q : ℕ) → (q < dst) ⊎ (limit ≤ q) → (q < sp - 8) ⊎ (sp ≤ q) → after q ≡ before q
+
+liveRun : (fetch : (ℕ → ℕ) → List ℕ) (ps : List ArgPoint) (before mem : ℕ → ℕ)
+  (pos end sp dst limit acc : ℕ)
+  → 8 ≤ sp → dst ≤ limit → limit + 4 < 2 ^ 64
+  → (sp ≤ dst) ⊎ (limit ≤ sp - 8)
+  → (end ≤ dst) ⊎ (limit ≤ pos) → (end ≤ sp - 8) ⊎ (sp ≤ pos)
+  → argSameSpan before mem pos end
+  → ((later : ℕ → ℕ) → liveStable mem later sp dst limit → fetch later ≡ readerCode)
+  → readerTrace readerCode ps before pos end
+  → liveReader fetch ps mem pos end sp dst limit acc
+liveRun fetch [] before mem pos end sp dst limit acc space lo high apart input slot same stable trace =
+  let code = stable mem (λ q out other. refl) in
+  let word = argWordSame before mem pos end (omega only trace.0) same in
+  (trace.0, λ unused. rw (code, word) (trace.1 unused),
+    λ short. rw ((leb-eq-false_iff (encodeWrap (dst + 1)) limit).1 short) refl)
+liveRun fetch (p ∷ ps) before mem pos end sp dst limit acc space lo high apart input slot same stable
+    (room, inl path) =
+  let code = stable mem (λ q out other. refl) in
+  let first = argWordSame before mem pos end omega same in
+  let look = argWordSame before mem (pos + 2) end omega (λ q l h. same q omega h) in
+  let w = argWidth p.value in
+  let next = encodeWrap (dst + w) in
+  let total = encodeWrap (acc + w) in
+  let ptr : next ≡ dst + w = omega only (lo, high, encodeWidth p.value) in
+  let byte = bitsPayload scratchCode p.value in
+  let written = scratchAfter sp dst w byte mem in
+  (room, λ short. rw ((leb-eq-false_iff next limit).1 short) refl,
+    inl (rw (code, first, look) path.0, λ fits.
+      let keep = (scratchResult sp dst w byte mem space
+        (scratchPositive p.value) (encodeWidth p.value) omega).3 in
+      liveRun fetch ps before written (pos + 2) end sp next limit total
+        space fits high omega omega omega
+        (λ q l h. keep q omega omega ∙ same q omega h)
+        (λ later kept. stable later (λ q out other. kept q omega other ∙ keep q omega other))
+        path.1))
+liveRun fetch (p ∷ ps) before mem pos end sp dst limit acc space lo high apart input slot same stable
+    (room, inr path) =
+  let code = stable mem (λ q out other. refl) in
+  let first = argWordSame before mem pos end omega same in
+  let look = argWordSame before mem (pos + 2) end omega (λ q l h. same q omega h) in
+  let w = argWidth p.value in
+  let next = encodeWrap (dst + w) in
+  let total = encodeWrap (acc + w) in
+  let ptr : next ≡ dst + w = omega only (lo, high, encodeWidth p.value) in
+  let byte = bitsPayload scratchCode p.value in
+  let written = scratchAfter sp dst w byte mem in
+  (room, λ short. rw ((leb-eq-false_iff next limit).1 short) refl,
+    inr (rw (code, first, look) path.0, λ fits.
+      let keep = (scratchResult sp dst w byte mem space
+        (scratchPositive p.value) (encodeWidth p.value) omega).3 in
+      liveRun fetch ps before written (pos + 2 + 2) end sp next limit total
+        space fits high omega omega omega
+        (λ q l h. keep q omega omega ∙ same q omega h)
+        (λ later kept. stable later (λ q out other. kept q omega other ∙ keep q omega other))
+        path.1))

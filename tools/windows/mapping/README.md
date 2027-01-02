@@ -943,6 +943,16 @@ For its decoded list the projected EDX values agree with argDecode.
 RCX advances four bytes for a pair and two for a lone unit. A failed
 lookahead leaves the next word available. At the terminator the proof
 allows any unused lookahead value and requires only the final two bytes.
-It checks the entire input against one memory snapshot. It does not
-yet interleave those reads with output writes or stop the trace at the
-first capacity failure.
+
+[LiveReader.antt](LiveReader.antt) uses this snapshot proof as a
+reference. At each reachable character it fetches the reader instructions
+and the input words from memory after previous writes, including the
+temporary width slot. A successful guard passes that new memory to the
+next step. The failed guard returns zero with the current memory, including
+any completed prefix. It imposes no further read on that path.
+
+The generated claim starts at encoder entry. It requires the input and
+reader block to miss both the output range and the temporary slot.
+The input must already be a valid terminated span at that point. The
+proof models the guarded loop over decoded points. It does not yet join
+the caller's pre-CALL span to encoder entry or prove OS access rights.

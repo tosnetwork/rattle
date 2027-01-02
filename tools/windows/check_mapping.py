@@ -360,6 +360,7 @@ def check(
                     )
                     model += (PROJECT / "EncoderBits.antt").read_text(encoding="utf-8")
                     model += (PROJECT / "ScratchLoop.antt").read_text(encoding="utf-8")
+                    model += (PROJECT / "LiveReader.antt").read_text(encoding="utf-8")
                 model += claims(
                     data,
                     routines,

@@ -594,3 +594,28 @@ class WinCallTests(unittest.TestCase):
 
     def test_reader_skip(self):
         self.reject_reader(1392, 20)
+
+    def test_reader_input_overlap(self):
+        self.reject_fragment(
+            "LiveReader.antt",
+            "(end ≤ dst) ⊎ (limit ≤ pos)",
+            "(end ≤ dst + 1) ⊎ (limit ≤ pos)",
+            b"`liveRun`",
+        )
+
+    def test_reader_stack_overlap(self):
+        self.reject_fragment(
+            "LiveReader.antt",
+            "(end ≤ sp - 8) ⊎ (sp ≤ pos)",
+            "(end ≤ sp - 7) ⊎ (sp ≤ pos)",
+            b"`liveRun`",
+        )
+
+    def test_reader_failure_prefix(self):
+        self.reject_fragment(
+            "LiveReader.antt",
+            "≡ (0, mem)",
+            "≡ (0, λ _. 0)",
+            b"`liveRun`",
+            b"TypeMismatch",
+        )

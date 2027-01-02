@@ -673,9 +673,10 @@ def reader_claim(data, index, entry):
         raise ValueError("truncated UTF-16 encoder reader")
     source = "".join(f"  → source.byte {pc + i} ≡ {b}\n" for i, b in enumerate(raw))
     params = " ".join(f"b{i}" for i in range(67))
-    reads = ", ".join(f"mem (p.base + {pc + i})" for i in range(67))
+    reads = ", ".join(f"later (p.base + {pc + i})" for i in range(67))
     proofs = ",\n      ".join(
-        f"stable {i} omega ∙ loaded {1347 + i} (inr (inr (omega, omega))) ∙ b{i}"
+        f"kept (p.base + {pc + i}) omega omega ∙ stable {i} omega"
+        f" ∙ loaded {1347 + i} (inr (inr (omega, omega))) ∙ b{i}"
         for i in range(67)
     )
     return f"""
@@ -687,12 +688,20 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → 215 ≤ room → (calls : StartCalls sample{index} p) → (mem : ℕ → ℕ)
   → ((i : ℕ) → i < 67 → mem (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
-{source}  → (span : ArgSpan mem)
-  → readerTrace [ {reads} ] (argDecode span.units) mem span.start span.end
-argReader{index} room source p d a enough calls mem stable {params} span =
+{source}  → (span : ArgSpan mem) (sp dst limit : ℕ)
+  → 8 ≤ sp → 0 < dst → dst ≤ limit → limit + 4 < 2 ^ 64
+  → (sp ≤ dst) ⊎ (limit ≤ sp - 8)
+  → (span.end ≤ dst) ⊎ (limit ≤ span.start)
+  → (span.end ≤ sp - 8) ⊎ (sp ≤ span.start)
+  → (p.base + {pc + 67} ≤ dst) ⊎ (limit ≤ p.base + {pc})
+  → (p.base + {pc + 67} ≤ sp - 8) ⊎ (sp ≤ p.base + {pc})
+  → liveReader (λ later. [ {reads} ]) (argDecode span.units) mem span.start span.end sp dst limit 0
+argReader{index} room source p d a enough calls mem stable {params} span sp dst limit
+    space pos lo high apart input slot code scratch =
   let loaded = argFetch{index} room source p d a enough calls in
-  let fixed : ◌≡◌ {{A = List ℕ}} [ {reads} ] readerCode =
-    rw ({proofs}) argReader{index}Code in
-  rw fixed (readerRun (argDecode span.units) mem span.start span.end span.fits span.byteBound
-    (argDecodeReads span.units mem span.start span.end span.source))
+  let trace = readerRun (argDecode span.units) mem span.start span.end span.fits span.byteBound
+    (argDecodeReads span.units mem span.start span.end span.source) in
+  liveRun (λ later. [ {reads} ]) (argDecode span.units) mem mem span.start span.end sp dst limit 0
+    space lo high apart input slot (λ q l h. refl)
+    (λ later kept. rw ({proofs}) argReader{index}Code) trace
 """
