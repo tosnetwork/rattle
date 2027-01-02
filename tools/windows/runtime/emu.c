@@ -213,8 +213,8 @@ struct socket_use {
   int closing;
 };
 
-struct pipe_write {
-  struct pipe_write *next;
+struct pipe_transfer {
+  struct pipe_transfer *next;
   u64 id;
 };
 
@@ -240,7 +240,7 @@ struct state {
   u64 next_pair;
   HANDLE file_kernel;
   u64 next_pipe;
-  struct pipe_write *blocking;
+  struct pipe_transfer *transfers;
   void *pipe_query, *pipe_writer; /* NtQueryInformationFile and SRWLOCK */
   struct fd fds[MAX_FDS];
   wchar path_a[PATH_UNITS]; /* scratch for one path, under the lock */
@@ -1914,6 +1914,8 @@ static i64 resolve_pipe_query(void **iat, struct state *st) {
   return 0;
 }
 static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
+  if (!((flags ^ f->flags) & O_NONBLOCK))
+    return 0;
   fn_SetNamedPipeHandleState set =
       (fn_SetNamedPipeHandleState)file_api(iat, st, "SetNamedPipeHandleState");
   if (!set)
@@ -1921,23 +1923,20 @@ static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
   u32 mode = (flags & O_NONBLOCK) != 0;
   if (mode && (f->flags & O_WRONLY) && resolve_pipe_query(iat, st) < 0)
     return -ENOSYS;
-  /* Never wait for a blocking write while holding the descriptor lock.
-   * Its reader may be another thread waiting for that same lock. */
-  int writer = (f->flags & O_WRONLY) != 0;
-  if (writer) {
-    CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
-    for (struct pipe_write *p = st->blocking; mode && p; p = p->next) {
-      if (p->id == f->pipe_id) {
-        CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
-        return -EBUSY;
-      }
+  /* A synchronous mode change could wait for a pending read or write.
+   * Its peer needs the descriptor lock. Reads must also stay nonblocking
+   * until the last vector element if that is how they began. */
+  CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
+  for (struct pipe_transfer *p = st->transfers; p; p = p->next) {
+    if (p->id == f->pipe_id) {
+      CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
+      return -EBUSY;
     }
   }
   i64 error = set(f->handle, &mode, 0, 0)
                   ? 0
                   : errno_of(CALL(fn_GetLastError, GetLastError)());
-  if (writer)
-    CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
+  CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
   if (error)
     return error;
   share_status(st, f, O_NONBLOCK, flags);
@@ -3075,13 +3074,13 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
       }
       int pipe_write = writes && copy.kind == K_PIPE;
       int gate = kept && pipe_write && (copy.flags & O_NONBLOCK);
-      struct pipe_write pending;
-      if (kept && pipe_write) {
+      struct pipe_transfer pending;
+      if (kept && copy.kind == K_PIPE) {
         CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
         if (!gate) {
           pending.id = copy.pipe_id;
-          pending.next = st->blocking;
-          st->blocking = &pending;
+          pending.next = st->transfers;
+          st->transfers = &pending;
           CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->pipe_writer);
         }
       }
@@ -3100,10 +3099,10 @@ __attribute__((used, ms_abi)) i64 emulate(i64 nr, struct args *a, void **iat,
                               : do_vector(iat, &copy, (struct iovec *)A1, A2,
                                           -1, writes);
       }
-      if (pipe_write) {
+      if (copy.kind == K_PIPE) {
         if (!gate) {
           CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->pipe_writer);
-          struct pipe_write **link = &st->blocking;
+          struct pipe_transfer **link = &st->transfers;
           while (*link != &pending)
             link = &(*link)->next;
           *link = pending.next;

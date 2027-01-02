@@ -62,6 +62,8 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         image = f"(load sample{index} file 0)"
         resolved = f"(resolve sample{index} {image} replacement)"
         word_address = f"(b + {iat + slot})"
+        before, lo, hi = "m", "(s - 184)", "(s + 8)"
+        keep_byte = f"stack_byte {args} p (omega only room) outside"
         memory = f"(stack_final {args})"
         premise = f"""  → b + sample{index}.size ≤ 2 ^ 47
   → s + 8 ≤ 9223372036854775808 → limit + 184 ≤ s → bp < 18446744073709551616
@@ -91,6 +93,8 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         image = f"(load sample{index} file 0)"
         resolved = f"(resolve sample{index} {image} replacement)"
         word_address = f"(b + {iat + slot})"
+        before, lo, hi = "s.bytes", "(s.register Rsp - 8)", "(s.register Rsp)"
+        keep_byte = f"(stored_writes 8 {lo} (b + ({call} + 5)) s.bytes).keeps p (omega only (room, outside))"
         memory = f"(pushed s b {call} {back}).bytes"
         premise = f"""{inputs}
   → ((i : ℕ) → i < 8 → s.bytes (b + ({iat + slot} + i)) ≡ {resolved} ({iat + slot} + i))"""
@@ -146,7 +150,7 @@ def route(data, index, call, dispatch, iat, main, back, baseline, *, observed=No
         )
         evidence = f", ap (λ c. permittedExit c.1.0 ({regs}).1.1 {observed}) decoded ∙ ap (λ r. permittedExit 18446744073709551615 r.1.1 {observed}) transfer ∙ observedExit"
     return f"""
-{dispatch_entry.projection(index, dispatch)}
+{dispatch_entry.projection(index, dispatch, iat)}
 {dispatch_spills.projection(data, index, dispatch, iat + slot)}
 abbrev exitRegs{index} : (ℕ → ℕ) → ℕ → ℕ → Bool × (ℕ × ℕ)
 exitRegs{index} mem b rax =
@@ -202,6 +206,16 @@ exitRequest{index} : (b : ℕ) {parameters}
        (b + sample{index}.size ≤ sp) ⊎ (sp + 448 ≤ b)
        → spillTrace{index} {memory} file b sp regs
          × branchTrace{index} (afterSaves{index} {memory} sp regs) b ({regs}).1.0)
+    × ((initial : ℕ → ℕ) (gs raw blocks : ℕ) (regs : ℕ → ℕ) →
+       let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
+       normalized raw < 64 → gs + 5760 ≤ 18446744073709551616
+       → separate_teb sample{index} b gs
+       → 32 < blocks → 16 * blocks < 18446744073709551616
+       → (b + sample{index}.size + 520 ≤ 16 * blocks) ⊎ (16 * blocks ≤ b)
+       → (tls_slot gs raw + 8 ≤ {lo}) ⊎ ({hi} ≤ tls_slot gs raw)
+       → tlsSnapshot{index} initial {before} b gs raw (16 * blocks - 64)
+       → ExitPush (afterSaves{index} {memory} sp regs) sp
+           (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement))
     × ((gs : ℕ) → (dispatchFrame{index} {memory} gs ({setup}).1).1 + ({target}).1.1 ≡ b + {iat + 432})
     × (b + {iat + slot + 8} ≤ 18446744073709551616)
     × (readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement)
@@ -217,6 +231,8 @@ exitRequest{index} b {binders} spills branches =
   let base : {setup} ≡ (true, b + sample{index}.imports) =
     rw ({startup}) refl in
   let address : b + sample{index}.imports + 16 + {slot} ≡ b + {iat + 432} = omega in
+  let importWord : readWord 8 {word_address} {memory} ≡ readWord 8 448 replacement =
+    {word_proof} in
   ({guard_proof}ap (λ r. r.0) transfer,
    exitChoice{index} {memory} file b ({regs}).1.0 readExit branches (ap (λ r. r.1.0) transfer),
    ap (λ r. r.1.1) transfer,
@@ -229,7 +245,24 @@ exitRequest{index} b {binders} spills branches =
      let saved = spillRun{index} {memory} file b sp regs separate readExit spills in
      (saved, exitChoice{index} (afterSaves{index} {memory} sp regs) file b
        ({regs}).1.0 saved.1 branches (ap (λ r. r.1.0) transfer))),
+   (λ initial gs raw blocks regs small gsBound sep enough bound image slot stable.
+     let sp = (dispatchFrame{index} {memory} gs ({setup}).1).0 in
+     let preserved = tlsAcross{index} initial {before} {memory} b gs raw (16 * blocks - 64)
+       {lo} {hi} separate slot (λ p outside. {keep_byte}) stable in
+     let words = exitTls{index} initial {memory} b gs raw (16 * blocks - 64)
+       fits gsBound sep small (omega only bound) preserved in
+     let frame = dispatchStack{index} {memory} gs (b + sample{index}.imports) (normalized raw)
+       (16 * blocks - 64) small gsBound (omega only enough) words.0 words.1 in
+     let depth : sp + 448 ≡ 16 * blocks - 64 =
+       ap (λ p. (dispatchFrame{index} {memory} gs p.1).0 + 448) base ∙ frame.1 in
+     let layout = exitStack{index} blocks sp b sample{index}.size enough bound image depth in
+     let space = layout.0 in
+     let apart = layout.3 in
+     let saved = spillRun{index} {memory} file b sp regs (omega only (space, apart)) readExit spills in
+     exit_push (afterSaves{index} {memory} sp regs) sp
+       (b + {dispatch + 1603}) (b + {dispatch + 1610}) {word_address} (readWord 8 448 replacement)
+       space layout.1 omega (omega only fits) (omega only (space, apart)) (saved.2 ∙ importWord)),
    (λ gs. ap (λ p. (dispatchFrame{index} {memory} gs ({setup}).1).1 + p.1.1) decoded
      ∙ ap (λ p. (dispatchFrame{index} {memory} gs p.1).1 + {slot}) base ∙ address),
-   omega, {word_proof}, decoded, rw code refl{evidence}){where}
+   omega, importWord, decoded, rw code refl{evidence}){where}
 """

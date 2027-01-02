@@ -11,7 +11,7 @@ from pathlib import Path
 
 DIGESTS = {
     "prestart": "69e7d18cec762246adff8c2acdf58e8086c027fce3249053d6d2b6225d87b543",
-    "system_call": "fdf89ee22342b0bd4cefa0641d6cc77b360db85230621f76b3984b28c9b66b43",
+    "system_call": "0439d26f4dba1dda30ad2d1d961a96a6a80ee4195acad456c3af8ab53291b5be",
 }
 
 
