@@ -153,6 +153,30 @@ path trusts the emitter, native toolchain and runtime. The direct
 sample's model result does not cover these binaries. Self-compilation
 and a final executable theorem remain outstanding.
 
+## Strict byte expressions on the ARM64 host
+
+After the LLVM sample above, run this once in a fresh export with the
+same pinned ARM64 LLVM tools on PATH. The Windows stage 0 workflow runs
+it when linking is enabled.
+
+```powershell
+./tools/windows/arm_expression.ps1 -Root C:/driver -Checker antt/target/release/antt.exe
+```
+
+The [pinned arithmetic driver](https://github.com/drussilla/rattle/blob/8d3ca7598c/rattle/windows-arm64/Build.ps1)
+expands the sample into (2 + 4) × (10 − 3). AnTT checks that strict byte
+operations in the Rattle language semantics agree with evaluation and
+that executing the encoding returns 42 for arbitrary incoming W0 and W1.
+The export copies the three language libraries to use the same physical
+AnTT library as the instruction model.
+
+The driver checks the packed encoding, entry point and all 64 linked
+code bytes before native execution. The wrapper also flips one bit in
+the certificate and requires rejection of the emitted_bytes claim. It
+restores the proof and never executes modified code. The parser and
+binding expansion remain trusted. The expression model does not cover
+the LLVM compiler, arbitrary programs, system calls or concurrency.
+
 ### Compile the Windows standard library to MIR
 
 The linked driver also checks the seven standard library crates and a

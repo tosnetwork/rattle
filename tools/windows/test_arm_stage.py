@@ -1,11 +1,41 @@
 # Copyright 2026 TOS Network
 """Check the driver-only source projection used by the ARM64 bootstrap."""
 
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from arm_stage import stage_driver, stage_interpreter
+from arm_stage import prepare_expression, stage_driver, stage_interpreter
+
+
+class ArithmeticTests(unittest.TestCase):
+    def test_expression_mounts(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "arm64-model/arm64-mir/antt-project.json"
+            config.parent.mkdir(parents=True)
+            mounts = {"arm64": "../arm64"}
+            for name in ("integers", "ieee", "language"):
+                src = root / "rattle/logic/semantics" / name
+                src.mkdir(parents=True)
+                (src / "sample").write_text(name)
+                if name != "ieee":
+                    mounts["Rattle" + name.title()] = (
+                        "../../rattle/logic/semantics/" + name
+                    )
+            config.write_text(json.dumps({"mounts": mounts}))
+            prepare_expression(root)
+            actual = json.loads(config.read_bytes())["mounts"]
+            self.assertEqual(actual["arm64"], "../arm64")
+            for name in ("Language", "Integers"):
+                self.assertEqual(
+                    (config.parent / actual["Rattle" + name] / "sample").read_text(),
+                    name.lower(),
+                )
+            self.assertEqual((root / "logic/semantics/ieee/sample").read_text(), "ieee")
+            with self.assertRaisesRegex(ValueError, "unexpected RattleLanguage"):
+                prepare_expression(root)
 
 
 class InterpreterTests(unittest.TestCase):
