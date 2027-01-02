@@ -1088,9 +1088,14 @@ the API effects on the growing allocation path remain open.
 
 ### Linked measure call
 
-The argMeasureRun claim starts at entry + 1331 with an input span at
-RCX. It checks the eight bytes of XOR R8D,R8D and CALL before the
-stack write. The projected CALL targets entry + 1345 and saves
+The argMeasureRun claim starts before one of the argument, path or
+environment CALL instructions at entry offsets 971, 991 and 1016.
+It checks all three linked rel32 encodings in caller memory. Each CALL
+targets entry + 1331 and saves its own next address at caller RSP − 8.
+The caller supplies a terminated span at RCX disjoint from both return
+slots. The proof transports that span across the first push and checks
+the eight bytes of XOR R8D,R8D and CALL before the second push.
+The inner CALL targets entry + 1345 and saves
 entry + 1339. Both the input and the subsequent instruction fetches must
 miss that eight-byte slot. With R8 zero, encode clears EAX, reads the
 terminated span from post-push memory and counts without output writes.
@@ -1104,7 +1109,6 @@ The continuation projects the ADD at entry + 1339 using the resumed
 RAX and RSP. It writes the low 64 bits of the sum to RSP + 112 and
 preserves the outer return word and the two environment slots. RSP
 here still includes the outer return address. The following RET byte
-at entry + 1344 is checked in memory after that write. With an initial
-return word in user space the outer RET targets that word and advances
-RSP by eight. The proof does not yet derive that word from a particular
-outer CALL or compose all visits with the projected measurement pass.
+at entry + 1344 is checked in memory after that write. The outer RET
+reads the address saved by the selected CALL and restores caller RSP.
+Pointer preparation and visit order remain separate from this proof.

@@ -295,3 +295,28 @@ measureLeave s entry span back trace room word user =
   let ret = encoderReturn after (entry + 1344) back saved user in
   (ret, omega only (ret.2, top), rw effect (read_back (sp + 112) total resumed.bytes omega),
     λ q low high. keep q omega ∙ trace.9 q omega, keep)
+
+abbrev measureDisp : MeasureSite → ℕ
+measureDisp measureArg = 355
+measureDisp measurePath = 335
+measureDisp measureEnv = 310
+
+measureTarget : (site : MeasureSite) →
+  (measureBack site + measureDisp site ≡ 1331) × (measureDisp site < 2 ^ 31) × (measureBack site ≤ 1021)
+measureTarget measureArg = (refl, omega, omega)
+measureTarget measurePath = (refl, omega, omega)
+measureTarget measureEnv = (refl, omega, omega)
+
+abbrev measureFrom : MeasureSite → StoreCore → ℕ → StoreCore
+measureFrom site caller entry = measureInvoke caller (entry + measureBack site) (measureDisp site)
+
+abbrev measureSpan : (site : MeasureSite) (caller : StoreCore) (entry : ℕ) (span : ArgSpan caller.bytes)
+  → 16 ≤ caller.register StoreSp
+  → (span.end ≤ caller.register StoreSp - 16) ⊎ (caller.register StoreSp ≤ span.start)
+  → ArgSpan (measureFrom site caller entry).bytes
+measureSpan site caller entry span room apart =
+  let push = stored_writes 8 (caller.register StoreSp - 8) (entry + measureBack site) caller.bytes in
+  record { units = span.units; start = span.start; end = span.end; fits = span.fits;
+    byteBound = λ q lo hi. rw (push.keeps q omega) (span.byteBound q lo hi);
+    source = argSourceSame span.units caller.bytes (measureFrom site caller entry).bytes
+      span.start span.end span.source (λ q lo hi. push.keeps q omega) }
