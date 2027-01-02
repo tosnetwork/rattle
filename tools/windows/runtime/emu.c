@@ -512,6 +512,9 @@ static int is_link_at(void **iat, const wchar *path) {
   return is;
 }
 
+static i64 real_directory(void **iat, const wchar *path, u32 attrs);
+static i64 truncate_open(void **iat, struct state *st, HANDLE h, u32 flags);
+
 static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
                    u64 flags) {
   i64 error;
@@ -530,8 +533,14 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
     return -ENOTDIR;
   if ((flags & O_DIRECTORY) && !exists)
     return -ENOENT;
-  if (is_dir && (flags & O_ACCMODE) != 0 && !(flags & O_PATH))
+  if (is_dir && (flags & (O_ACCMODE | O_TRUNC)) && !(flags & O_PATH)) {
+    if (flags & O_NOFOLLOW) {
+      i64 directory = real_directory(iat, w, attributes);
+      if (directory <= 0)
+        return directory < 0 ? directory : -ELOOP;
+    }
     return -EISDIR;
+  }
 
   u32 access = 0;
   if (flags & O_PATH)
@@ -545,31 +554,38 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
   if (is_dir)
     access = GENERIC_READ;
 
+  /* Adapted from vromanov/rattle-windows ac1b43c499. CREATE_ALWAYS
+   * refuses existing hidden and system files. Delay truncation until
+   * after validating the handle and reserving a descriptor. */
+  int truncate = (flags & O_TRUNC) && !(flags & O_PATH);
   u32 disposition = 3; /* OPEN_EXISTING */
-  if ((flags & O_CREAT) && (flags & O_EXCL))
-    disposition = 1; /* CREATE_NEW */
-  else if ((flags & O_CREAT) && (flags & O_TRUNC))
-    disposition = 2; /* CREATE_ALWAYS */
-  else if (flags & O_CREAT)
-    disposition = 4; /* OPEN_ALWAYS */
-  else if (flags & O_TRUNC)
-    disposition = 5; /* TRUNCATE_EXISTING */
+  if ((flags & O_CREAT) && !(flags & O_PATH))
+    disposition = flags & O_EXCL ? 1 : 4; /* CREATE_NEW or OPEN_ALWAYS */
 
-  /* With O_NOFOLLOW the link itself is opened, and then refused, so that
-   * nothing can put a link there in between. */
   u32 how = flags & O_NOFOLLOW ? FILE_FLAG_OPEN_REPARSE_POINT : 0;
-  if (how && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) && exists &&
-      !is_link_at(iat, w))
+  if (!truncate && how && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+      exists && !is_link_at(iat, w))
     how = 0;
-  if (how && exists && (disposition == 2 || disposition == 5) &&
-      is_link_at(iat, w))
-    return -ELOOP;
   HANDLE h = CALL(fn_CreateFileW,
                   CreateFileW)(w, access, FILE_SHARE_ALL, 0, disposition,
                                FILE_FLAG_BACKUP_SEMANTICS | 0x80 | how, 0);
   if (h == INVALID_HANDLE)
     return errno_of(CALL(fn_GetLastError, GetLastError)());
-  if (how && is_link(iat, h)) {
+  int existing =
+      disposition == 3 ||
+      (disposition == 4 && CALL(fn_GetLastError, GetLastError)() == 183);
+  if (how && truncate && existing) {
+    u32 info[2];
+    if (!CALL(fn_GetFileInformationByHandleEx,
+              GetFileInformationByHandleEx)(h, 9, info, 8))
+      error = errno_of(CALL(fn_GetLastError, GetLastError)());
+    else if (leads_on(info[0], info[1]))
+      error = -ELOOP;
+    if (error) {
+      CALL(fn_CloseHandle, CloseHandle)(h);
+      return error;
+    }
+  } else if (how && is_link(iat, h)) {
     CALL(fn_CloseHandle, CloseHandle)(h);
     return -ELOOP;
   }
@@ -583,6 +599,14 @@ static i64 do_open(void **iat, struct state *st, i64 dirfd, const char *path,
   if (fd < 0) {
     CALL(fn_CloseHandle, CloseHandle)(h);
     return fd;
+  }
+  if (truncate && existing) {
+    error = truncate_open(iat, st, h, (u32)flags);
+    if (error) {
+      CALL(fn_CloseHandle, CloseHandle)(h);
+      st->fds[fd].kind = K_FREE;
+      return error;
+    }
   }
   if (is_dir) {
     /* The listing buffer, then the directory's path for openat and friends. */
@@ -1005,6 +1029,26 @@ static i64 flush_file(void **iat, struct state *st, struct fd *f) {
   return result;
 }
 
+/* A fresh handle starts at zero. Keep O_RDONLY on the returned handle
+ * and request temporary write access by identity, never by path. */
+static i64 truncate_open(void **iat, struct state *st, HANDLE h, u32 flags) {
+  HANDLE writes = h;
+  if (!(flags & O_ACCMODE)) {
+    fn_ReOpenFile reopen = (fn_ReOpenFile)file_api(iat, st, "ReOpenFile");
+    if (!reopen)
+      return -EACCES;
+    writes = reopen(h, GENERIC_WRITE, FILE_SHARE_ALL, 0);
+    if (writes == INVALID_HANDLE)
+      return errno_of(CALL(fn_GetLastError, GetLastError)());
+  }
+  i64 result = CALL(fn_SetEndOfFile, SetEndOfFile)(writes)
+                   ? 0
+                   : errno_of(CALL(fn_GetLastError, GetLastError)());
+  if (writes != h)
+    CALL(fn_CloseHandle, CloseHandle)(writes);
+  return result;
+}
+
 /* std/src/fs/system.rt PATH_BYTES includes a terminating zero. */
 #define LINK_PATH_BYTES 4096
 
@@ -1325,9 +1369,9 @@ static i64 remove_denied(void **iat, struct state *st, int dir) {
   return result;
 }
 
-/* A directory symlink or junction is a link for rename. If the tag
- * cannot be read, refuse the replacement rather than guessing its kind. */
-static i64 rename_directory(void **iat, const wchar *path, u32 attrs) {
+/* A directory symlink or junction is a link for rename and O_NOFOLLOW.
+ * Propagate tag lookup errors to the caller. */
+static i64 real_directory(void **iat, const wchar *path, u32 attrs) {
   if (!(attrs & FILE_ATTRIBUTE_DIRECTORY))
     return 0;
   if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
@@ -1358,10 +1402,10 @@ static i64 rename_name(void **iat, struct state *st, int replace, u32 units) {
   u32 to = CALL(fn_GetFileAttributesW, GetFileAttributesW)(st->path_b);
   int both = from != 0xffffffffu && to != 0xffffffffu;
   if (replace && both) {
-    i64 source = rename_directory(iat, st->path_a, from);
+    i64 source = real_directory(iat, st->path_a, from);
     if (source < 0)
       return source;
-    i64 target = rename_directory(iat, st->path_b, to);
+    i64 target = real_directory(iat, st->path_b, to);
     if (target < 0)
       return target;
     if (source != target)
