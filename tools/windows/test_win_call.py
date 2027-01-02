@@ -549,3 +549,21 @@ class WinCallTests(unittest.TestCase):
             b"`scratchOutside`",
             b"TypeMismatch",
         )
+
+    def test_bits_mask(self):
+        self.reject_scratch(1487, 0x1F)
+
+    def test_bits_shift(self):
+        self.reject_scratch(1498, 5)
+
+    def test_bits_table(self):
+        self.reject_scratch(1506, 22)
+
+    def test_bits_stride(self):
+        self.reject_fragment(
+            "EncoderBits.antt",
+            "40 + disp - 12 + width - 1",
+            "40 + disp - 12 + width",
+            b"`bitsMatch`",
+            b"TypeMismatch",
+        )

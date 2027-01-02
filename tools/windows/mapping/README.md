@@ -887,9 +887,8 @@ memory. The output and stack slot must be disjoint and both must miss
 the checked code and table. Outside those two write ranges the memory
 is unchanged. The eight bytes left by PUSH remain in memory after POP.
 
-This is a single-character projection using argPayload for byte values.
-The shift and mask instructions and actual access permissions remain
-to be connected.
+The linked single-character projection uses the instruction fields
+described below. Stack and output access permissions remain assumptions.
 
 ### Scratch writes across the loop
 
@@ -909,5 +908,23 @@ the state entering convert. Before CALL it requires room for two
 pushes. The output must miss the scratch slot and both saved addresses.
 The return sequence must miss the two pushed slots. These bounds
 protect the instruction bytes and both return addresses on success
-and on partial writes. Decoded points and payload values still come
-from the higher-level model.
+and on partial writes. The loop starts with decoded points and uses
+the fixed instruction template for nonzero characters.
+
+### Byte arithmetic from the linked encoder
+
+[EncoderBits.antt](EncoderBits.antt) projects the fixed sequence
+checked by argScratch. For each continuation byte it reads the mask
+and tag immediates at offsets 17 and 21, acts on the low eight bits of
+EDX and shifts EDX by the low five bits of the immediate at offset 28.
+The leading byte uses the table addressed relative to the end of LEA
+at offset 40. The projection places the four prefix bytes immediately
+after the 51 instruction bytes, omitting 12 intervening image bytes.
+
+The proof covers every value below 0x110000, including lone surrogate
+values. It equates the projected list with argExpected. The linked
+claim uses bytes fetched before writing and checks their preservation
+after writing. The loop uses the fixed template and proves agreement
+with argPayload. Its terminating NUL still uses the explicit zero case.
+This projection does not model a general instruction decoder or derive
+the decoded input from execution of the UTF-16 reader.
