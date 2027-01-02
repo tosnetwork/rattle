@@ -1641,13 +1641,8 @@ static void share_status(struct state *st, struct fd *f, u32 mask, u32 bits) {
 /* Adapted from vromanov/rattle-windows dae7813e. Publish status only
  * after Windows has changed the mode of this end of the pipe. */
 typedef i32(API *fn_SetNamedPipeHandleState)(HANDLE, u32 *, u32 *, u32 *);
-static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
-  fn_SetNamedPipeHandleState set =
-      (fn_SetNamedPipeHandleState)file_api(iat, st, "SetNamedPipeHandleState");
-  if (!set)
-    return -ENOSYS;
-  u32 mode = (flags & O_NONBLOCK) != 0;
-  if (mode && (f->flags & O_WRONLY) && !st->pipe_query) {
+static i64 resolve_pipe_query(void **iat, struct state *st) {
+  if (!st->pipe_query) {
     fn_GetModuleHandleA module =
         (fn_GetModuleHandleA)file_api(iat, st, "GetModuleHandleA");
     HANDLE nt = module ? module("ntdll.dll") : 0;
@@ -1655,6 +1650,16 @@ static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
                      nt, "NtQueryInformationFile")))
       return -ENOSYS;
   }
+  return 0;
+}
+static i64 pipe_mode(void **iat, struct state *st, struct fd *f, u32 flags) {
+  fn_SetNamedPipeHandleState set =
+      (fn_SetNamedPipeHandleState)file_api(iat, st, "SetNamedPipeHandleState");
+  if (!set)
+    return -ENOSYS;
+  u32 mode = (flags & O_NONBLOCK) != 0;
+  if (mode && (f->flags & O_WRONLY) && resolve_pipe_query(iat, st) < 0)
+    return -ENOSYS;
   /* Never wait for a blocking write while holding the descriptor lock.
    * Its reader may be another thread waiting for that same lock. */
   int writer = (f->flags & O_WRONLY) != 0;
@@ -2003,73 +2008,184 @@ cleanup:
   return r;
 }
 
+static i64 duplicate_handle(void **iat, struct state *st, struct fd *f,
+                            HANDLE *out) {
+  HANDLE h = 0;
+  if (f->kind == K_SOCKET) {
+    u8 info[640];
+    if (NET(fn_WSADuplicateSocketW, WSADuplicateSocketW)(
+            f->handle, CALL(fn_GetCurrentProcessId, GetCurrentProcessId)(),
+            info))
+      return net_failed(st);
+    h = NET(fn_WSASocketW, WSASocketW)(-1, -1, -1, info, 0, 0x81);
+    if (h == INVALID_HANDLE)
+      return net_failed(st);
+  } else if (f->kind != K_NULL && f->handle) {
+    HANDLE self = CALL(fn_GetCurrentProcess, GetCurrentProcess)();
+    if (!CALL(fn_DuplicateHandle, DuplicateHandle)(self, f->handle, self, &h, 0,
+                                                   0, 2))
+      return errno_of(CALL(fn_GetLastError, GetLastError)());
+  }
+  *out = h;
+  return 0;
+}
+
+/* Adapt vromanov/rattle-windows 5da766f4. Query both ends using the
+ * same FILE_PIPE_LOCAL_INFORMATION as the nonblocking write path. */
+struct poll_target {
+  HANDLE pipe;
+  u32 writer, socket_index;
+};
+typedef i32(API *fn_Counter)(u64 *);
+
+static u32 pipe_ready(struct state *st, struct poll_target *target, u32 want) {
+  u64 status[2] = {0};
+  u32 info[10] = {0};
+  u32 rc = ((fn_PipeQuery)st->pipe_query)(target->pipe, status, info,
+                                          sizeof info, 24);
+  if (rc && rc != 0xc00000b0u && rc != 0xc00000b1u && rc != 0xc000014bu)
+    return 8;
+  int gone = rc || info[8] != 3;
+  if (target->writer)
+    return gone ? 8 : info[7] >= 4096 ? want & 4 : 0;
+  return (gone ? 16 : 0) | (info[5] ? want & 1 : 0);
+}
+
 static i64 do_poll(void **iat, struct state *st, u8 *entries, u64 count,
                    i64 timeout) {
   timeout = (i32)timeout;
   if (count > POLL_MOST)
     return -EINVAL;
   struct wsapoll few[16], *w = few;
+  struct poll_target local[16], *targets = local;
   if (count > 16) {
-    w = CALL(fn_VirtualAlloc, VirtualAlloc)(0, count * sizeof(struct wsapoll),
-                                            0x3000, 4);
+    w = CALL(fn_VirtualAlloc, VirtualAlloc)(
+        0, count * (sizeof(*w) + sizeof(*targets)), 0x3000, 4);
     if (!w)
       return -ENOMEM;
+    targets = (struct poll_target *)(w + count);
   }
-  i64 ready = 0;
-  u32 sockets = 0;
-  CALL(fn_SRWLock, AcquireSRWLockShared)(&st->lock);
+  zero(targets, count * sizeof(*targets));
+  i64 result = 0, files = 0;
+  u32 sockets = 0, pipes = 0, kept = 0;
+  u64 start = 0, frequency = 0;
+  CALL(fn_SRWLock, AcquireSRWLockExclusive)(&st->lock);
   for (u64 i = 0; i < count; i++) {
     u8 *e = entries + 8 * i;
     i32 fd = (i32)rd32(e);
     u32 want = e[4] | e[5] << 8, now = 0;
     struct fd *f = fd < 0 ? 0 : fd_of(st, fd);
-    w[i].socket = (HANDLE)(i64)-1;
-    w[i].events = w[i].revents = 0;
     if (f && f->kind == K_SOCKET) {
-      w[i].socket = f->handle;
-      w[i].events = (u16)((want & 1 ? 0x100 : 0) | (want & 4 ? 0x10 : 0));
-      sockets++;
+      struct wsapoll *slot = &w[sockets++];
+      slot->socket = f->handle;
+      slot->events = (u16)((want & 1 ? 0x100 : 0) | (want & 4 ? 0x10 : 0));
+      slot->revents = 0;
+      targets[i].socket_index = sockets;
+    } else if (f && f->kind == K_PIPE) {
+      HANDLE h = 0;
+      result = duplicate_handle(iat, st, f, &h);
+      if (result < 0)
+        break;
+      targets[i].pipe = h;
+      targets[i].writer = f->flags & O_WRONLY;
+      pipes++;
     } else if (fd >= 0) {
-      now = f ? want & 5 : 0x20; /* a file is always ready */
+      now = f ? want & 5 : 0x20;
       if (now)
-        ready++;
+        files++;
     }
     wr16(e + 6, now);
   }
-  CALL(fn_SRWLock, ReleaseSRWLockShared)(&st->lock);
-  if (ready)
-    timeout = 0;
-  i64 r = 0;
-  if (sockets) {
-    i32 n = NET(fn_WSAPoll, WSAPoll)(w, (u32)count, (i32)timeout);
-    if (n < 0)
-      r = net_failed(st);
-    for (u64 i = 0; n > 0 && i < count; i++) {
-      u32 got = w[i].revents, now = 0;
-      if (w[i].socket == (HANDLE)(i64)-1 || !got)
+  if (!result && pipes) {
+    result = resolve_pipe_query(iat, st);
+    /* A sliced wait must never poll a recycled socket on its next pass. */
+    for (u32 i = 0; !result && i < sockets; i++) {
+      struct fd original = {.kind = K_SOCKET, .handle = w[i].socket};
+      result = duplicate_handle(iat, st, &original, &w[i].socket);
+      if (!result)
+        kept++;
+    }
+  }
+  CALL(fn_SRWLock, ReleaseSRWLockExclusive)(&st->lock);
+  if (result < 0)
+    goto done;
+  if (pipes && timeout > 0 && !files &&
+      (!CALL(fn_Counter, QueryPerformanceFrequency)(&frequency) || !frequency ||
+       !CALL(fn_Counter, QueryPerformanceCounter)(&start))) {
+    result = -EIO;
+    goto done;
+  }
+  for (u32 slice = 1;; slice = slice < 16 ? slice * 2 : slice) {
+    i64 ready = files;
+    for (u64 i = 0; pipes && i < count; i++) {
+      if (!targets[i].pipe)
         continue;
-      if (got & 0x300)
-        now |= 1;
-      if (got & 0x10)
-        now |= 4;
-      if (got & 1)
-        now |= 8;
-      if (got & 2)
-        now |= 0x10 | (w[i].events & 0x100
-                           ? 1
-                           : 0); /* Linux says readable too at the end */
-      if (got & 4)
-        now |= 0x20;
-      wr16(entries + 8 * i + 6, now);
+      u8 *e = entries + 8 * i;
+      u32 now = pipe_ready(st, &targets[i], e[4] | e[5] << 8);
+      wr16(e + 6, now);
       if (now)
         ready++;
     }
-  } else if (!ready && timeout) {
-    CALL(fn_Sleep, Sleep)(timeout < 0 ? 0xffffffffu : (u32)timeout);
+    i64 wait = ready ? 0 : timeout;
+    if (pipes && wait) {
+      u64 passed = 0;
+      if (frequency) {
+        u64 now;
+        if (!CALL(fn_Counter, QueryPerformanceCounter)(&now)) {
+          result = -EIO;
+          break;
+        }
+        u64 ticks = now - start;
+        passed =
+            ticks / frequency * 1000 + (ticks % frequency) * 1000 / frequency;
+      }
+      wait = timeout < 0              ? slice
+             : passed >= (u64)timeout ? 0
+                                      : (u64)timeout - passed;
+      if (wait > slice)
+        wait = slice;
+    }
+    if (sockets) {
+      i32 n = NET(fn_WSAPoll, WSAPoll)(w, sockets, (i32)wait);
+      if (n < 0) {
+        result = net_failed(st);
+        break;
+      }
+      for (u64 i = 0; n > 0 && i < count; i++) {
+        if (!targets[i].socket_index)
+          continue;
+        struct wsapoll *slot = &w[targets[i].socket_index - 1];
+        u32 got = slot->revents, now = 0;
+        if (got & 0x300)
+          now |= 1;
+        if (got & 0x10)
+          now |= 4;
+        if (got & 1)
+          now |= 8;
+        if (got & 2)
+          now |= 0x10 | (slot->events & 0x100 ? 1 : 0);
+        if (got & 4)
+          now |= 0x20;
+        wr16(entries + 8 * i + 6, now);
+        if (now)
+          ready++;
+      }
+    } else if (wait)
+      CALL(fn_Sleep, Sleep)(wait < 0 ? 0xffffffffu : (u32)wait);
+    if (ready || !pipes || !wait) {
+      result = ready;
+      break;
+    }
   }
+done:
+  for (u32 i = 0; i < kept; i++)
+    close_socket(st, w[i].socket);
+  for (u64 i = 0; pipes && i < count; i++)
+    if (targets[i].pipe)
+      CALL(fn_CloseHandle, CloseHandle)(targets[i].pipe);
   if (w != few)
     CALL(fn_VirtualFree, VirtualFree)(w, 0, 0x8000);
-  return r < 0 ? r : ready;
+  return result;
 }
 
 /* On a cold Windows host an IPv4 loopback multicast send can fail with
@@ -2303,22 +2419,10 @@ static i64 copy_fd(void **iat, struct state *st, struct fd *f, i64 to,
     if (to == MAX_FDS)
       return -EMFILE;
   }
-  HANDLE h = 0;
-  if (f->kind == K_SOCKET) {
-    u8 info[640];
-    if (NET(fn_WSADuplicateSocketW, WSADuplicateSocketW)(
-            f->handle, CALL(fn_GetCurrentProcessId, GetCurrentProcessId)(),
-            info))
-      return net_failed(st);
-    h = NET(fn_WSASocketW, WSASocketW)(-1, -1, -1, info, 0, 0x81);
-    if (h == INVALID_HANDLE)
-      return net_failed(st);
-  } else if (f->kind != K_NULL && f->handle) {
-    HANDLE self = CALL(fn_GetCurrentProcess, GetCurrentProcess)();
-    if (!CALL(fn_DuplicateHandle, DuplicateHandle)(self, f->handle, self, &h, 0,
-                                                   0, 2))
-      return errno_of(CALL(fn_GetLastError, GetLastError)());
-  }
+  HANDLE h;
+  i64 error = duplicate_handle(iat, st, f, &h);
+  if (error < 0)
+    return error;
   if (st->fds[to].kind != K_FREE)
     do_close(iat, st, to);
   /* Closing an alias may have updated the source ring or peer state. */

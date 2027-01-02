@@ -123,6 +123,35 @@ done:
   return ok;
 }
 
+static int mixed_poll(void) {
+  i32 ends[2];
+  if (REQUEST(22, (i64)ends))
+    return 0;
+  i64 rx = REQUEST(41, 2, 2, 0);
+  i64 tx = REQUEST(41, 2, 2, 0);
+  u8 addr[16] = {2, 0, 0, 0, 127, 0, 0, 1}, byte = 42;
+  i32 room = 16;
+  struct entry {
+    i32 fd;
+    u16 want, got;
+  } e[2] = {{ends[0], 1, 0}, {(i32)rx, 1, 0}};
+  int ok = rx >= 0 && tx >= 0 && !REQUEST(49, rx, (i64)addr, 16) &&
+           !REQUEST(51, rx, (i64)addr, (i64)&room) &&
+           !REQUEST(7, (i64)e, 2, 30) &&
+           REQUEST(44, tx, (i64)&byte, 1, 0, (i64)addr, 16) == 1 &&
+           REQUEST(7, (i64)e, 2, 1000) == 1 && !e[0].got && e[1].got == 1 &&
+           REQUEST(1, ends[1], (i64)&byte, 1) == 1 &&
+           REQUEST(7, (i64)e, 2, 1000) == 2 && e[0].got == 1 && e[1].got == 1;
+  if (rx >= 0)
+    REQUEST(3, rx);
+  if (tx >= 0)
+    REQUEST(3, tx);
+  REQUEST(3, ends[0]);
+  REQUEST(3, ends[1]);
+  printf("mixed pipe and socket poll ok=%d\n", ok);
+  return ok;
+}
+
 int main(void) {
   cell[0] = (u64)&state;
   HANDLE kernel = LoadLibraryA("kernel32.dll");
@@ -134,6 +163,14 @@ int main(void) {
   return 3
   IMPORT(GetCurrentProcessId);
   IMPORT(GetStdHandle);
+  IMPORT(GetCurrentProcess);
+  IMPORT(DuplicateHandle);
+  IMPORT(CloseHandle);
+  IMPORT(CreatePipe);
+  IMPORT(QueryPerformanceCounter);
+  IMPORT(QueryPerformanceFrequency);
+  IMPORT(GetLastError);
+  IMPORT(Sleep);
   IMPORT(WriteFile);
   IMPORT(LoadLibraryA);
   IMPORT(GetProcAddress);
@@ -143,5 +180,6 @@ int main(void) {
   IMPORT(ReleaseSRWLockExclusive);
   int bound = probe(0);
   int explicit_route = probe(1);
-  return !bound || !explicit_route || !udp_refusal(1) || !udp_refusal(0);
+  return !bound || !explicit_route || !udp_refusal(1) || !udp_refusal(0) ||
+         !mixed_poll();
 }

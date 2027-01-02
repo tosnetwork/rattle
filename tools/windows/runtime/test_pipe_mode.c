@@ -94,6 +94,11 @@ static int native_pipe(void) {
   return 11
   IMPORT(GetProcAddress);
   IMPORT(CreatePipe);
+  IMPORT(QueryPerformanceCounter);
+  IMPORT(QueryPerformanceFrequency);
+  IMPORT(Sleep);
+  IMPORT(VirtualAlloc);
+  IMPORT(VirtualFree);
   IMPORT(ReadFile);
   IMPORT(WriteFile);
   IMPORT(CloseHandle);
@@ -114,6 +119,23 @@ static int native_pipe(void) {
       REQUEST(72, w, 3) != (O_WRONLY | O_NONBLOCK) || REQUEST(72, r, 1) != 1 ||
       REQUEST(72, alias, 1))
     return 13;
+  // vromanov/rattle-windows test/rest.h:108-126, plus full and buffered HUP.
+  struct entry {
+    i32 fd;
+    u16 want, got;
+  } e[17] = {{r, 1, 0}, {w, 4, 0}};
+  u64 start, end, hz;
+  CALL(fn_Counter, QueryPerformanceFrequency)(&hz);
+  CALL(fn_Counter, QueryPerformanceCounter)(&start);
+  if (emulate(7, &(struct args){{(i64)e, 1, 60}}, iat, cell) || e[0].got)
+    return 30;
+  CALL(fn_Counter, QueryPerformanceCounter)(&end);
+  if ((end - start) * 1000 < 50 * hz)
+    return 31;
+  for (int i = 2; i < 17; i++)
+    e[i].fd = -1;
+  if (do_poll(iat, &st, (u8 *)e, 17, 1000) != 1 || e[0].got || e[1].got != 4)
+    return 32;
   static u8 block[4096];
   if (do_read(iat, &st.fds[alias], block, 0, -1) != 0)
     return 20;
@@ -137,6 +159,8 @@ static int native_pipe(void) {
     if (n != sizeof block)
       return 17;
   }
+  if (do_poll(iat, &st, (u8 *)e, 2, 0) != 1 || e[0].got != 1 || e[1].got)
+    return 33;
   if (!filled || do_read(iat, &st.fds[r], block, 1, -1) != 1)
     return 18;
   block[0] = 42;
@@ -145,6 +169,8 @@ static int native_pipe(void) {
       emulate(20, &(struct args){{w, (i64)v, 2}}, iat, cell) != -EAGAIN ||
       REQUEST(3, w))
     return 21;
+  if (do_poll(iat, &st, (u8 *)e, 1, 0) != 1 || e[0].got != 17)
+    return 34;
   i64 left = (i64)filled * 4096 - 1;
   while (left > 0) {
     i64 n = do_read(iat, &st.fds[r], block, sizeof block, -1);
@@ -155,6 +181,10 @@ static int native_pipe(void) {
         return 23;
     left -= n;
   }
+  i64 ts[2] = {1, 0};
+  if (emulate(271, &(struct args){{(i64)e, 1, (i64)ts}}, iat, cell) != 1 ||
+      e[0].got != 16)
+    return 35;
   if (do_read(iat, &st.fds[r], block, 1, -1) != 0 || REQUEST(3, r) ||
       REQUEST(3, alias))
     return 19;

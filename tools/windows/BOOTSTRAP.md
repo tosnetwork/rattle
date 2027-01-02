@@ -683,8 +683,23 @@ before writing. A runtime-wide lock serializes nonblocking pipe writers
 through the quota check and transfer. Enabling nonblocking mode while a
 blocking write is active on that endpoint returns EBUSY. The caller can
 retry after the write completes. Writers outside the runtime do not
-participate in this lock. Poll readiness remains a separate limitation.
+participate in this lock.
 The direct-import checks do not cover these dynamic APIs.
+
+### Pipe readiness on x64
+
+The runtime adapts the [community poll loop](https://github.com/vromanov/rattle-windows/blob/ac1b43c499/rattle/compiler/backend/runtime_windows/asm/emu.c#L1552-L1642)
+for poll and ppoll. A read end reports available bytes and reports hangup
+when the writer closes, including while bytes remain. A write end reports
+space for a 4,096-byte atomic request or an error if the reader is gone.
+The runtime duplicates pipe handles and any sockets in the same wait
+before unlocking the descriptor table. The wait observes these handles
+even if a descriptor number is reused.
+
+With pipes present, waits grow from 1 to 16 milliseconds between probes.
+A performance counter tracks elapsed time. Socket-only waits still use
+one WSAPoll call. This is a sampling loop. It cannot promise a strict
+deadline when another thread has synchronous I/O pending on a pipe.
 
 ### Window messages on x64
 
