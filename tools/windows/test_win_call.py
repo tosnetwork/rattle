@@ -55,7 +55,7 @@ class WinCallTests(unittest.TestCase):
             file = root / "src/ExitBridge.antt"
             source = file.read_text(encoding="utf-8")
             self.assertEqual(source.count(old), 1)
-            file.write_text(source.replace(old, new), encoding="utf-8")
+            file.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
             return imports
 
         self.reject_model(
