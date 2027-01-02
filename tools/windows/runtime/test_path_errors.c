@@ -20,11 +20,35 @@ static i32 API widen(u32 cp, u32 flags, const char *s, i32 n, wchar *out,
 static u32 API attrs(const wchar *p) {
   ++calls;
   last = reason;
+  if (!p[1] && p[0] == 'l')
+    return FILE_ATTRIBUTE_REPARSE_POINT;
   if (!p[1] && p[0] == 'f')
     return 0x80;
   if (!p[1] && p[0] == 'd')
     return FILE_ATTRIBUTE_DIRECTORY;
   return 0xffffffffu;
+}
+static int target, opens, closes, wrong;
+static HANDLE API follow(const wchar *p, u32 access, u32 share, void *sa,
+                         u32 how, u32 flags, HANDLE template_handle) {
+  ++opens;
+  if (p[0] != 'l' || p[1] || access != FILE_READ_ATTRIBUTES ||
+      share != FILE_SHARE_ALL || how != 3 ||
+      flags != FILE_FLAG_BACKUP_SEMANTICS)
+    ++wrong;
+  return target ? &target : INVALID_HANDLE;
+}
+static i32 API info(HANDLE h, i32 cls, void *out, u32 size) {
+  if (h != &target || cls != 9 || size != 8)
+    ++wrong;
+  ((u32 *)out)[0] = target == 2 ? FILE_ATTRIBUTE_DIRECTORY : 0x80;
+  return target != 3;
+}
+static i32 API close_target(HANDLE h) {
+  if (h != &target)
+    ++wrong;
+  ++closes;
+  return 1;
 }
 static u32 API error(void) { return last; }
 static i32 API move(const wchar *from, const wchar *to, u32 flags) {
@@ -72,5 +96,14 @@ int main(void) {
       RUN(269, AT_FDCWD, (i64) "/dev/null", 0x100000004ULL) ||
       RUN(439, AT_FDCWD, (i64) "/dev/null", 0x100000008ULL, 0) != -EINVAL)
     return 11;
+  reason = 3;
+  iat[SLOT_CreateFileW] = follow;
+  iat[SLOT_GetFileInformationByHandleEx] = info;
+  iat[SLOT_CloseHandle] = close_target;
+  for (target = 0; target < 4; target++) {
+    if (RUN(21, (i64) "l/x", 0) != (target == 1 ? -ENOTDIR : -ENOENT) ||
+        opens != target + 1 || closes != target || wrong || st.path_a[1] != 92)
+      return 12 + target;
+  }
   return 0;
 }
