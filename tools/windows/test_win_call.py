@@ -639,6 +639,18 @@ class WinCallTests(unittest.TestCase):
             b"TacticRefused",
         )
 
+    def test_input_arg(self):
+        self.reject_reader(414, 0xB6, b"`argInput0Code`")
+
+    def test_input_env(self):
+        self.reject_reader(455, 88, b"`argInput0Code`")
+
+    def test_input_path(self):
+        self.reject_reader(516, 51, b"`argInput0Code`")
+
+    def test_input_store(self):
+        self.reject_reader(572, 0x27, b"`argInput0Code`")
+
     def test_setup_destination(self):
         self.reject_reader(579, 0xE0, b"`argSetup0Code`")
 

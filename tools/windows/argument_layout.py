@@ -666,7 +666,49 @@ argScratch{index} room source p d a enough calls mem stable {params}
 
 
 def reader_claim(data, index, entry):
-    """Bind the UTF-16 reader trace to the loaded MOVZX through final ADD."""
+    """Bind the selected caller, convert and UTF-16 reader to the linked image."""
+    if len(data) < entry + 577:
+        raise ValueError("truncated encoder caller")
+    sites = (
+        (411, "498b0cf6e896000000"),
+        (451, "48894c2460e86d000000"),
+        (507, "498b0e488d7c2470e832000000"),
+        (570, "4c892f4883c708"),
+    )
+    offsets = [
+        start + i for start, code in sites for i in range(len(bytes.fromhex(code)))
+    ]
+    input_expected = ", ".join(
+        map(str, bytes.fromhex("".join(code for _, code in sites)))
+    )
+    input_raw = ", ".join(str(data[entry + i]) for i in offsets)
+    input_source = "".join(
+        f"  → source.byte {entry + i} ≡ {data[entry + i]}\n" for i in offsets
+    )
+    input_params = " ".join(f"c{i}" for i in offsets)
+
+    # A save, a CALL and a table store can each change later fetches.
+    def fetch(i):
+        if i < 570:
+            if 456 <= i < 461 or 415 <= i < 420 or 515 <= i < 520:
+                return (
+                    f"(inputReady path caller (p.base + {entry}))",
+                    f"atCall {i} omega omega",
+                )
+            return "caller", f"atCaller {i} omega omega"
+        if i < 573:
+            return (
+                f"(inputCall path caller (p.base + {entry}))",
+                f"atConvert {i - 570} omega",
+            )
+        return "prior", f"atAdvance {i - 573} omega"
+
+    input_reads = ", ".join(
+        f"{fetch(i)[0]}.bytes (p.base + {entry + i})" for i in offsets
+    )
+    input_proofs = ",\n      ".join(
+        f"{fetch(i)[1]} ∙ loaded {i} (inl (omega, omega)) ∙ c{i}" for i in offsets
+    )
     setup = entry + 577
     instructions = data[setup : setup + 13]
     if len(instructions) != 13:
@@ -694,6 +736,9 @@ def reader_claim(data, index, entry):
         for i in range(67)
     )
     return f"""
+argInput{index}Code : ◌≡◌ {{A = List ℕ}} [ {input_raw} ] [ {input_expected} ]
+argInput{index}Code = refl
+
 argSetup{index}Code : ◌≡◌ {{A = List ℕ}} [ {", ".join(map(str, instructions))} ] {expected}
 argSetup{index}Code = refl
 
@@ -702,13 +747,24 @@ argReader{index}Code = refl
 
 argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
   → Documented source loadedImage{index} p → Assumed room loadedImage{index} p
-  → 215 ≤ room → (calls : StartCalls sample{index} p) → (prior : StoreCore)
+  → 215 ≤ room → (calls : StartCalls sample{index} p) → (prior caller : StoreCore) (path : InputPath)
+  → inputRoom path caller → 8 ≤ caller.register StoreSp
+  → prior ≡ inputPrior path caller (p.base + {entry})
+  → ((i : ℕ) → 411 ≤ i → i < 520 → caller.bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+  → ((i : ℕ) → 415 ≤ i → i < 520 → (inputReady path caller (p.base + {entry})).bytes (p.base + ({entry} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry} + i)))
+  → ((i : ℕ) → i < 3 → (inputCall path caller (p.base + {entry})).bytes (p.base + ({entry + 570} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry + 570} + i)))
+  → ((i : ℕ) → i < 4 → prior.bytes (p.base + ({entry + 573} + i))
+      ≡ beforeArgs sample{index} p calls (p.base + ({entry + 573} + i)))
+{input_source}
   → ((i : ℕ) → i < 13 → prior.bytes (p.base + ({setup} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({setup} + i)))
 {setup_source}  → ((i : ℕ) → i < 67 → prior.bytes (p.base + ({pc} + i))
       ≡ beforeArgs sample{index} p calls (p.base + ({pc} + i)))
 {source}  → (span : ArgSpan prior.bytes) (limit : ℕ)
-  → prior.register StoreCx ≡ span.start
+  → inputPointer path caller ≡ span.start
   → readWord 8 (prior.register StoreSp + 96) prior.bytes ≡ limit
   → 16 ≤ prior.register StoreSp → prior.register StoreSp + 104 ≤ 2 ^ 64
   → p.base + {entry} + 1532 < 2 ^ 47
@@ -722,6 +778,8 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
     let s = encoderEnter prepared (p.base + {entry}) in
     let cs = argDecode span.units in
     (◌≡◌ {{A = List ℕ}} [ {setup_reads} ] {expected})
+      × (◌≡◌ {{A = List ℕ}} [ {input_reads} ] [ {input_expected} ])
+      × inputResult path caller (p.base + {entry})
       × encoderCalls prepared (p.base + {entry})
       × (s.register StoreCx ≡ span.start)
       × (s.register Store8 ≡ prior.register Store13)
@@ -729,13 +787,15 @@ argReader{index} : (room : ℕ) (source : LoadFile) (p : LoadedProcess)
       × liveReader (λ later. [ {reads} ]) cs s.bytes (s.register StoreCx) span.end
           (s.register StoreSp) (s.register Store8) (s.register Store9) 0
       × encodeToConvert cs s limit (p.base + {entry})
-argReader{index} room source p d a enough calls prior atSetup {setup_params} stable {params} span limit rcx cap
+argReader{index} room source p d a enough calls prior caller path readable frame origin atCaller atCall atConvert atAdvance {input_params} atSetup {setup_params} stable {params} span limit rcx cap
     space stack user pos lo high apart input slot code scratch =
   let loaded = argFetch{index} room source p d a enough calls in
   let prepared = encoderSetup prior (p.base + {entry}) in
   let s = encoderEnter prepared (p.base + {entry}) in
   let regs = encoderInputs prior (p.base + {entry}) stack in
-  let start = regs.0 ∙ rcx in
+  let pathRun = inputRun path caller (p.base + {entry}) readable frame omega in
+  let rcxValue : prior.register StoreCx ≡ span.start = rw origin (pathRun.2 ∙ rcx) in
+  let start = regs.0 ∙ rcxValue in
   let bound = regs.2 ∙ cap in
   let push = encodePush prepared (p.base + {entry}) omega user in
   let sp : s.register StoreSp ≡ prior.register StoreSp - 8 = refl in
@@ -746,7 +806,8 @@ argReader{index} room source p d a enough calls prior atSetup {setup_params} sta
   let cs = argDecode span.units in
   let trace = readerRun cs prior.bytes span.start span.end span.fits span.byteBound
     (argDecodeReads span.units prior.bytes span.start span.end span.source) in
-  (rw ({setup_proofs}) argSetup{index}Code, push.0, start, regs.1, bound,
+  (rw ({setup_proofs}) argSetup{index}Code,
+    rw ({input_proofs}) argInput{index}Code, pathRun, push.0, start, regs.1, bound,
     rw (start, regs.1, bound) (liveRun (λ later. [ {reads} ]) cs prior.bytes s.bytes span.start span.end
       (s.register StoreSp) (s.register Store13) limit 0
       omega lo high omega input omega (λ q l h. push.3 q omega)

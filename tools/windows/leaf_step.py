@@ -88,7 +88,7 @@ pub data Register : Type 0 where
   Rbp : Register
 """
         + (
-            "  Rcx : Register\n  Rdi : Register\n  R8 : Register\n  R9 : Register\n  R13 : Register\n"
+            "  Rcx : Register\n  Rsi : Register\n  R14 : Register\n  Rdi : Register\n  R8 : Register\n  R9 : Register\n  R13 : Register\n"
             if stores
             else ""
         )
@@ -99,7 +99,7 @@ register_number Rsp = 4
 register_number Rbp = 5
 """
         + (
-            "register_number Rcx = 1\nregister_number Rdi = 7\nregister_number R8 = 8\nregister_number R9 = 9\nregister_number R13 = 13\n"
+            "register_number Rcx = 1\nregister_number Rsi = 6\nregister_number R14 = 14\nregister_number Rdi = 7\nregister_number R8 = 8\nregister_number R9 = 9\nregister_number R13 = 13\n"
             if stores
             else ""
         )
