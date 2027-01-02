@@ -1122,3 +1122,20 @@ outer RET with one measureOne step of the traversal model. The linked
 claim discharges its measureSave premise using the preparation step.
 Equality includes the environment cursor store when selected, both
 popped return words, the updated total and all other bytes.
+
+### Measurement environment loop
+
+The measurement loop reuses the conversion loop's TEST and JE at
+entry + 1006, followed by the same cursor reload, scan, decrement and
+back edge at entry + 1021. The two loops are 560 bytes apart. The
+linked claim checks the test before the call and reads it again with
+the scan template after both returns and the write to the total.
+
+For a positive 64-bit environment count, measureCycleRun recovers
+the saved RCX at RSP + 96 from measureOne. The input must also miss
+the total slot at RSP + 104 because the scan rereads the span after
+the ADD. The scan stops after the terminating zero, and RSI decreases
+by one. The back edge reaches entry + 1006, where a remaining count
+of zero selects 1042 and a positive count selects 1011. This proves
+one iteration given an input span and the current count. Deriving
+all visits from the initial environment block remains separate.

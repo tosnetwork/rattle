@@ -387,3 +387,71 @@ measureOriginal site prior entry high src apart =
     byteBound = λ q lo hi. rw (keep q omega) (src.byteBound q lo hi);
     source = argSourceSame src.units prior.bytes (measureCaller site prior entry).bytes
       src.start src.end src.source (λ q lo hi. keep q omega) }
+
+-- The environment measurement and conversion loops have identical
+-- TEST/JE and reload/scan/DEC/JMP templates, 560 bytes apart.
+abbrev measureGate : ℕ → ℕ
+measureGate n = envGate n + 560
+
+measureSi : (site : MeasureSite) (prior : StoreCore) (entry : ℕ)
+  → (measureCaller site prior entry).register StoreSi ≡ prior.register StoreSi
+measureSi measureArg prior entry = refl
+measureSi measurePath prior entry = refl
+measureSi measureEnv prior entry = refl
+
+measureUntouched : (site : MeasureSite) (entry sp cursor : ℕ) (cs : List ArgPoint) (mem : ℕ → ℕ)
+  → 16 ≤ sp → sp + 112 ≤ 2 ^ 64
+  → (q : ℕ) → (q < sp - 16) ⊎ (sp ≤ q) → (q < sp + 104) ⊎ (sp + 112 ≤ q)
+  → measureOne site entry sp cursor cs mem q ≡ measureSave site sp cursor mem q
+measureUntouched site entry sp cursor cs mem frame high q apart out =
+  let saved = measureSave site sp cursor mem in
+  let outer = stored 8 (sp - 8) (entry + measureBack site) saved in
+  let pushed = measurePush site entry sp cursor mem in
+  let addr = encodeWrap (sp - 8 + 112) in
+  let sum = encodeWrap (readWord 8 addr pushed + measureAx cs 0) in
+  (stored_writes 8 addr sum pushed).keeps q omega
+    ∙ (stored_writes 8 (sp - 16) (entry + 1339) outer).keeps q omega
+    ∙ (stored_writes 8 (sp - 8) (entry + measureBack site) saved).keeps q omega
+
+abbrev measureCycle : (prior returned : StoreCore) → ℕ → ArgSpan prior.bytes → Type 0
+measureCycle prior returned entry src =
+  let loaded = measureReload returned entry in
+  let n = prior.register StoreSi in
+  let next = envAgain loaded src.end in
+  (measureGate n ≡ 1011)
+    × (loaded.register StoreCx ≡ src.start)
+    × envTraceAt 1037 src.units loaded.bytes (loaded.register StoreCx) src.end
+    × (next.register StoreSi + 1 ≡ n)
+    × (next.register StoreCx ≡ src.end)
+    × (1042 - (256 - 0xdc) ≡ 1006)
+    × (n ≡ 1 → measureGate (next.register StoreSi) ≡ 1042)
+    × (1 < n → measureGate (next.register StoreSi) ≡ 1011)
+
+measureCycleRun : (prior returned : StoreCore) (entry : ℕ) (src : ArgSpan prior.bytes)
+  → let sp = prior.register StoreSp in
+    16 ≤ sp → sp + 112 ≤ 2 ^ 64
+    → returned.register StoreSp ≡ sp
+    → returned.register StoreSi ≡ prior.register StoreSi
+    → returned.bytes ≡ measureOne measureEnv entry sp (prior.register StoreCx) (argDecode src.units) prior.bytes
+    → prior.register StoreCx ≡ src.start
+    → 0 < prior.register StoreSi → prior.register StoreSi < 2 ^ 64
+    → (src.end ≤ sp - 16) ⊎ (sp ≤ src.start)
+    → (src.end ≤ sp + 96) ⊎ (sp + 112 ≤ src.start)
+    → measureCycle prior returned entry src
+measureCycleRun prior returned entry src frame high top count memory cursor pos small apart out =
+  let sp = prior.register StoreSp in
+  let loaded = measureReload returned entry in
+  let saved = measureSave measureEnv sp (prior.register StoreCx) prior.bytes in
+  let keep = measureUntouched measureEnv entry sp (prior.register StoreCx) (argDecode src.units) prior.bytes frame high in
+  let addr : encodeWrap (returned.register StoreSp + 96) ≡ sp + 96 = omega in
+  let room = argReadable src.units prior.bytes src.start src.end src.source in
+  let word = read_back (sp + 96) (prior.register StoreCx) prior.bytes (omega only (room, cursor, src.fits)) in
+  let restored : loaded.register StoreCx ≡ src.start =
+    rw addr (load_cong 8 (sp + 96) (sp + 96) saved returned.bytes
+      (λ i ok. ap (◌% 256) (rw memory (keep (sp + 96 + i) omega omega))) ∙ word ∙ cursor) in
+  let source = argSourceSame src.units prior.bytes loaded.bytes src.start src.end src.source
+    (λ q lo hi. ap (λ (m : ℕ → ℕ). m q) memory ∙ keep q omega omega
+      ∙ measureSaveKeeps measureEnv sp (prior.register StoreCx) prior.bytes q omega) in
+  let cycle = envCycleRun prior loaded src.end count pos small in
+  (rw cycle.0 refl, restored, rw restored (envScanAt 1037 src.units loaded.bytes src.start src.end src.fits source),
+    cycle.2, cycle.3, refl, λ last. rw (cycle.5 last) refl, λ more. rw (cycle.6 more) refl)

@@ -465,3 +465,7 @@ pub measureSaved : (s : Core) (entry : ℕ)
 measureSaved s entry room =
   let addr : wrap (s.register Rsp + 96) ≡ s.register Rsp + 96 = omega in
   rw addr refl
+
+abbrev pub measureReload : Core → ℕ → Core
+measureReload s entry =
+  execute (Mov Rcx (Mem (record { base = Rsp; offset = pos 96 }))) (entry + 1026) 0 s
